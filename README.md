@@ -53,8 +53,8 @@ The game will be available at `http://localhost:5173`.
 
 ## 🎮 Controls
 
-- **PC**: `WASD` / `Arrows` to move/jump/slide. `Space` to jump.
-- **Mobile**: Swipe Left/Right to switch lanes. Swipe Up to jump. Swipe Down to slide.
+- **PC**: `WASD` / `Arrows` to move/jump/slide. `Space` to jump. `P` or `Esc` to **Pause**.
+- **Mobile**: Swipe Left/Right to switch lanes. Swipe Up to jump. Swipe Down to slide. Tap "Paused" to resume.
 
 ---
 

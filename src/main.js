@@ -38,19 +38,42 @@ async function init() {
     const hud = new HUD(gm);
     const menu = new MainMenu(gm);
     const go = new GameOverScreen(gm);
+    const pauseOverlay = document.getElementById('pause-overlay');
 
     // 5. Wiring Logic
     gm.on('stateChange', state => {
         if (state === GameState.PLAYING) {
             hud.show();
+            pauseOverlay.classList.add('hidden');
             chunks.start(player.position.z);
             audio.init();
             audio.playBGM();
+        } else if (state === GameState.PAUSED) {
+            pauseOverlay.classList.remove('hidden');
         } else if (state === GameState.DEAD) {
+            pauseOverlay.classList.add('hidden');
             audio.playSFX('death');
             audio.stopAll();
             player.playDeathAnimation('squish');
         }
+    });
+
+    // Pause shortcuts
+    window.addEventListener('keydown', e => {
+        if (e.key === 'p' || e.key === 'P' || e.key === 'Escape') {
+            if (gm.state === GameState.PLAYING || gm.state === GameState.PAUSED) {
+                gm.togglePause();
+            }
+        }
+    });
+
+    // Tap overlay to resume
+    pauseOverlay.addEventListener('click', () => {
+        if (gm.state === GameState.PAUSED) gm.togglePause();
+    });
+    pauseOverlay.addEventListener('touchend', (e) => {
+        e.preventDefault();
+        if (gm.state === GameState.PAUSED) gm.togglePause();
     });
 
     gm.on('biomeChange', ({ biome }) => {

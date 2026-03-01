@@ -3,11 +3,13 @@
  */
 import * as THREE from 'three';
 import { BIOME_COLORS } from '../core/GameManager.js';
+import { createToonMaterial } from './ToonMaterial.js';
 
 export class SceneManager {
     constructor(renderer) {
         this.renderer = renderer;
         this.scene = new THREE.Scene();
+        this._currentBiome = 'esofago';
 
         // Chase camera
         this.camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 300);
@@ -15,14 +17,14 @@ export class SceneManager {
         this.camera.lookAt(0, 1, 10);
         this._targetCamPos = new THREE.Vector3(0, 3, -6);
 
-        // Lights
-        this.ambientLight = new THREE.AmbientLight(0xff7043, 0.6);
-        this.dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+        // Lights - Balanced for vibrancy
+        this.ambientLight = new THREE.AmbientLight(0xff7043, 0.8);
+        this.dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
         this.dirLight.position.set(3, 6, 2);
         this.scene.add(this.ambientLight, this.dirLight);
 
-        // Fog
-        this.scene.fog = new THREE.FogExp2(0x8b2d2d, 0.025);
+        // Fog - Subtle depth
+        this.scene.fog = new THREE.FogExp2(0x8b2d2d, 0.015);
 
         // Normal render target (for outline pass)
         this.normalDepthTarget = this._createNormalTarget();
@@ -62,16 +64,21 @@ export class SceneManager {
         }
         geo.computeVertexNormals();
 
-        const mat = new THREE.MeshPhongMaterial({
-            color: 0x8b3a3a,
-            side: THREE.BackSide,
+        const mat = createToonMaterial(0x8b3a3a, {
+            ambient: 0x441111,
             shininess: 10,
-            specular: 0x441111,
+            specularStrength: 0.2
         });
+        mat.side = THREE.BackSide;
         this.tunnel = new THREE.Mesh(geo, mat);
         this.tunnel.rotation.x = Math.PI / 2;
         this.tunnel.position.z = 180;
         this.scene.add(this.tunnel);
+    }
+
+    /** Ensure lighting uniforms are up to date. Call periodically or on changes. */
+    syncMaterials() {
+        this.setBiome(this._currentBiome || 'esofago');
     }
 
     /**
@@ -99,13 +106,20 @@ export class SceneManager {
 
     /** Switch biome atmosphere (fog + ambient light). */
     setBiome(biome) {
+        this._currentBiome = biome;
         const colors = BIOME_COLORS[biome];
         if (!colors) return;
         this.scene.fog.color.setHex(colors.fog);
         this.ambientLight.color.setHex(colors.ambient);
-        // Animate tunnel colour
-        const tunnelCol = new THREE.Color(colors.fog).multiplyScalar(0.6);
-        this.tunnel.material.color.set(tunnelCol);
+
+        // Update ALL materials in the scene that are toon-based
+        this.scene.traverse(obj => {
+            if (obj.isMesh && obj.material && obj.material.uniforms) {
+                const u = obj.material.uniforms;
+                if (u.uAmbient) u.uAmbient.value.setHex(colors.ambient);
+                if (u.uWorldLightDir) u.uWorldLightDir.value.copy(this.dirLight.position).normalize();
+            }
+        });
     }
 
     _onResize() {

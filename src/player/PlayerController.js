@@ -8,6 +8,7 @@
  * • Input emits events that PlayerStateMachine consumes
  */
 import * as THREE from 'three';
+import { createToonMaterial } from '../rendering/ToonMaterial.js';
 import { GameState } from '../core/GameManager.js';
 
 const LANES = [-2, 0, 2];
@@ -68,12 +69,10 @@ export class PlayerController {
         }
         geo.computeVertexNormals();
 
-        const mat = new THREE.MeshPhongMaterial({
-            color: 0xe8b64c,
-            specular: 0xfff0a0,
+        const mat = createToonMaterial(0xe8b64c, {
+            ambient: 0x442200,
             shininess: 60,
-            emissive: 0x442200,
-            emissiveIntensity: 0.1,
+            specularStrength: 0.8
         });
         const mesh = new THREE.Mesh(geo, mat);
         mesh.position.set(LANES[1], 0.6, 0);
