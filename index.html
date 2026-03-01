@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <meta name="description" content="The Indigestible Hero — survive the gut! A 3D endless runner inside the human digestive system." />
+  <title>The Indigestible Hero</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- HUD Overlay -->
+  <div id="hud" class="hidden">
+    <div id="hud-left">
+      <div id="hud-coins">🌽 <span id="coin-count">0</span></div>
+      <div id="hud-distance"><span id="distance-count">0</span>m</div>
+    </div>
+    <div id="hud-center">
+      <div id="phase-badge">ESÔFAGO</div>
+    </div>
+    <div id="hud-right">
+      <div id="hud-score">SCORE <span id="score-count">0</span></div>
+    </div>
+  </div>
+
+  <!-- Main Menu -->
+  <div id="main-menu">
+    <div class="menu-bg-blobs"></div>
+    <div class="menu-content">
+      <div id="logo">
+        <span class="logo-emoji">🌽</span>
+        <h1>The<br/><span class="logo-accent">Indigestible</span><br/>Hero</h1>
+      </div>
+      <p class="tagline">One corn. One gut. Zero mercy.</p>
+      <button id="btn-start" class="btn-primary pulse">SWALLOW ME!</button>
+      <p class="hint">Tap / click to jump • Swipe to switch lanes</p>
+    </div>
+  </div>
+
+  <!-- Game Over Screen -->
+  <div id="game-over" class="hidden">
+    <div class="go-content">
+      <div id="death-emoji">💥</div>
+      <h2 id="death-msg">YOU WERE DIGESTED!</h2>
+      <div class="go-stats">
+        <div class="stat-row"><span>Distance</span><span id="go-distance">0m</span></div>
+        <div class="stat-row"><span>Coins</span><span id="go-coins">0</span></div>
+        <div class="stat-row"><span>Score</span><span id="go-score">0</span></div>
+      </div>
+      <button id="btn-restart" class="btn-primary">TRY AGAIN!</button>
+    </div>
+  </div>
+
+  <!-- Pause indicator -->
+  <div id="pause-overlay" class="hidden">
+    <div class="pause-content">⏸ PAUSED<br/><small>Tap to resume</small></div>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

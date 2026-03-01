@@ -1,0 +1,152 @@
+/**
+ * ChunkManager.js — Rolling window of 4 active chunks
+ *
+ * Each chunk is a THREE.Group positioned in world Z.
+ * When the player crosses SPAWN_AHEAD distance from the tail,
+ * the oldest chunk is recycled and a new one spawned ahead.
+ */
+import * as THREE from 'three';
+import { ObjectPool } from './ObjectPool.js';
+import { Coin } from '../entities/Coin.js';
+import { createObstacle } from '../entities/Biomes.js';
+
+const ACTIVE_CHUNKS = 4;   // rolling window size
+const SPAWN_BEHIND = 15;  // despawn when this many units behind player
+
+export class ChunkManager {
+    /**
+     * @param {THREE.Scene}    scene
+     * @param {ChunkLoader}    loader
+     * @param {GameManager}    gm
+     */
+    constructor(scene, loader, gm) {
+        this._scene = scene;
+        this._loader = loader;
+        this._gm = gm;
+
+        /** @type {{ group: THREE.Group, endZ: number }[]} */
+        this._active = [];
+        this._tailZ = 0;     // Z where next chunk starts
+
+        // Shared pools for coins and common obstacles
+        this._coinPool = new ObjectPool(
+            () => new Coin(scene),
+            40
+        );
+
+        this._obstaclePool = new ObjectPool(
+            () => createObstacle(scene, 'generic'),
+            30
+        );
+
+        this._running = false;
+    }
+
+    start(startZ = 0) {
+        this._tailZ = startZ;
+        this._active = [];
+        this._coinPool.releaseAll();
+        this._obstaclePool.releaseAll();
+        this._running = true;
+
+        // Pre-spawn initial chunks
+        for (let i = 0; i < ACTIVE_CHUNKS; i++) {
+            this._spawnNext();
+        }
+    }
+
+    stop() {
+        this._running = false;
+        this._coinPool.releaseAll();
+        this._obstaclePool.releaseAll();
+        for (const { group } of this._active) {
+            this._scene.remove(group);
+        }
+        this._active = [];
+    }
+
+    /**
+     * @param {number} playerZ
+     * @param {PlayerController} player
+     */
+    update(playerZ, player) {
+        if (!this._running) return;
+
+        // Coin / obstacle update + collision
+        this._coinPool.forEachActive(coin => {
+            coin.update();
+            if (player.collidesAABB(coin.aabb)) {
+                this._gm.vars.addCoin();
+                this._coinPool.release(coin);
+                coin.deactivate();
+            }
+            // Missed if coin passes behind player
+            if (coin.mesh.position.z < playerZ - 3) {
+                this._gm.vars.missCoin();
+                this._coinPool.release(coin);
+                coin.deactivate();
+            }
+        });
+
+        this._obstaclePool.forEachActive(obs => {
+            obs.update?.();
+            if (player.collidesAABB(obs.aabb)) {
+                this._gm.onPlayerDead();
+            }
+            // Well behind player — recycle
+            if (obs.mesh.position.z < playerZ - SPAWN_BEHIND) {
+                this._obstaclePool.release(obs);
+                obs.deactivate();
+            }
+        });
+
+        // Recycle chunks that are behind the player
+        while (
+            this._active.length > 0 &&
+            this._active[0].endZ < playerZ - SPAWN_BEHIND
+        ) {
+            const old = this._active.shift();
+            this._scene.remove(old.group);
+            this._spawnNext();
+        }
+    }
+
+    _spawnNext() {
+        const tier = this._gm.vars.difficultyTier;
+        const biome = this._gm.biome;
+        const chunk = this._loader.pickRandom(biome, tier);
+        if (!chunk) return;
+
+        const group = new THREE.Group();
+        const startZ = this._tailZ;
+        const endZ = startZ + chunk.length;
+
+        // Spawn coins
+        for (const c of (chunk.coins || [])) {
+            const coin = this._coinPool.acquire();
+            coin.activate(new THREE.Vector3(
+                this._laneX(c.lane),
+                0.8,
+                startZ + c.z
+            ));
+        }
+
+        // Spawn obstacles
+        for (const o of (chunk.obstacles || [])) {
+            const obs = this._obstaclePool.acquire();
+            obs.activate(
+                new THREE.Vector3(this._laneX(o.lane), 0.6, startZ + o.z),
+                o.type
+            );
+        }
+
+        this._scene.add(group);
+        this._active.push({ group, endZ });
+        this._tailZ = endZ;
+    }
+
+    _laneX(lane) {
+        const LANES = [-2, 0, 2];
+        return LANES[Math.min(2, Math.max(0, lane))] ?? 0;
+    }
+}

@@ -1,0 +1,37 @@
+{
+    "id": "esofago_1",
+    "biome": "esofago",
+    "difficultyTag": 1,
+    "length": 40,
+    "obstacles": [
+        {
+            "type": "tooth",
+            "lane": 0,
+            "z": 10
+        },
+        {
+            "type": "tooth",
+            "lane": 2,
+            "z": 22
+        },
+        {
+            "type": "muscleWave",
+            "lane": 1,
+            "z": 34
+        }
+    ],
+    "coins": [
+        {
+            "lane": 1,
+            "z": 5
+        },
+        {
+            "lane": 1,
+            "z": 16
+        },
+        {
+            "lane": 1,
+            "z": 28
+        }
+    ]
+}

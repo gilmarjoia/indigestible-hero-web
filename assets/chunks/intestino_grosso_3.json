@@ -1,0 +1,42 @@
+{
+    "id": "intestino_grosso_3",
+    "biome": "intestino_grosso",
+    "difficultyTag": 3,
+    "length": 50,
+    "obstacles": [
+        {
+            "type": "gasBurst",
+            "lane": 0,
+            "z": 12
+        },
+        {
+            "type": "gasBurst",
+            "lane": 2,
+            "z": 12
+        },
+        {
+            "type": "bacteria",
+            "lane": 1,
+            "z": 30
+        },
+        {
+            "type": "gasBurst",
+            "lane": 0,
+            "z": 44
+        }
+    ],
+    "coins": [
+        {
+            "lane": 1,
+            "z": 6
+        },
+        {
+            "lane": 2,
+            "z": 22
+        },
+        {
+            "lane": 0,
+            "z": 36
+        }
+    ]
+}
