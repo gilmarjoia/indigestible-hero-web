@@ -1,9 +1,13 @@
 /**
  * OutlinePass.js — Sobel edge-detection post-process pass
  *
- * Reads a depth+normal render target and outputs thick black outlines
- * wherever depth or normal discontinuities exceed thresholds.
- * Composited on top of the toon color pass via THREE.EffectComposer.
+ * DESATIVADO 2026-12-05 (reformulação visual) — NÃO É MAIS USADO.
+ * Este passe era a causa das "manchas pretas" da captura do usuário:
+ * limiar de profundidade 0.001 + Sobel sobre normais de geometria de
+ * poucos segmentos pintava de preto cada faceta (o milho virava uma
+ * mancha preta, os obstáculos viraram rabiscos). O arquivo é mantido
+ * aqui só como referência histórica; Renderer.js não o importa mais e
+ * o contorno agora é só o cel shading do MeshToonMaterial.
  */
 import * as THREE from 'three';
 

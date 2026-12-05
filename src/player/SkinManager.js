@@ -1,17 +1,20 @@
 /**
  * SkinManager.js — Skins de personagem e acessórios (primitivas 3D simples)
  *
- * O jogador é um milho (esfera achatada, raio ~0.5; frente = +Z, topo
- * y ≈ +0.5, costas = -Z, que é o lado que a câmera vê). Cada skin tem
- * uma cor de corpo (GameConfig.characters[].color) + um acessório
- * embutido; o slot de acessório (GameConfig.accessories) adiciona mais
- * um item por cima. Tudo é feito com caixas, cilindros, cones e esferas
- * — nenhum modelo externo.
- *
- * Os acessórios usam MeshBasicMaterial (sem iluminação) de propósito:
- * são detalhes pequenos e precisam continuar visíveis mesmo quando a
- * luz do bioma muda. applySkin() remove o grupo antigo e constrói o
- * novo, então trocar de skin/acessório nunca duplica malhas.
+ * O jogador é um milho (esfera achatada, raio ~0.5). O ROSTO fica no
+ * lado -Z, que é o lado que a câmera vê (a câmera fica atrás do jogador
+ * olhando para +Z) — a versão antiga tinha os olhos em +Z e o jogador
+ * nunca via o rosto. Por isso:
+ *  • Acessórios de rosto (óculos, máscara, visor, tapa-olho, aba do
+ *    boné) ficam em -Z, sobre o rosto.
+ *  • Acessórios de costas (mochila, capa, asas, nó da bandana, fitas
+ *    do ninja) ficam em +Z, atrás do corpo — com largura/altura maior
+ *    que o corpo para as bordas aparecerem por trás dele.
+ * Tudo é feito com caixas, cilindros, cones e esferas — nenhum modelo
+ * externo. Os acessórios usam MeshBasicMaterial (sem iluminação) de
+ * propósito: são detalhes pequenos e precisam continuar visíveis mesmo
+ * quando a luz do bioma muda. applySkin() remove o grupo antigo e
+ * constrói o novo, então trocar de skin/acessório nunca duplica malhas.
  */
 import * as THREE from 'three';
 import { GAME_CONFIG, getSelectedAccessory, getSelectedCharacter } from '../config/GameConfig.js';
@@ -48,37 +51,37 @@ function _cone(r, h, color, x = 0, y = 0, z = 0) {
 // ─── Acessórios embutidos nas skins ─────────────────────────────
 /** Acessório visual que cada skin já traz (id em characters[].accessory). */
 const SKIN_ACCESSORIES = {
-    // Óculos escuros na frente do rosto.
+    // Óculos escuros na frente do rosto (-Z).
     sunglasses: () => [
-        _box(0.2, 0.12, 0.04, 0x111111, -0.16, 0.16, 0.4),
-        _box(0.2, 0.12, 0.04, 0x111111, 0.16, 0.16, 0.4),
-        _box(0.14, 0.03, 0.03, 0x111111, 0, 0.16, 0.4),
+        _box(0.2, 0.12, 0.04, 0x111111, -0.16, 0.16, -0.42),
+        _box(0.2, 0.12, 0.04, 0x111111, 0.16, 0.16, -0.42),
+        _box(0.14, 0.03, 0.03, 0x111111, 0, 0.16, -0.42),
     ],
-    // Bandana vermelha de capitão + nó atrás.
+    // Bandana vermelha de capitão + nó atrás (+Z).
     bandana_red: () => [
         _cyl(0.37, 0.37, 0.13, 0xD32F2F, 0, 0.3, 0, 12),
-        _box(0.12, 0.12, 0.05, 0xD32F2F, 0, 0.3, -0.38),
+        _box(0.12, 0.12, 0.05, 0xD32F2F, 0, 0.3, 0.38),
     ],
-    // Chapéu de pirata + tapa-olho no olho direito.
+    // Chapéu de pirata + tapa-olho no olho direito (-Z).
     pirate_hat: () => [
         _cyl(0.55, 0.55, 0.06, 0x1A1A1A, 0, 0.44, 0, 12),
         _cone(0.32, 0.3, 0x1A1A1A, 0, 0.6, 0),
-        _box(0.14, 0.14, 0.03, 0x111111, 0.18, 0.16, 0.41),
-        _box(0.4, 0.02, 0.02, 0x111111, 0, 0.22, 0.41),
+        _box(0.14, 0.14, 0.03, 0x111111, 0.18, 0.16, -0.43),
+        _box(0.4, 0.02, 0.02, 0x111111, 0, 0.22, -0.43),
     ],
-    // Visor escuro com olho central brilhante (robô).
+    // Visor escuro com olho central brilhante (robô) — rosto (-Z).
     robot_visor: () => [
-        _box(0.55, 0.14, 0.05, 0x222831, 0, 0.16, 0.4),
-        _sphere(0.06, 0x00E5FF, 0, 0.16, 0.43),
+        _box(0.55, 0.14, 0.05, 0x222831, 0, 0.16, -0.42),
+        _sphere(0.06, 0x00E5FF, 0, 0.16, -0.45),
         _box(0.08, 0.3, 0.05, 0x78909C, -0.38, 0, 0),
         _box(0.08, 0.3, 0.05, 0x78909C, 0.38, 0, 0),
     ],
-    // Máscara preta no rosto + faixa vermelha com fitas atrás (ninja).
+    // Máscara preta no rosto (-Z) + faixa vermelha com fitas atrás (+Z).
     ninja_mask: () => [
-        _box(0.5, 0.22, 0.05, 0x1A1A1A, 0, -0.08, 0.4),
+        _box(0.5, 0.22, 0.05, 0x1A1A1A, 0, -0.08, -0.42),
         _cyl(0.37, 0.37, 0.1, 0xD32F2F, 0, 0.32, 0, 12),
-        _box(0.06, 0.3, 0.02, 0xD32F2F, -0.1, 0.25, -0.4),
-        _box(0.06, 0.24, 0.02, 0xD32F2F, 0.08, 0.22, -0.4),
+        _box(0.06, 0.3, 0.02, 0xD32F2F, -0.1, 0.25, 0.4),
+        _box(0.06, 0.24, 0.02, 0xD32F2F, 0.08, 0.22, 0.4),
     ],
 };
 
@@ -95,7 +98,8 @@ const SLOT_ACCESSORIES = {
             s.scale.set(1, 0.6, 1);
             return s;
         })(),
-        _box(0.34, 0.04, 0.22, 0xFFFFFF, 0, 0.3, 0.45),
+        // Aba do boné sobre o rosto (-Z).
+        _box(0.34, 0.04, 0.22, 0xFFFFFF, 0, 0.3, -0.45),
     ],
     crown: () => {
         const parts = [_cyl(0.34, 0.36, 0.22, 0xFFD700, 0, 0.48, 0, 12)];
@@ -106,24 +110,29 @@ const SLOT_ACCESSORIES = {
         return parts;
     },
     glasses: () => SKIN_ACCESSORIES.sunglasses(),
+    // Máscara vermelha de herói sobre o rosto (-Z).
     mask: () => [
-        _box(0.52, 0.13, 0.04, 0xE53935, 0, 0.16, 0.41),
-        _box(0.1, 0.05, 0.02, 0xE53935, -0.28, 0.16, 0.4),
-        _box(0.1, 0.05, 0.02, 0xE53935, 0.28, 0.16, 0.4),
+        _box(0.52, 0.13, 0.04, 0xE53935, 0, 0.16, -0.43),
+        _box(0.1, 0.05, 0.02, 0xE53935, -0.28, 0.16, -0.42),
+        _box(0.1, 0.05, 0.02, 0xE53935, 0.28, 0.16, -0.42),
     ],
     bandana: () => [
         _cyl(0.37, 0.37, 0.12, 0x1E88E5, 0, 0.3, 0, 12),
-        _box(0.12, 0.12, 0.05, 0x1E88E5, 0, 0.3, -0.38),
+        _box(0.12, 0.12, 0.05, 0x1E88E5, 0, 0.3, 0.38),
     ],
+    // Mochila nas costas (+Z): mais larga/alta que o corpo para as
+    // bordas e o topo aparecerem por trás dele.
     backpack: () => [
-        _box(0.5, 0.6, 0.22, 0x8D6E63, 0, 0.05, -0.48),
-        _box(0.52, 0.12, 0.24, 0x6D4C41, 0, 0.3, -0.48),
-        _box(0.08, 0.5, 0.05, 0x5D4037, -0.18, 0.05, -0.36),
-        _box(0.08, 0.5, 0.05, 0x5D4037, 0.18, 0.05, -0.36),
+        _box(0.9, 0.75, 0.22, 0x8D6E63, 0, 0.2, 0.48),
+        _box(0.92, 0.12, 0.24, 0x6D4C41, 0, 0.5, 0.48),
+        _box(0.08, 0.5, 0.05, 0x5D4037, -0.18, 0.2, 0.36),
+        _box(0.08, 0.5, 0.05, 0x5D4037, 0.18, 0.2, 0.36),
     ],
+    // Capa nas costas (+Z): mais larga que o corpo e mais comprida,
+    // para as bordas e a barra aparecerem por trás dele.
     cape: () => {
-        const cape = _box(0.72, 0.95, 0.05, 0xD32F2F, 0, -0.12, -0.5);
-        cape.rotation.x = 0.15;
+        const cape = _box(0.95, 1.05, 0.05, 0xD32F2F, 0, -0.12, 0.5);
+        cape.rotation.x = -0.15;
         return [cape];
     },
     chain: () => {
@@ -132,10 +141,11 @@ const SLOT_ACCESSORIES = {
         chain.rotation.x = Math.PI / 2 - 0.35;
         return [chain];
     },
+    // Asas nas costas (+Z), saindo para os lados do corpo.
     wings: () => {
-        const left = _box(0.1, 0.5, 0.3, 0xFFFFFF, -0.42, 0.15, -0.35);
+        const left = _box(0.1, 0.5, 0.3, 0xFFFFFF, -0.42, 0.15, 0.15);
         left.rotation.z = 0.5;
-        const right = _box(0.1, 0.5, 0.3, 0xFFFFFF, 0.42, 0.15, -0.35);
+        const right = _box(0.1, 0.5, 0.3, 0xFFFFFF, 0.42, 0.15, 0.15);
         right.rotation.z = -0.5;
         return [left, right];
     },
@@ -175,9 +185,9 @@ export function applySkin(mesh, characterId, accessoryId) {
         ? getSelectedAccessory()
         : (GAME_CONFIG.accessories.find(a => a.id === accessoryId) || null);
 
-    // Cor do corpo (material toon do milho).
-    if (mesh.material?.uniforms?.uColor) {
-        mesh.material.uniforms.uColor.value.setHex(character.color);
+    // Cor do corpo (MeshToonMaterial do milho — .color, não mais uniform).
+    if (mesh.material?.color) {
+        mesh.material.color.setHex(character.color);
     }
 
     // Remove o grupo de acessórios anterior (nunca duplica).

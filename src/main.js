@@ -125,7 +125,7 @@ async function init() {
             player.update(dt);
             chunks.update(player.position.z, player);
             scn.updateCamera(player.position, dt);
-            scn.updateTunnel(player.position.z);
+            scn.updateTunnel(player.position.z, dt);
             hud.tick();
         },
         render: () => {

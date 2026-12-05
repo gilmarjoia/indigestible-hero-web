@@ -9,6 +9,7 @@
  *   update?()
  */
 import * as THREE from 'three';
+import { createToonMaterial } from '../rendering/ToonMaterial.js';
 
 // ─── Geometry cache ──────────────────────────────────────────
 const _geoCache = {};
@@ -18,8 +19,11 @@ function cachedGeo(key, fn) {
 }
 
 // ─── Material helpers ─────────────────────────────────────────
+// MeshToonMaterial (reformulação visual 2026-12-05): o MeshPhongMaterial
+// antigo ficava chapado/escuro sem luz direta e não respeitava o fog;
+// o toon com gradientMap dá cor, volume e sombra legíveis no celular.
 function matPhong(color, emissive = 0x000000, emi = 0.0) {
-    return new THREE.MeshPhongMaterial({ color, emissive, emissiveIntensity: emi });
+    return createToonMaterial(color, { emissive, emissiveIntensity: emi });
 }
 
 // ─── Obstacle types ───────────────────────────────────────────
@@ -29,7 +33,9 @@ class ToothObstacle {
         const geo = cachedGeo('tooth', () =>
             new THREE.ConeGeometry(0.45, 1.4, 6)
         );
-        this.mesh = new THREE.Mesh(geo, matPhong(0xffffff, 0x555544, 0.05));
+        this.mesh = new THREE.Mesh(geo, matPhong(0xffffff, 0x888877, 0.1));
+        // Dente = presa pendurada no teto: ponta para baixo.
+        this.mesh.rotation.x = Math.PI;
         this.mesh.visible = false;
         this.aabb = { x: 0, y: 0, z: 0, hw: 0.4, hh: 0.7, hd: 0.4 };
         scene.add(this.mesh);
@@ -167,11 +173,13 @@ class VillusObstacle {
 class TongueObstacle {
     // Língua (fase 'boca'): laje larga e BAIXA (0,6 de altura) — dá para
     // pular por cima, diferente do dente (alto, só desvia de pista).
+    // Formato de língua de verdade: esfera achatada rosa, não caixa.
     constructor(scene) {
         const geo = cachedGeo('tongue', () =>
-            new THREE.BoxGeometry(1.6, 0.6, 0.9)
+            new THREE.SphereGeometry(0.8, 12, 8)
         );
-        this.mesh = new THREE.Mesh(geo, matPhong(0xff5c8a, 0x441122, 0.2));
+        this.mesh = new THREE.Mesh(geo, matPhong(0xff5c8a, 0x881133, 0.25));
+        this.mesh.scale.set(1, 0.38, 0.55);
         this.mesh.visible = false;
         this.aabb = { x: 0, y: 0, z: 0, hw: 0.8, hh: 0.3, hd: 0.45 };
         scene.add(this.mesh);
@@ -194,7 +202,7 @@ class TongueObstacle {
 class BacteriaCluster {
     constructor(scene) {
         this.mesh = new THREE.Group();
-        const geo = cachedGeo('bacterium', () => new THREE.SphereGeometry(0.22, 6, 6));
+        const geo = cachedGeo('bacterium', () => new THREE.SphereGeometry(0.22, 8, 8));
         const mat = matPhong(0x7ed321, 0x224400, 0.25);
         for (let i = 0; i < 5; i++) {
             const m = new THREE.Mesh(geo, mat);
@@ -204,6 +212,16 @@ class BacteriaCluster {
                 (Math.random() - 0.5) * 0.8
             );
             this.mesh.add(m);
+        }
+        // Espinhos: a bactéria precisa ser reconhecível de longe.
+        const spikeGeo = cachedGeo('bacteriumSpike', () => new THREE.ConeGeometry(0.07, 0.3, 6));
+        const spikeMat = matPhong(0x4a8c1a, 0x113300, 0.2);
+        for (let i = 0; i < 6; i++) {
+            const sp = new THREE.Mesh(spikeGeo, spikeMat);
+            const a = (i / 6) * Math.PI * 2;
+            sp.position.set(Math.cos(a) * 0.45, (i % 2 ? 0.25 : -0.25), Math.sin(a) * 0.45);
+            sp.rotation.set(Math.sin(a) * 1.2, 0, Math.cos(a) * 1.2);
+            this.mesh.add(sp);
         }
         this.mesh.visible = false;
         this.aabb = { x: 0, y: 0, z: 0, hw: 0.5, hh: 0.5, hd: 0.5 };
@@ -231,8 +249,7 @@ class GasBurst {
     constructor(scene) {
         const geo = cachedGeo('gas', () => new THREE.SphereGeometry(0.55, 8, 8));
         // Gás verde-claro translúcido (arte conceitual).
-        this.mesh = new THREE.Mesh(geo, new THREE.MeshPhongMaterial({
-            color: 0xb8e986,
+        this.mesh = new THREE.Mesh(geo, createToonMaterial(0xb8e986, {
             transparent: true,
             opacity: 0.65,
             emissive: 0x335511,
@@ -276,12 +293,13 @@ class WallObstacle {
             matPhong(0xc0392b, 0x441111, 0.1)
         );
         wall.position.y = 1.2;
-        const stripe = new THREE.Mesh(
-            cachedGeo('wallStripe', () => new THREE.BoxGeometry(1.62, 0.25, 0.52)),
-            matPhong(0xffd93b, 0x443300, 0.1)
-        );
-        stripe.position.y = 2.1;
-        this.mesh.add(wall, stripe);
+        const stripeGeo = cachedGeo('wallStripe', () => new THREE.BoxGeometry(1.62, 0.22, 0.52));
+        const stripeMat = matPhong(0xffd93b, 0x443300, 0.1);
+        const stripeTop = new THREE.Mesh(stripeGeo, stripeMat);
+        stripeTop.position.y = 2.1;
+        const stripeMid = new THREE.Mesh(stripeGeo, stripeMat);
+        stripeMid.position.y = 1.2;
+        this.mesh.add(wall, stripeTop, stripeMid);
         this.mesh.visible = false;
         this.aabb = { x: 0, y: 0, z: 0, hw: 0.8, hh: 1.2, hd: 0.25 };
         scene.add(this.mesh);
@@ -344,8 +362,9 @@ class BarrierObstacle {
 
 // Generic fallback
 class GenericObstacle {
+    // Fallback (não deve aparecer nos chunks): pedra marrom, não caixa.
     constructor(scene) {
-        const geo = new THREE.BoxGeometry(0.7, 1.0, 0.7);
+        const geo = new THREE.DodecahedronGeometry(0.5, 0);
         this.mesh = new THREE.Mesh(geo, matPhong(0x885533));
         this.mesh.visible = false;
         this.aabb = { x: 0, y: 0, z: 0, hw: 0.35, hh: 0.5, hd: 0.35 };

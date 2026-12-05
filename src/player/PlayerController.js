@@ -75,40 +75,101 @@ export class PlayerController {
     }
 
     _buildMesh() {
-        // Corn kernel: squashed sphere + gold toon material
-        const geo = new THREE.SphereGeometry(0.5, 8, 8);
-        // Squash to kernel shape
-        const pos = geo.attributes.position;
+        // Milho bonito: caroço amarelo vivo com volume de verdade.
+        // Esfera de 24×18 segmentos (a antiga tinha 8×8 — cada faceta
+        // virava borda preta no OutlinePass) achatada em forma de grão.
+        // IMPORTANTE: o rosto fica no lado -Z, que é o lado que a câmera
+        // vê (a câmera fica atrás do jogador olhando para +Z). A versão
+        // antiga tinha os olhos em +Z — o jogador nunca via o rosto.
+        const bodyGeo = new THREE.SphereGeometry(0.5, 24, 18);
+        const pos = bodyGeo.attributes.position;
         for (let i = 0; i < pos.count; i++) {
-            pos.setX(i, pos.getX(i) * 0.7);
-            pos.setZ(i, pos.getZ(i) * 0.8);
+            pos.setX(i, pos.getX(i) * 0.75);
+            pos.setY(i, pos.getY(i) * 1.05);
+            pos.setZ(i, pos.getZ(i) * 0.85);
         }
-        geo.computeVertexNormals();
+        bodyGeo.computeVertexNormals();
 
         // Cor do personagem selecionado (salvo no SaveManager).
         const character = getSelectedCharacter();
-        const mat = createToonMaterial(character.color, {
-            ambient: 0x442200,
-            shininess: 60,
-            specularStrength: 0.8
-        });
-        const mesh = new THREE.Mesh(geo, mat);
+        const mat = createToonMaterial(character.color);
+        const mesh = new THREE.Mesh(bodyGeo, mat);
         mesh.position.set(LANES[1], 0.6, 0);
         mesh.castShadow = false;
 
-        // Eyes (two small black spheres)
-        const eyeGeo = new THREE.SphereGeometry(0.07, 6, 6);
-        const eyeMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
-        const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
-        const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
-        eyeL.position.set(-0.18, 0.15, 0.42);
-        eyeR.position.set(0.18, 0.15, 0.42);
-        mesh.add(eyeL, eyeR);
+        // Fileiras de grãos: pequenas esferas achatadas amarelo-laranja
+        // sobre a superfície visível (lado -Z + laterais), em InstancedMesh
+        // (1 draw call, sem pesar no celular).
+        mesh.add(this._buildKernels());
+
+        // ─── Rosto (lado -Z, virado para a câmera) ───
+        // Olhos e bochechas usam createToonMaterial (com gradientMap):
+        // MeshToonMaterial sem gradientMap amostra 0 e fica cinza.
+        const face = new THREE.Group();
+        const whiteMat = createToonMaterial(0xFFFFFF);
+        const blackMat = new THREE.MeshBasicMaterial({ color: 0x1A1A1A });
+        const pinkMat = createToonMaterial(0xFF9EBB);
+        const eyeGeo = new THREE.SphereGeometry(0.11, 12, 10);
+        const pupilGeo = new THREE.SphereGeometry(0.055, 10, 8);
+        const cheekGeo = new THREE.SphereGeometry(0.06, 8, 8);
+        for (const s of [-1, 1]) {
+            const eye = new THREE.Mesh(eyeGeo, whiteMat);
+            eye.position.set(s * 0.17, 0.18, -0.36);
+            eye.scale.set(1, 1.15, 0.5);
+            face.add(eye);
+            const pupil = new THREE.Mesh(pupilGeo, blackMat);
+            pupil.position.set(s * 0.17, 0.16, -0.44);
+            pupil.scale.set(1, 1.2, 0.5);
+            face.add(pupil);
+            const cheek = new THREE.Mesh(cheekGeo, pinkMat);
+            cheek.position.set(s * 0.29, 0.0, -0.30);
+            cheek.scale.set(1, 0.8, 0.5);
+            face.add(cheek);
+        }
+        // Sorriso: arco de toro virado para -Z (metade de baixo do círculo).
+        const smile = new THREE.Mesh(
+            new THREE.TorusGeometry(0.11, 0.022, 6, 12, Math.PI),
+            new THREE.MeshBasicMaterial({ color: 0x5D4037 }),
+        );
+        smile.position.set(0, -0.02, -0.4);
+        smile.rotation.set(0, Math.PI, Math.PI);
+        face.add(smile);
+        mesh.add(face);
 
         // Skin + acessório salvos (cor do corpo e primitivas presas ao mesh).
         applySkin(mesh, character.id, GAME_CONFIG.selectedAccessoryId);
 
         return mesh;
+    }
+
+    /** Fileiras de grãos do milho (InstancedMesh). */
+    _buildKernels() {
+        // Elipsoide do corpo: raios (0.375, 0.525, 0.425).
+        // Os grãos NÃO cobrem o rosto (x ∈ [-0.33, 0.33], y ∈ [-0.16, 0.33]):
+        // na primeira versão eles ficavam por cima dos olhos e do sorriso
+        // e o rosto ficava ilegível. Ficam no queixo, na testa e nas laterais.
+        const kernelGeo = new THREE.SphereGeometry(0.085, 8, 6);
+        const kernelMat = createToonMaterial(0xF5A623);
+        const inst = new THREE.InstancedMesh(kernelGeo, kernelMat, 25);
+        const dummy = new THREE.Object3D();
+        let i = 0;
+        for (const rowY of [-0.35, -0.18, 0.0, 0.18, 0.34]) {
+            for (const colX of [-0.3, -0.15, 0.0, 0.15, 0.3]) {
+                if (Math.abs(colX) < 0.33 && rowY > -0.16 && rowY < 0.33) continue;
+                // Ponto na superfície -Z do elipsoide para (x, y).
+                const nx = colX / 0.375, ny = rowY / 0.525;
+                const k = nx * nx + ny * ny;
+                if (k >= 0.85) continue;
+                const z = -0.425 * Math.sqrt(1 - k);
+                dummy.position.set(colX, rowY, z);
+                dummy.scale.set(1, 1.25, 0.45);
+                dummy.rotation.set(0, 0, 0);
+                dummy.updateMatrix();
+                inst.setMatrixAt(i++, dummy.matrix);
+            }
+        }
+        inst.count = i;
+        return inst;
     }
 
     /** Reaplica a skin/acessório atualmente selecionados (ex.: após comprar no menu). */
