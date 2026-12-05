@@ -130,7 +130,9 @@ export const GAME_CONFIG = {
             fog: 0xD45A70,
             ambient: 0xff9e9e,
             tunnelColor: 0xD4657A,
-            floorColor: 0xB04A5E,
+            // Chão da Boca = LÍNGUA: rosa vivo e brilhante (o chão é a
+            // língua, com papilas e sulco central — ver SceneManager).
+            floorColor: 0xD65A78,
             ringColor: 0xF28AA0,
             lightLevel: 1.3,
             durationSeconds: 20,

@@ -9,7 +9,7 @@
  *   update?()
  */
 import * as THREE from 'three';
-import { createToonMaterial } from '../rendering/ToonMaterial.js';
+import { createToonMaterial, createWetMaterial } from '../rendering/ToonMaterial.js';
 
 // ─── Geometry cache ──────────────────────────────────────────
 const _geoCache = {};
@@ -26,15 +26,61 @@ function matPhong(color, emissive = 0x000000, emi = 0.0) {
     return createToonMaterial(color, { emissive, emissiveIntensity: emi });
 }
 
+// Material molhado (MeshPhysicalMaterial): brilho de muco/saliva —
+// usado em tudo que é tecido vivo (língua, ácido, gás, esmalte).
+function matWet(color, opts = {}) {
+    return createWetMaterial(color, opts);
+}
+
+/**
+ * Dente molar de verdade (exportado: o SceneManager usa o mesmo na
+ * decoração da Boca). Coroa com 4 cúspides + 2 raízes, esmalte branco
+ * levemente amarelado. "Para cima" = cúspides para cima; para pendurar
+ * no teto, gire o grupo π em X. Altura total ~1,2 m.
+ *
+ * Esmalte em MeshToonMaterial (não físico): o físico com clearcoat
+ * ficava cinza-acizentado nas faces viradas para longe da luz, e o
+ * dente precisa ser BRANCO e legível em qualquer bioma. As raízes
+ * só existem quando `roots: true` — no dente pendurado elas ficariam
+ * para cima como duas "chaminés" (visto na captura), então o dente
+ * pendurado é só coroa + cúspides.
+ */
+export function createMolarMesh({ roots = true } = {}) {
+    const group = new THREE.Group();
+    const enamel = createToonMaterial(0xFFF6E0);
+    const crown = new THREE.Mesh(
+        cachedGeo('molarCrown', () => new THREE.BoxGeometry(0.8, 0.45, 0.6)),
+        enamel,
+    );
+    crown.position.y = 0.25;
+    group.add(crown);
+    const cuspGeo = cachedGeo('molarCusp', () => new THREE.SphereGeometry(0.26, 10, 8));
+    for (const [cx, cz] of [[-0.2, -0.16], [0.2, -0.16], [-0.2, 0.16], [0.2, 0.16]]) {
+        const cusp = new THREE.Mesh(cuspGeo, enamel);
+        cusp.position.set(cx, 0.56, cz);
+        cusp.scale.set(1, 0.9, 1);
+        group.add(cusp);
+    }
+    if (roots) {
+        const rootGeo = cachedGeo('molarRoot', () => new THREE.CylinderGeometry(0.13, 0.09, 0.4, 8));
+        for (const rx of [-0.2, 0.2]) {
+            const root = new THREE.Mesh(rootGeo, enamel);
+            root.position.set(rx, -0.18, 0);
+            group.add(root);
+        }
+    }
+    return group;
+}
+
 // ─── Obstacle types ───────────────────────────────────────────
 
 class ToothObstacle {
     constructor(scene) {
-        const geo = cachedGeo('tooth', () =>
-            new THREE.ConeGeometry(0.45, 1.4, 6)
-        );
-        this.mesh = new THREE.Mesh(geo, matPhong(0xffffff, 0x888877, 0.1));
-        // Dente = presa pendurada no teto: ponta para baixo.
+        // Dente = molar pendurado no teto (cúspides para baixo), sem
+        // raízes (elas ficariam para cima como chaminés) — não mais um
+        // cone branco solto. AABB igual à anterior (não muda a regra:
+        // dente alto, só desvia de pista).
+        this.mesh = createMolarMesh({ roots: false });
         this.mesh.rotation.x = Math.PI;
         this.mesh.visible = false;
         this.aabb = { x: 0, y: 0, z: 0, hw: 0.4, hh: 0.7, hd: 0.4 };
@@ -92,7 +138,10 @@ class AcidJetObstacle {
         const geo = cachedGeo('acidJet', () =>
             new THREE.CylinderGeometry(0.15, 0.4, 1.8, 8)
         );
-        this.mesh = new THREE.Mesh(geo, matPhong(0x9dff00, 0x336600, 0.35));
+        // Ácido brilhante/molhado (não mais toon fosco).
+        this.mesh = new THREE.Mesh(geo, matWet(0x9dff00, {
+            roughness: 0.15, clearcoat: 1.0, emissive: 0x336600, emissiveIntensity: 0.35,
+        }));
         this.mesh.visible = false;
         this.aabb = { x: 0, y: 0, z: 0, hw: 0.35, hh: 0.9, hd: 0.35 };
         scene.add(this.mesh);
@@ -173,12 +222,15 @@ class VillusObstacle {
 class TongueObstacle {
     // Língua (fase 'boca'): laje larga e BAIXA (0,6 de altura) — dá para
     // pular por cima, diferente do dente (alto, só desvia de pista).
-    // Formato de língua de verdade: esfera achatada rosa, não caixa.
+    // Formato de língua de verdade: esfera achatada rosa BRILHANTE
+    // (material molhado, como a língua do chão), não caixa.
     constructor(scene) {
         const geo = cachedGeo('tongue', () =>
             new THREE.SphereGeometry(0.8, 12, 8)
         );
-        this.mesh = new THREE.Mesh(geo, matPhong(0xff5c8a, 0x881133, 0.25));
+        this.mesh = new THREE.Mesh(geo, matWet(0xff5c8a, {
+            roughness: 0.22, clearcoat: 1.0, emissive: 0x881133, emissiveIntensity: 0.25,
+        }));
         this.mesh.scale.set(1, 0.38, 0.55);
         this.mesh.visible = false;
         this.aabb = { x: 0, y: 0, z: 0, hw: 0.8, hh: 0.3, hd: 0.45 };
@@ -248,10 +300,12 @@ class BacteriaCluster {
 class GasBurst {
     constructor(scene) {
         const geo = cachedGeo('gas', () => new THREE.SphereGeometry(0.55, 8, 8));
-        // Gás verde-claro translúcido (arte conceitual).
-        this.mesh = new THREE.Mesh(geo, createToonMaterial(0xb8e986, {
+        // Gás verde-claro translúcido e brilhante (arte conceitual).
+        this.mesh = new THREE.Mesh(geo, createWetMaterial(0xb8e986, {
             transparent: true,
             opacity: 0.65,
+            roughness: 0.1,
+            clearcoat: 1.0,
             emissive: 0x335511,
             emissiveIntensity: 0.3,
         }));

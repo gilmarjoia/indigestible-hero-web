@@ -55,6 +55,31 @@ export function createToonMaterial(color = 0xff9944, opts = {}) {
 }
 
 /**
+ * Cria um material molhado/orgânico (MeshPhysicalMaterial): clearcoat
+ * alto e roughness baixo dão o brilho de muco/saliva/ácido. Usado no
+ * chão (língua/tecido), nas paredes do túnel, nos dentes (esmalte),
+ * na língua e no ácido — tudo que precisa parecer vivo e úmido, não
+ * chapado. Respeita luzes e fog como qualquer material padrão.
+ *
+ * @param {number} color — cor base do objeto
+ * @param {object} [opts] — roughness / clearcoat / clearcoatRoughness /
+ *   emissive / emissiveIntensity / transparent / opacity
+ */
+export function createWetMaterial(color = 0xff99aa, opts = {}) {
+    return new THREE.MeshPhysicalMaterial({
+        color,
+        roughness: opts.roughness ?? 0.3,
+        metalness: 0,
+        clearcoat: opts.clearcoat ?? 1.0,
+        clearcoatRoughness: opts.clearcoatRoughness ?? 0.25,
+        emissive: opts.emissive ?? 0x000000,
+        emissiveIntensity: opts.emissiveIntensity ?? 0,
+        transparent: opts.transparent ?? false,
+        opacity: opts.opacity ?? 1,
+    });
+}
+
+/**
  * Compatibilidade: o material antigo tinha um uniform uAmbient. O novo
  * MeshToonMaterial usa as luzes da cena, então não há nada para
  * atualizar aqui — a função existe só para não quebrar chamadas antigas.

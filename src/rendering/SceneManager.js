@@ -1,35 +1,59 @@
 /**
- * SceneManager.js — Three.js scene, lights, camera, tunnel, track and biome decor
+ * SceneManager.js — Three.js scene, lights, camera, tunnel, floor and biome decor
  *
- * REESCRITO 2026-12-05 (reformulação visual). O que estava errado na
- * captura do usuário (fundo rosa chapado, sem chão, milho preto):
- *  • O túnel era um cilindro de cor única com ShaderMaterial sem fog —
- *    cor chapada, sem profundidade, sem pista: o jogador flutuava num
- *    vazio rosa e o túnel tinha o raio de 5 m com o "chão" em y=-5,
- *    muito abaixo do milho (y=0.6).
- *  • Não havia luz hemisférica nem preenchimento: com o ToonMaterial
- *    customizado, superfícies viradas para longe da luz ficavam pretas.
- *  • Não existia pista, anéis ou detalhes — nada para o olho se apoiar.
+ * REFORMULAÇÃO VISUAL 2 — REALISMO ORGÂNICO (2026-12-05). O usuário
+ * testou a versão anterior e disse: as pistas parecem RUAS (e não uma
+ * boca com língua e dentes) e o personagem olha para a câmera, não
+ * para frente. O que estava errado:
+ *  • A pista tinha linhas brancas contínuas + tracejadas e uma seta
+ *    branca — literalmente marcação de asfalto — sobre um chão plano.
+ *  • O túnel era um cilindro toon de cor única; o "chão" era um plano
+ *    liso; nada parecia tecido vivo.
+ *  • O rosto do milho ficava em -Z (para a câmera), como um mascote
+ *    posando — num endless runner o personagem corre de costas.
  *
  * Agora:
- *  • MeshToonMaterial em tudo (respeita luzes e fog) + HemisphereLight
- *    + AmbientLight de preenchimento + DirectionalLight: nada fica preto.
- *  • Pista de verdade em y=0 com 3 faixas marcadas (textura de canvas
- *    com linhas brancas, rolando com o jogador).
- *  • Anéis/costelas do túnel (InstancedMesh, 12) com cor por bioma.
- *  • Decoração por bioma (dentes e língua na Boca, bolhas de ácido no
- *    Estômago, vilosidades no Delgado, gases no Grosso, luz branca na
- *    Saída) — tudo com reciclagem por wrap na frente do jogador.
- *  • FogExp2 com densidade 0.008: dá profundidade sem lavar a cena.
+ *  • ZERO pintura de rua: nenhuma linha branca, nenhuma seta. As 3
+ *    faixas são sugeridas por 2 fileiras de papilas (relevos do
+ *    tecido) nas divisórias x=±1 e por vincos suaves no chão.
+ *  • Chão de tecido vivo: plano deslocado (dobras orgânicas, período
+ *    de 20 m, travado no mundo) com MeshPhysicalMaterial molhado
+ *    (clearcoat 1.0, roughness ~0.3) + textura de canvas manchada
+ *    (2-3 tons) que rola com o jogador. Na Boca o chão É a língua:
+ *    rosa brilhante, papilas espalhadas e sulco central.
+ *  • Paredes do túnel também molhadas (MeshPhysicalMaterial com
+ *    clearcoat) + anéis musculares + decoração por bioma. Na Boca,
+ *    dentes de verdade: molares com coroa e 4 cúspides (branco
+ *    amarelado, brilhante), pendurados do teto e nas laterais.
+ *  • Luz quente que acompanha o jogador (PointLight) + névoa que
+ *    escurece o fundo para um vermelho profundo + partículas sutis
+ *    flutuando (bolhas/saliva).
+ *  • O milho corre de costas (rosto para +Z, ver PlayerController):
+ *    fora da corrida ele vira para a câmera e o rosto aparece.
  */
 import * as THREE from 'three';
 import { BIOME_COLORS } from '../core/GameManager.js';
 import { GAME_CONFIG } from '../config/GameConfig.js';
-import { createToonMaterial } from './ToonMaterial.js';
+import { createToonMaterial, createWetMaterial } from './ToonMaterial.js';
+import { createMolarMesh } from '../entities/Biomes.js';
 
 const RING_COUNT = 12;
 const RING_SPACING = 16;
 const DECOR_SPAN = RING_COUNT * RING_SPACING; // 192 — janela de reciclagem
+const FLOOR_TILE = 20; // período das dobras do chão (m) — o plano é travado no mundo em múltiplos de 20 m
+const FLOOR_LENGTH = 240;
+
+// Altura do chão (tecido) num ponto (x, z) do mundo. Mesma fórmula
+// do deslocamento da geometria do plano: as frequências em z são
+// múltiplas de 2π/20, então o padrão é travado no mundo quando o
+// plano fica em múltiplos de 20 m (ver _buildTrack).
+function floorHeightAt(x, z) {
+    return -0.02
+        - 0.04 * Math.sin(z * (Math.PI * 2 / FLOOR_TILE))
+        - 0.025 * Math.sin(z * (Math.PI * 2 / 10) - x)
+        - 0.012 * Math.sin(z * (Math.PI * 2 / 4))
+        + 0.03 * Math.sin(x * 1.5);
+}
 
 export class SceneManager {
     constructor(renderer) {
@@ -39,36 +63,39 @@ export class SceneManager {
         this._playerZ = 0;
         this._time = 0;
 
-        // Chase camera
+        // Chase camera (atrás do jogador, olhando para +Z — a direção
+        // da corrida; o milho corre de costas para a câmera).
         this.camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 300);
         this.camera.position.set(0, 3, -6);
         this.camera.lookAt(0, 1, 10);
         this._targetCamPos = new THREE.Vector3(0, 3, -6);
 
-        // ─── Luzes: preenchimento forte para nada ficar preto ───
-        // Hemisférica (céu = cor do bioma, chão = escuro quente) +
-        // ambiente baixa + direcional vindo de trás/cima da câmera, que
-        // ilumina o lado do milho que a câmera vê (-Z).
-        this.hemiLight = new THREE.HemisphereLight(0xff9e9e, 0x553333, 0.5);
+        // ─── Luzes ───
+        this.hemiLight = new THREE.HemisphereLight(0xff9e9e, 0x553333, 0.65);
         this.ambientLight = new THREE.AmbientLight(0xffffff, 0.3);
-        this.dirLight = new THREE.DirectionalLight(0xffffff, 1.1);
+        this.dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
         this.dirLight.position.set(2, 6, -4);
-        this.scene.add(this.hemiLight, this.ambientLight, this.dirLight);
+        // Luz quente que acompanha o jogador: dá profundidade e o
+        // brilho molhado do tecido ao redor dele.
+        this.playerLight = new THREE.PointLight(0xffc98a, 9, 15, 1.5);
+        this.playerLight.position.set(0, 2.8, -1.5);
         // Luz da Saída (só visível nesse bioma).
         this.exitLight = new THREE.PointLight(0xffffff, 0, 70, 1.2);
         this.exitLight.position.set(0, 3, 40);
-        this.scene.add(this.exitLight);
+        this.scene.add(this.hemiLight, this.ambientLight, this.dirLight, this.playerLight, this.exitLight);
 
-        // Fog com profundidade de verdade: o túnel próximo fica nítido
-        // e o fundo some numa cor viva do bioma (densidade antiga 0.015
-        // lavava tudo para uma cor só).
-        this.scene.fog = new THREE.FogExp2(0xD45A70, 0.008);
-        this.scene.background = new THREE.Color(0xD45A70);
+        // Névoa: dá profundidade e escurece o fundo para um vermelho
+        // profundo (não lava a cena para uma cor só). O fundo é o fog
+        // escurecido (ver setBiome).
+        this.scene.fog = new THREE.FogExp2(0xD45A70, 0.01);
+        this.scene.background = new THREE.Color(0x6E2D38);
 
-        // Túnel, pista, anéis e decoração
+        // Túnel, chão, anéis, papilas, partículas e decoração
         this._buildTunnel();
         this._buildTrack();
         this._buildRings();
+        this._buildPapillae();
+        this._buildParticles();
         this._buildDecor();
 
         this.setBiome('boca');
@@ -76,10 +103,10 @@ export class SceneManager {
         window.addEventListener('resize', () => this._onResize());
     }
 
-    // ─── Túnel ──────────────────────────────────────────────────
+    // ─── Túnel (tecido úmido) ───────────────────────────────────
     _buildTunnel() {
-        // Cilindro orgânico com ruído (como antes), mas agora com
-        // MeshToonMaterial: respeita luz e fog, sem cor chapada.
+        // Cilindro orgânico com ruído, agora com material molhado:
+        // clearcoat alto + roughness baixo = brilho de muco nas paredes.
         const geo = new THREE.CylinderGeometry(5, 5, 400, 24, 40, true);
         const pos = geo.attributes.position;
         for (let i = 0; i < pos.count; i++) {
@@ -92,71 +119,95 @@ export class SceneManager {
         }
         geo.computeVertexNormals();
 
-        const mat = createToonMaterial(0xC95048);
-        mat.side = THREE.BackSide;
-        this.tunnel = new THREE.Mesh(geo, mat);
+        this.tunnelMat = createWetMaterial(0xC95048, { roughness: 0.35, clearcoat: 0.9, clearcoatRoughness: 0.3 });
+        this.tunnelMat.side = THREE.BackSide;
+        this.tunnel = new THREE.Mesh(geo, this.tunnelMat);
         this.tunnel.rotation.x = Math.PI / 2;
         this.tunnel.position.z = 180;
         this.scene.add(this.tunnel);
     }
 
-    // ─── Pista (3 faixas) ───────────────────────────────────────
+    // ─── Chão de tecido vivo (NÃO é pista de rua) ───────────────
     _buildTrack() {
-        // Chão: plano sólido com a cor do piso do bioma.
-        this.trackMat = createToonMaterial(0xB04A5E);
-        this.track = new THREE.Mesh(new THREE.PlaneGeometry(7.5, 240), this.trackMat);
-        this.track.rotation.x = -Math.PI / 2;
-        this.track.position.set(0, 0.02, 100);
-        this.scene.add(this.track);
+        // Geometria ondulada: dobras orgânicas com período de 20 m em
+        // z (e 10/4 m), mais vincos em x. O plano é posicionado em
+        // múltiplos de 20 m (ver updateTunnel), então as dobras ficam
+        // travadas no mundo — o chão não desliza junto com o jogador.
+        const geo = new THREE.PlaneGeometry(7.5, FLOOR_LENGTH, 12, 160);
+        const pos = geo.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+            const x = pos.getX(i);
+            const ly = pos.getY(i); // vira -z no mundo após a rotação
+            const d = 0.04 * Math.sin(ly * (Math.PI * 2 / FLOOR_TILE))
+                + 0.025 * Math.sin(ly * (Math.PI * 2 / 10) + x)
+                + 0.012 * Math.sin(ly * (Math.PI * 2 / 4))
+                + 0.03 * Math.sin(x * 1.5);
+            pos.setZ(i, -0.02 + d);
+        }
+        geo.computeVertexNormals();
 
-        // Marcações das faixas: textura de canvas (linhas brancas sobre
-        // fundo transparente), num plano levemente acima do chão, com
-        // MeshBasicMaterial — sempre branca e legível, sem depender da luz.
+        // Textura manchada (tons neutros — a cor do bioma vem do
+        // material): base + manchas claras/escuras suaves + estrias
+        // longitudinais, para o tecido ter variação de tom, não cor chapada.
         const canvas = document.createElement('canvas');
         canvas.width = 256;
         canvas.height = 512;
         const ctx = canvas.getContext('2d');
-        ctx.clearRect(0, 0, 256, 512);
-        ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-        ctx.lineWidth = 7;
-        ctx.lineCap = 'round';
-        // Linhas das bordas (contínuas)
-        ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(14, 512); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(242, 0); ctx.lineTo(242, 512); ctx.stroke();
-        // Divisórias das 3 faixas (tracejadas) — faixas em x ≈ 85 e 171
-        ctx.setLineDash([42, 30]);
-        ctx.beginPath(); ctx.moveTo(85, 0); ctx.lineTo(85, 512); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(171, 0); ctx.lineTo(171, 512); ctx.stroke();
-        ctx.setLineDash([]);
-        // Seta no centro da faixa do meio (aponta o sentido da corrida)
-        ctx.fillStyle = 'rgba(255,255,255,0.75)';
-        ctx.beginPath();
-        ctx.moveTo(128, 300); ctx.lineTo(108, 340); ctx.lineTo(122, 340);
-        ctx.lineTo(122, 380); ctx.lineTo(134, 380); ctx.lineTo(134, 340);
-        ctx.lineTo(148, 340); ctx.closePath(); ctx.fill();
-
+        ctx.fillStyle = '#c8c8c8';
+        ctx.fillRect(0, 0, 256, 512);
+        const blob = (x, y, r, shade) => {
+            const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+            g.addColorStop(0, shade);
+            g.addColorStop(1, 'rgba(200,200,200,0)');
+            ctx.fillStyle = g;
+            ctx.beginPath();
+            ctx.arc(x, y, r, 0, Math.PI * 2);
+            ctx.fill();
+        };
+        for (let i = 0; i < 70; i++) {
+            blob(Math.random() * 256, Math.random() * 512, 12 + Math.random() * 42,
+                Math.random() < 0.5 ? 'rgba(150,150,150,0.35)' : 'rgba(235,235,235,0.35)');
+        }
+        // Estrias longitudinais suaves (dobras do tecido).
+        ctx.strokeStyle = 'rgba(160,160,160,0.25)';
+        ctx.lineWidth = 5;
+        for (const x of [40, 95, 150, 210]) {
+            ctx.beginPath();
+            ctx.moveTo(x, 0);
+            ctx.bezierCurveTo(x + 14, 170, x - 14, 340, x + 6, 512);
+            ctx.stroke();
+        }
         const tex = new THREE.CanvasTexture(canvas);
         tex.wrapS = THREE.RepeatWrapping;
         tex.wrapT = THREE.RepeatWrapping;
-        tex.repeat.set(1, 12); // cada tile = 20 m de pista
+        tex.repeat.set(1, 12); // cada tile = 20 m de chão
         tex.anisotropy = 4;
-        this._trackTex = tex;
+        this._floorTex = tex;
 
-        this.trackMarks = new THREE.Mesh(
-            new THREE.PlaneGeometry(7.5, 240),
-            new THREE.MeshBasicMaterial({
-                map: tex, transparent: true, opacity: 0.85, depthWrite: false,
-            }),
+        // Material molhado: clearcoat 1.0 + roughness 0.3 = brilho de
+        // saliva/muco. A cor (floorColor) muda por bioma em setBiome.
+        this.trackMat = createWetMaterial(0xD65A78, { roughness: 0.3, clearcoat: 1.0, clearcoatRoughness: 0.25 });
+        this.trackMat.map = tex;
+        this.track = new THREE.Mesh(geo, this.trackMat);
+        this.track.rotation.x = -Math.PI / 2;
+        this.track.position.set(0, 0, 100);
+        this.scene.add(this.track);
+
+        // Sulco central da língua (só visível na Boca): vinco escuro e
+        // discreto no meio do chão, como a linha do meio da língua —
+        // rente ao chão (não é uma faixa pintada: é um sulco do tecido).
+        this.tongueGroove = new THREE.Mesh(
+            new THREE.BoxGeometry(0.08, 0.02, FLOOR_LENGTH),
+            createWetMaterial(0xA83A58, { roughness: 0.25, clearcoat: 1.0 }),
         );
-        this.trackMarks.rotation.x = -Math.PI / 2;
-        this.trackMarks.position.set(0, 0.05, 100);
-        this.scene.add(this.trackMarks);
+        this.tongueGroove.position.set(0, 0.02, 100);
+        this.scene.add(this.tongueGroove);
     }
 
     // ─── Anéis / costelas do túnel ──────────────────────────────
     _buildRings() {
         const geo = new THREE.TorusGeometry(4.7, 0.32, 10, 28);
-        this.ringMat = createToonMaterial(0xE88AA0);
+        this.ringMat = createWetMaterial(0xE88AA0, { roughness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.35 });
         this.rings = new THREE.InstancedMesh(geo, this.ringMat, RING_COUNT);
         this.rings.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         this.scene.add(this.rings);
@@ -175,6 +226,96 @@ export class SceneManager {
         this.rings.instanceMatrix.needsUpdate = true;
     }
 
+    // ─── Papilas (relevos do tecido; marcam as faixas) ─────────
+    _buildPapillae() {
+        // Fileiras nas divisórias das faixas (x=±1): o jogador sabe em
+        // qual faixa está pelo relevo, não por pintura. Cor = chão
+        // escurecido (setBiome), material molhado.
+        const geo = new THREE.SphereGeometry(0.085, 8, 6);
+        this.papillaMat = createWetMaterial(0x8A3550, { roughness: 0.3, clearcoat: 0.9 });
+        this.papillae = new THREE.InstancedMesh(geo, this.papillaMat, 64);
+        this.papillae.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.scene.add(this.papillae);
+        this._papillaDummy = new THREE.Object3D();
+
+        // Papilas espalhadas da língua (só na Boca): o chão inteiro é
+        // língua, com relevos por toda parte.
+        this.tonguePapillaMat = createWetMaterial(0xE85A7A, { roughness: 0.28, clearcoat: 1.0 });
+        this.tonguePapillae = new THREE.InstancedMesh(geo, this.tonguePapillaMat, 90);
+        this.tonguePapillae.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.scene.add(this.tonguePapillae);
+        this._tonguePapillaData = [];
+        for (let i = 0; i < 90; i++) {
+            this._tonguePapillaData.push({
+                x: -3.4 + Math.random() * 6.8,
+                zOff: 10 + (i / 90) * 180 + Math.random() * 6,
+                s: 0.7 + Math.random() * 0.7,
+            });
+        }
+    }
+
+    _updatePapillae(playerZ) {
+        for (let i = 0; i < 64; i++) {
+            const side = i % 2 === 0 ? -1 : 1;
+            const idx = Math.floor(i / 2);
+            const z = playerZ + 6 + (((idx * 6 - playerZ) % 192) + 192) % 192;
+            const x = side * 1 + Math.sin(z * 0.4) * 0.08;
+            this._papillaDummy.position.set(x, floorHeightAt(x, z) + 0.05, z);
+            this._papillaDummy.scale.set(1, 0.55, 1);
+            this._papillaDummy.rotation.set(0, 0, 0);
+            this._papillaDummy.updateMatrix();
+            this.papillae.setMatrixAt(i, this._papillaDummy.matrix);
+        }
+        this.papillae.instanceMatrix.needsUpdate = true;
+
+        if (this._currentBiome === 'boca') {
+            for (let i = 0; i < this._tonguePapillaData.length; i++) {
+                const d = this._tonguePapillaData[i];
+                const z = playerZ + 6 + (((d.zOff - playerZ) % 180) + 180) % 180;
+                this._papillaDummy.position.set(d.x, floorHeightAt(d.x, z) + 0.04, z);
+                this._papillaDummy.scale.set(d.s, d.s * 0.55, d.s);
+                this._papillaDummy.rotation.set(0, 0, 0);
+                this._papillaDummy.updateMatrix();
+                this.tonguePapillae.setMatrixAt(i, this._papillaDummy.matrix);
+            }
+            this.tonguePapillae.instanceMatrix.needsUpdate = true;
+        }
+    }
+
+    // ─── Partículas flutuando (bolhas/saliva) ───────────────────
+    _buildParticles() {
+        const N = 70;
+        this._particleBase = new Float32Array(N * 3);
+        const pos = new Float32Array(N * 3);
+        for (let i = 0; i < N; i++) {
+            this._particleBase[i * 3] = -4 + Math.random() * 8;
+            this._particleBase[i * 3 + 1] = 0.3 + Math.random() * 4.2;
+            this._particleBase[i * 3 + 2] = 8 + Math.random() * 182;
+            pos.set(this._particleBase.subarray(i * 3, i * 3 + 3), i * 3);
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        this._particleGeo = geo;
+        this.particles = new THREE.Points(geo, new THREE.PointsMaterial({
+            color: 0xFFD9C0, size: 0.12, transparent: true, opacity: 0.45,
+            depthWrite: false, sizeAttenuation: true,
+        }));
+        this.scene.add(this.particles);
+    }
+
+    _updateParticles(playerZ) {
+        const pos = this._particleGeo.attributes.position.array;
+        for (let i = 0; i < pos.length / 3; i++) {
+            const bx = this._particleBase[i * 3];
+            const by = this._particleBase[i * 3 + 1];
+            const bz = this._particleBase[i * 3 + 2];
+            pos[i * 3] = bx + Math.sin(this._time * 0.6 + i) * 0.3;
+            pos[i * 3 + 1] = by + Math.sin(this._time * 0.9 + i * 1.7) * 0.25;
+            pos[i * 3 + 2] = playerZ + 8 + (((bz - playerZ) % 182) + 182) % 182;
+        }
+        this._particleGeo.attributes.position.needsUpdate = true;
+    }
+
     // ─── Decoração por bioma ────────────────────────────────────
     _decorMesh(geo, color, x, y, z, opts = {}) {
         const mat = createToonMaterial(color, opts);
@@ -190,23 +331,24 @@ export class SceneManager {
         this._decorGroups = {};
         this._bobbers = []; // { mesh, baseY, phase } — bolhas que flutuam
 
-        // ── BOCA: dentes brancos no teto/chão + língua rosa ──
+        // ── BOCA: molares de verdade + língua (o chão) ──
+        // Dentes = molares com coroa e 4 cúspides, branco levemente
+        // amarelado e brilhante (esmalte). Pendurados do teto (cúspides
+        // para baixo) e em pé nas laterais (cúspides para cima).
         const boca = new THREE.Group();
-        const toothGeo = new THREE.ConeGeometry(0.5, 1.3, 8);
-        [[-2.4, 4.3, 30, 0], [0, 4.4, 70, 0], [2.4, 4.3, 110, 0], [-1.2, 4.35, 150, 0]].forEach(([x, y, z]) => {
-            // Dente do teto: ponta para baixo.
-            boca.add(this._decorMesh(toothGeo, 0xFFFFFF, x, y, z, { rotation: [Math.PI, 0, 0] }));
+        [[-2.4, 4.3, 30], [0, 4.4, 70], [2.4, 4.3, 110], [-1.2, 4.35, 150]].forEach(([x, y, z]) => {
+            const molar = createMolarMesh({ roots: false });
+            molar.position.set(x, y, z);
+            molar.rotation.x = Math.PI; // teto: cúspides para baixo
+            molar.userData.span = DECOR_SPAN;
+            boca.add(molar);
         });
-        [[-3.2, 0.7, 50], [3.2, 0.7, 130]].forEach(([x, y, z]) => {
-            // Dente do chão (lateral): ponta para cima.
-            boca.add(this._decorMesh(toothGeo, 0xFFF6E8, x, y, z));
+        [[-3.4, 0.7, 50], [3.4, 0.7, 130], [-3.4, 0.7, 170]].forEach(([x, y, z]) => {
+            const molar = createMolarMesh();
+            molar.position.set(x, y, z);
+            molar.userData.span = DECOR_SPAN;
+            boca.add(molar);
         });
-        // Língua rosa no chão, à esquerda da pista.
-        const tongue = this._decorMesh(
-            new THREE.SphereGeometry(1, 12, 10), 0xFF6B9D, -3.1, 0.15, 90,
-            { scale: [1.1, 0.35, 1.8] },
-        );
-        boca.add(tongue);
         this._decorGroups.boca = boca;
 
         // ── ESÔFAGO: anéis já são as ondas musculares; aqui, muco ──
@@ -346,6 +488,11 @@ export class SceneManager {
         this.camera.position.lerp(desiredPos, Math.min(dt * 8, 1));
         const lookAt = new THREE.Vector3(playerPos.x * 0.3, playerPos.y + 1, playerPos.z + 10);
         this.camera.lookAt(lookAt);
+
+        // Luz quente acompanha o jogador (logo acima/atrás dele).
+        this.playerLight.position.set(
+            playerPos.x * 0.5, playerPos.y + 2.2, playerPos.z - 1.5,
+        );
     }
 
     /** Advance tunnel/track/rings/decor to follow player. */
@@ -357,12 +504,16 @@ export class SceneManager {
             this.tunnel.position.z = playerZ + 180;
         }
 
-        // Pista acompanha o jogador; as marcações rolam com a distância.
-        this.track.position.z = playerZ + 100;
-        this.trackMarks.position.z = playerZ + 100;
-        this._trackTex.offset.y = (playerZ / 20) % 1;
+        // Chão travado no mundo em múltiplos de 20 m: as dobras não
+        // deslizam junto com o jogador; a textura manchada rola.
+        const floorZ = Math.round((playerZ + 100) / FLOOR_TILE) * FLOOR_TILE;
+        this.track.position.z = floorZ;
+        this.tongueGroove.position.z = floorZ;
+        this._floorTex.offset.y = (floorZ / FLOOR_TILE) % 1;
 
         this._updateRings(playerZ);
+        this._updatePapillae(playerZ);
+        this._updateParticles(playerZ);
         this._wrapDecor(playerZ);
 
         // Bolhas flutuando (ácido e gás).
@@ -383,15 +534,26 @@ export class SceneManager {
         const cfg = GAME_CONFIG.biomes[biome] || {};
 
         this.scene.fog.color.setHex(colors.fog);
+        // Fundo = fog escurecido: o túnel some num vermelho profundo.
         this.scene.background.setHex(colors.fog);
+        this.scene.background.multiplyScalar(0.55);
         this.hemiLight.color.setHex(colors.ambient);
         this.ambientLight.intensity = cfg.lightLevel ? cfg.lightLevel * 0.22 : 0.3;
-        this.dirLight.intensity = 1.1;
+        this.dirLight.intensity = 1.2;
 
         // Cores do cenário da fase.
-        if (this.tunnel) this.tunnel.material.color.setHex(cfg.tunnelColor ?? colors.fog);
+        if (this.tunnelMat) this.tunnelMat.color.setHex(cfg.tunnelColor ?? colors.fog);
         if (this.trackMat) this.trackMat.color.setHex(cfg.floorColor ?? colors.fog);
         if (this.ringMat) this.ringMat.color.setHex(cfg.ringColor ?? colors.ambient);
+        if (this.papillaMat) {
+            this.papillaMat.color.setHex(cfg.floorColor ?? colors.fog);
+            this.papillaMat.color.multiplyScalar(0.65); // papilas mais escuras que o chão
+        }
+
+        // Língua (Boca): sulco central + papilas espalhadas só aqui.
+        const isBoca = biome === 'boca';
+        if (this.tongueGroove) this.tongueGroove.visible = isBoca;
+        if (this.tonguePapillae) this.tonguePapillae.visible = isBoca;
 
         // Decoração: só o grupo do bioma atual fica visível.
         for (const [id, g] of Object.entries(this._decorGroups)) {

@@ -1,13 +1,13 @@
 /**
  * Coin.js — Collectible spinning coin with pool support
  *
- * Reformulação visual 2026-12-05: moeda dourada de verdade — cilindro
- * com MeshToonMaterial + emissivo dourado (brilha mesmo no bioma mais
- * escuro) e uma estrela de 5 pontas em cada face, para ser reconhecível
- * de longe e girando.
+ * Reformulação visual 2 (realismo orgânico, 2026-12-05): moeda de
+ * ouro metálico de verdade (MeshStandardMaterial: metalness 0.85,
+ * roughness 0.28) + estrela de 5 pontas em cada face, girando.
+ * Antes era MeshToonMaterial dourado; o metal reflete as luzes da
+ * cena e brilha como ouro de verdade.
  */
 import * as THREE from 'three';
-import { createToonMaterial } from '../rendering/ToonMaterial.js';
 
 // Estrela de 5 pontas (ShapeGeometry, compartilhada por todas as moedas).
 let _starGeo = null;
@@ -30,10 +30,17 @@ export class Coin {
     constructor(scene) {
         this._scene = scene;
 
+        // Ouro: metalness moderado — metalness alto (0.85) sem mapa
+        // de ambiente deixa o metal ESCURO (não há nada para refletir;
+        // na captura a moeda saiu verde-oliva). Com 0.35 + emissivo
+        // ela continua dourada e brilhante em qualquer bioma.
         const geo = new THREE.CylinderGeometry(0.25, 0.25, 0.06, 16);
-        const mat = createToonMaterial(0xFFD93B, {
+        const mat = new THREE.MeshStandardMaterial({
+            color: 0xFFD93B,
+            metalness: 0.35,
+            roughness: 0.25,
             emissive: 0x8a6d00,
-            emissiveIntensity: 0.45,
+            emissiveIntensity: 0.5,
         });
         this.mesh = new THREE.Mesh(geo, mat);
         this.mesh.visible = false;

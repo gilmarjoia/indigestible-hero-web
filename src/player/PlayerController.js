@@ -76,11 +76,16 @@ export class PlayerController {
 
     _buildMesh() {
         // Milho bonito: caroço amarelo vivo com volume de verdade.
-        // Esfera de 24×18 segmentos (a antiga tinha 8×8 — cada faceta
-        // virava borda preta no OutlinePass) achatada em forma de grão.
-        // IMPORTANTE: o rosto fica no lado -Z, que é o lado que a câmera
-        // vê (a câmera fica atrás do jogador olhando para +Z). A versão
-        // antiga tinha os olhos em +Z — o jogador nunca via o rosto.
+        // Esfera de 24×18 segmentos achatada em forma de grão.
+        //
+        // ROSTO PARA FRENTE (reformulação 2, 2026-12-05): o rosto fica
+        // no lado +Z — a direção da corrida — como em Subway Surfers /
+        // Temple Run: durante a corrida vê-se o milho DE COSTAS. A
+        // versão anterior tinha o rosto em -Z (para a câmera), e o
+        // usuário reclamou com razão: parecia um mascote posando para
+        // foto, não um corredor. O rosto aparece de frente no menu,
+        // game over e vitória: fora da corrida o mesh gira 180° para
+        // a câmera (ver update()).
         const bodyGeo = new THREE.SphereGeometry(0.5, 24, 18);
         const pos = bodyGeo.attributes.position;
         for (let i = 0; i < pos.count; i++) {
@@ -98,11 +103,31 @@ export class PlayerController {
         mesh.castShadow = false;
 
         // Fileiras de grãos: pequenas esferas achatadas amarelo-laranja
-        // sobre a superfície visível (lado -Z + laterais), em InstancedMesh
-        // (1 draw call, sem pesar no celular).
+        // sobre a superfície das COSTAS (-Z, o lado que a câmera vê na
+        // corrida) + laterais, em InstancedMesh (1 draw call).
         mesh.add(this._buildKernels());
 
-        // ─── Rosto (lado -Z, virado para a câmera) ───
+        // Tufo de folhas verdes da espiga nas costas (-Z): é o que a
+        // câmera vê durante a corrida, junto com os grãos. Sem ele as
+        // costas seriam uma bola amarela lisa.
+        const husk = new THREE.Group();
+        const leafMat = createToonMaterial(0x66BB6A);
+        for (const [lx, rz] of [[-0.17, 0.5], [0, 0], [0.17, -0.5]]) {
+            const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.5, 6), leafMat);
+            leaf.position.set(lx, 0.62, -0.26);
+            leaf.rotation.set(-0.5, 0, rz); // inclina para trás (-Z)
+            husk.add(leaf);
+        }
+        const stem = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.05, 0.07, 0.22, 8),
+            createToonMaterial(0x4E8A44),
+        );
+        stem.position.set(0, 0.55, -0.3);
+        stem.rotation.x = -0.4;
+        husk.add(stem);
+        mesh.add(husk);
+
+        // ─── Rosto (lado +Z, direção da corrida) ───
         // Olhos e bochechas usam createToonMaterial (com gradientMap):
         // MeshToonMaterial sem gradientMap amostra 0 e fica cinza.
         const face = new THREE.Group();
@@ -114,25 +139,25 @@ export class PlayerController {
         const cheekGeo = new THREE.SphereGeometry(0.06, 8, 8);
         for (const s of [-1, 1]) {
             const eye = new THREE.Mesh(eyeGeo, whiteMat);
-            eye.position.set(s * 0.17, 0.18, -0.36);
+            eye.position.set(s * 0.17, 0.18, 0.36);
             eye.scale.set(1, 1.15, 0.5);
             face.add(eye);
             const pupil = new THREE.Mesh(pupilGeo, blackMat);
-            pupil.position.set(s * 0.17, 0.16, -0.44);
+            pupil.position.set(s * 0.17, 0.16, 0.44);
             pupil.scale.set(1, 1.2, 0.5);
             face.add(pupil);
             const cheek = new THREE.Mesh(cheekGeo, pinkMat);
-            cheek.position.set(s * 0.29, 0.0, -0.30);
+            cheek.position.set(s * 0.29, 0.0, 0.30);
             cheek.scale.set(1, 0.8, 0.5);
             face.add(cheek);
         }
-        // Sorriso: arco de toro virado para -Z (metade de baixo do círculo).
+        // Sorriso: arco de toro virado para +Z (metade de baixo do círculo).
         const smile = new THREE.Mesh(
             new THREE.TorusGeometry(0.11, 0.022, 6, 12, Math.PI),
             new THREE.MeshBasicMaterial({ color: 0x5D4037 }),
         );
-        smile.position.set(0, -0.02, -0.4);
-        smile.rotation.set(0, Math.PI, Math.PI);
+        smile.position.set(0, -0.02, 0.4);
+        smile.rotation.set(0, 0, Math.PI);
         face.add(smile);
         mesh.add(face);
 
@@ -145,9 +170,10 @@ export class PlayerController {
     /** Fileiras de grãos do milho (InstancedMesh). */
     _buildKernels() {
         // Elipsoide do corpo: raios (0.375, 0.525, 0.425).
-        // Os grãos NÃO cobrem o rosto (x ∈ [-0.33, 0.33], y ∈ [-0.16, 0.33]):
-        // na primeira versão eles ficavam por cima dos olhos e do sorriso
-        // e o rosto ficava ilegível. Ficam no queixo, na testa e nas laterais.
+        // Os grãos ficam nas COSTAS (-Z, o lado que a câmera vê na
+        // corrida) e nas laterais — o rosto agora fica em +Z, então
+        // não há mais área de rosto para evitar aqui: as costas ficam
+        // totalmente cobertas de grãos, como um milho de verdade.
         const kernelGeo = new THREE.SphereGeometry(0.085, 8, 6);
         const kernelMat = createToonMaterial(0xF5A623);
         const inst = new THREE.InstancedMesh(kernelGeo, kernelMat, 25);
@@ -155,7 +181,6 @@ export class PlayerController {
         let i = 0;
         for (const rowY of [-0.35, -0.18, 0.0, 0.18, 0.34]) {
             for (const colX of [-0.3, -0.15, 0.0, 0.15, 0.3]) {
-                if (Math.abs(colX) < 0.33 && rowY > -0.16 && rowY < 0.33) continue;
                 // Ponto na superfície -Z do elipsoide para (x, y).
                 const nx = colX / 0.375, ny = rowY / 0.525;
                 const k = nx * nx + ny * ny;
@@ -253,6 +278,15 @@ export class PlayerController {
     }
 
     update(dt) {
+        // Rosto para frente, costas para a câmera: durante a corrida
+        // (PLAYING) o milho olha para +Z (rosto para frente, costas
+        // para a câmera). Fora da corrida (menu, game over, vitória)
+        // ele gira 180° e mostra o rosto para a câmera. O giro é
+        // suave (lerp) — ao começar, ele "vira" para correr.
+        const targetRotY = this.gm.state === GameState.PLAYING ? 0 : Math.PI;
+        this.mesh.rotation.y = THREE.MathUtils.lerp(
+            this.mesh.rotation.y, targetRotY, Math.min(dt * 6, 1),
+        );
         if (this.gm.state !== GameState.PLAYING) return;
 
         const speed = this.gm.vars.peristaticSpeed;
