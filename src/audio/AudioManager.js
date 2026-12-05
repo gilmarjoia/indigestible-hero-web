@@ -77,6 +77,7 @@ export class AudioManager {
             hit: { freq: 80, dur: 0.3, type: 'sawtooth', gain: 0.5 },
             death: { freq: 120, dur: 0.5, type: 'square', gain: 0.4 },
             biome: { freq: 330, dur: 0.4, type: 'sine', gain: 0.2 },
+            win: { freq: 660, dur: 0.6, type: 'sine', gain: 0.35 },
         };
 
         const cfg = configs[id] || { freq: 300, dur: 0.1, type: 'sine', gain: 0.2 };

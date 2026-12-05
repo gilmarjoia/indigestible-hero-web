@@ -2,11 +2,20 @@
  * GameManager.js — Global game state machine and phase sequencing
  *
  * States:  MENU → PLAYING → DEAD → MENU
- * Phases:  ESOFAGO → ESTOMAGO → INTESTINO_DELGADO → INTESTINO_GROSSO
- *          (each phase lasts PHASE_DURATION seconds)
+ *          MENU → PLAYING → WON  → MENU   (vitória: completou a última fase)
+ * Phases:  BOCA → ESOFAGO → ESTOMAGO → INTESTINO_DELGADO → INTESTINO_GROSSO
+ *          → SAIDA (a 'saida' é a fase final: ao terminar o tempo dela, o
+ *          jogador vence — antes o jogo ficava para sempre no último bioma).
+ *
+ * A sequência e a duração de cada fase vivem em GameConfig (biomeSequence
+ * e biomes[].durationSeconds) — não há mais PHASE_DURATION fixo.
+ * Vitória: novo estado GameState.WON + evento 'playerWon' (mesmo formato
+ * de dados de 'playerDead': { score, coins, distance }). O GameOverScreen
+ * escuta 'playerWon' e mostra a tela de vitória reaproveitando a mesma
+ * tela de game over (modo 'won').
  */
 import { VariableManager } from './VariableManager.js';
-import { BIOME_COLORS, BIOME_LABELS } from '../config/GameConfig.js';
+import { BIOME_COLORS, BIOME_LABELS, GAME_CONFIG, getBiomeConfig } from '../config/GameConfig.js';
 
 // Re-export para compatibilidade: SceneManager importa BIOME_COLORS daqui.
 export { BIOME_COLORS };
@@ -16,31 +25,25 @@ export const GameState = Object.freeze({
     PLAYING: 'PLAYING',
     DEAD: 'DEAD',
     PAUSED: 'PAUSED',
+    WON: 'WON',
 });
 
 export const Biome = Object.freeze({
+    BOCA: 'boca',
     ESOFAGO: 'esofago',
     ESTOMAGO: 'estomago',
     INTESTINO_DELGADO: 'intestino_delgado',
     INTESTINO_GROSSO: 'intestino_grosso',
+    SAIDA: 'saida',
 });
 
-const BIOME_SEQUENCE = [
-    Biome.ESOFAGO,
-    Biome.ESTOMAGO,
-    Biome.INTESTINO_DELGADO,
-    Biome.INTESTINO_GROSSO,
-];
-
-// Labels e cores dos biomas vivem em src/config/GameConfig.js
-// (importados acima) — não duplicar os valores aqui.
-
-const PHASE_DURATION = 30; // seconds per biome
+// Sequência e durações vivem em src/config/GameConfig.js — não duplicar.
+const BIOME_SEQUENCE = GAME_CONFIG.biomeSequence;
 
 export class GameManager {
     constructor() {
         this.state = GameState.MENU;
-        this.biome = Biome.ESOFAGO;
+        this.biome = BIOME_SEQUENCE[0];
         this._biomeIdx = 0;
         this._phaseTimer = 0;
         this.vars = new VariableManager();
@@ -55,6 +58,33 @@ export class GameManager {
         (this._listeners[event] || []).forEach(fn => fn(data));
     }
 
+    /** Duração da fase atual, em segundos (lida do GameConfig). */
+    getPhaseDuration() {
+        return getBiomeConfig(this.biome)?.durationSeconds ?? 30;
+    }
+
+    /** Progresso da jornada: { index (0-based), total, label, description, nextLabel } */
+    getJourneyProgress() {
+        const total = BIOME_SEQUENCE.length;
+        const next = BIOME_SEQUENCE[this._biomeIdx + 1];
+        return {
+            index: this._biomeIdx,
+            total,
+            label: BIOME_LABELS[this.biome],
+            description: getBiomeConfig(this.biome)?.description ?? '',
+            nextLabel: next ? BIOME_LABELS[next] : null,
+        };
+    }
+
+    _emitBiomeChange() {
+        this._emit('biomeChange', {
+            biome: this.biome,
+            label: BIOME_LABELS[this.biome],
+            description: getBiomeConfig(this.biome)?.description ?? '',
+            ...this.getJourneyProgress(),
+        });
+    }
+
     startGame() {
         this.state = GameState.PLAYING;
         this._biomeIdx = 0;
@@ -62,7 +92,7 @@ export class GameManager {
         this.biome = BIOME_SEQUENCE[0];
         this.vars.reset();
         this._emit('stateChange', this.state);
-        this._emit('biomeChange', { biome: this.biome, label: BIOME_LABELS[this.biome] });
+        this._emitBiomeChange();
     }
 
     onPlayerDead() {
@@ -70,6 +100,18 @@ export class GameManager {
         this.state = GameState.DEAD;
         this._emit('stateChange', this.state);
         this._emit('playerDead', {
+            score: this.vars.score,
+            coins: this.vars.coinsCollected,
+            distance: Math.floor(this.vars.distanceTravelled),
+        });
+    }
+
+    /** Vitória: o jogador completou a última fase (saida). */
+    onPlayerWon() {
+        if (this.state !== GameState.PLAYING) return;
+        this.state = GameState.WON;
+        this._emit('stateChange', this.state);
+        this._emit('playerWon', {
             score: this.vars.score,
             coins: this.vars.coinsCollected,
             distance: Math.floor(this.vars.distanceTravelled),
@@ -94,9 +136,9 @@ export class GameManager {
 
         this.vars.update(dt);
 
-        // Phase / biome sequencing
+        // Phase / biome sequencing — duração lida do GameConfig por fase.
         this._phaseTimer += dt;
-        if (this._phaseTimer >= PHASE_DURATION) {
+        if (this._phaseTimer >= this.getPhaseDuration()) {
             this._phaseTimer = 0;
             this._advanceBiome();
         }
@@ -106,9 +148,11 @@ export class GameManager {
         if (this._biomeIdx < BIOME_SEQUENCE.length - 1) {
             this._biomeIdx++;
             this.biome = BIOME_SEQUENCE[this._biomeIdx];
-            this._emit('biomeChange', { biome: this.biome, label: BIOME_LABELS[this.biome] });
+            this._emitBiomeChange();
+        } else {
+            // Última fase concluída — vitória, em vez de ficar nela para sempre.
+            this.onPlayerWon();
         }
-        // At last biome — keep running there indefinitely
     }
 
     getBiomeLabel() {

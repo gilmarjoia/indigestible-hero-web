@@ -120,6 +120,63 @@ html, body {
   transition: all 0.5s ease;
 }
 
+/* Centro do HUD: badge + descrição da fase + progresso da jornada */
+#hud-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  max-width: 46vw;
+}
+
+#phase-desc {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--col-text);
+  text-shadow: 0 1px 6px rgba(0,0,0,0.8);
+  text-align: center;
+}
+
+#journey {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+#journey-dots {
+  display: flex;
+  gap: 5px;
+}
+
+.journey-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.25);
+  border: 1px solid rgba(255,255,255,0.35);
+}
+
+.journey-dot.done { background: var(--col-green); border-color: var(--col-green); }
+.journey-dot.current {
+  background: var(--col-accent);
+  border-color: var(--col-accent);
+  box-shadow: 0 0 8px rgba(232,182,76,0.8);
+}
+
+#journey-label {
+  font-size: 0.65rem;
+  letter-spacing: 0.06em;
+  color: var(--col-muted);
+  text-align: center;
+  white-space: nowrap;
+}
+
+@media (max-width: 480px) {
+  #journey-label { font-size: 0.6rem; }
+  #phase-desc { font-size: 0.7rem; }
+}
+
 /* ── MAIN MENU ──────────────────────────────────────────── */
 #main-menu {
   position: fixed;
@@ -346,6 +403,11 @@ html, body {
   font-weight: 900;
   color: var(--col-accent2);
   letter-spacing: 0.04em;
+}
+
+/* Título verde na tela de vitória (GameOverScreen, modo 'won'). */
+#death-msg.win {
+  color: var(--col-green);
 }
 
 .go-stats {

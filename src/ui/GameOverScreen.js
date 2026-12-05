@@ -13,6 +13,14 @@ const DEATH_MSGS = [
     { emoji: '🌽', text: 'THE CORN HAS FALLEN!' },
 ];
 
+// Tela de vitória reaproveita a mesma tela de game over (mesmo elemento,
+// mesmos recordes) — só muda emoji, mensagem e o texto do botão.
+const WIN_MSGS = [
+    { emoji: '🏆', text: 'VOCÊ ESCAPOU!' },
+    { emoji: '🌽', text: 'O MILHO VENCEU!' },
+    { emoji: '🎉', text: 'JORNADA COMPLETA!' },
+];
+
 export class GameOverScreen {
     constructor(gm) {
         this._el = document.getElementById('game-over');
@@ -36,15 +44,30 @@ export class GameOverScreen {
             // Único lugar onde a partida é registrada no save: uma vez
             // por morte, sem duplicar (main.js não registra nada).
             const save = SaveManager.recordRun({ distance, coins, score });
-            this._populate(score, coins, distance, save);
+            this._populate(score, coins, distance, save, 'dead');
+            this.show();
+        });
+
+        gm.on('playerWon', ({ score, coins, distance }) => {
+            // Vitória também registra a partida (mesmo save, um só lugar
+            // por fim de jogo — morte OU vitória, nunca os dois).
+            const save = SaveManager.recordRun({ distance, coins, score });
+            this._populate(score, coins, distance, save, 'won');
             this.show();
         });
     }
 
-    _populate(score, coins, distance, save) {
-        const pick = DEATH_MSGS[Math.floor(Math.random() * DEATH_MSGS.length)];
+    _populate(score, coins, distance, save, mode = 'dead') {
+        const msgs = mode === 'won' ? WIN_MSGS : DEATH_MSGS;
+        const pick = msgs[Math.floor(Math.random() * msgs.length)];
         this._emoji.textContent = pick.emoji;
         this._msg.textContent = pick.text;
+        // Título verde na vitória, vermelho na morte (ver style.css).
+        this._msg.classList.toggle('win', mode === 'won');
+        // Na vitória o botão convida a jogar de novo, não a "tentar de novo".
+        if (this._btnRestart) {
+            this._btnRestart.textContent = mode === 'won' ? 'JOGAR NOVAMENTE!' : 'TRY AGAIN!';
+        }
         this._goDistance.textContent = `${distance}m`;
         this._goCoins.textContent = coins;
         this._goScore.textContent = score;

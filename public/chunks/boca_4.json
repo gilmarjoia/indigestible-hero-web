@@ -1,0 +1,55 @@
+{
+    "id": "boca_4",
+    "biome": "boca",
+    "difficultyTag": 3,
+    "length": 50,
+    "obstacles": [
+        {
+            "type": "tongue",
+            "lane": 0,
+            "z": 8
+        },
+        {
+            "type": "tongue",
+            "lane": 2,
+            "z": 8
+        },
+        {
+            "type": "tooth",
+            "lane": 1,
+            "z": 20
+        },
+        {
+            "type": "tongue",
+            "lane": 0,
+            "z": 30
+        },
+        {
+            "type": "tooth",
+            "lane": 2,
+            "z": 40
+        }
+    ],
+    "coins": [
+        {
+            "lane": 0,
+            "z": 5
+        },
+        {
+            "lane": 1,
+            "z": 15
+        },
+        {
+            "lane": 2,
+            "z": 25
+        },
+        {
+            "lane": 1,
+            "z": 35
+        },
+        {
+            "lane": 0,
+            "z": 45
+        }
+    ]
+}

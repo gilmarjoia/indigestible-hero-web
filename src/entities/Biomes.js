@@ -163,6 +163,33 @@ class VillusObstacle {
     }
 }
 
+class TongueObstacle {
+    // Língua (fase 'boca'): laje larga e BAIXA (0,6 de altura) — dá para
+    // pular por cima, diferente do dente (alto, só desvia de pista).
+    constructor(scene) {
+        const geo = cachedGeo('tongue', () =>
+            new THREE.BoxGeometry(1.6, 0.6, 0.9)
+        );
+        this.mesh = new THREE.Mesh(geo, matPhong(0xe0607e, 0x441122, 0.15));
+        this.mesh.visible = false;
+        this.aabb = { x: 0, y: 0, z: 0, hw: 0.8, hh: 0.3, hd: 0.45 };
+        scene.add(this.mesh);
+    }
+    activate(pos) {
+        this.mesh.position.copy(pos);
+        this.mesh.position.y = 0.3;
+        this.mesh.visible = true;
+        this._sync();
+    }
+    deactivate() { this.mesh.visible = false; }
+    update() { this._sync(); }
+    _sync() {
+        this.aabb.x = this.mesh.position.x;
+        this.aabb.y = this.mesh.position.y;
+        this.aabb.z = this.mesh.position.z;
+    }
+}
+
 class BacteriaCluster {
     constructor(scene) {
         this.mesh = new THREE.Group();
@@ -259,8 +286,12 @@ class GenericObstacle {
 }
 
 // ─── Factory ─────────────────────────────────────────────────
+// Todos os tipos usados nos chunks existem aqui — nada cai no
+// GenericObstacle por acidente: bacteria e gasBurst têm classes
+// próprias (BacteriaCluster e GasBurst), assim como 'tongue'.
 const OBSTACLE_MAP = {
     tooth: ToothObstacle,
+    tongue: TongueObstacle,
     muscleWave: MuscleWaveObstacle,
     acidJet: AcidJetObstacle,
     foodDebris: FoodDebrisObstacle,

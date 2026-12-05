@@ -30,7 +30,16 @@ async function init() {
     const player = new PlayerController(scn.scene, gm);
 
     const loader = new ChunkLoader();
-    await loader.loadAll(['esofago', 'estomago', 'intestino_delgado', 'intestino_grosso'], 5);
+    // Quantidade de chunks por fase: 5 nas fases novas (boca/saida) e
+    // 8 nas 4 fases originais (5 antigos + 3 novos).
+    await loader.loadAll({
+        boca: 5,
+        esofago: 8,
+        estomago: 8,
+        intestino_delgado: 8,
+        intestino_grosso: 8,
+        saida: 5,
+    });
 
     const chunks = new ChunkManager(scn.scene, loader, gm);
 
@@ -45,6 +54,11 @@ async function init() {
         if (state === GameState.PLAYING) {
             hud.show();
             pauseOverlay.classList.add('hidden');
+            // O jogador precisa voltar ao início (posição, pista e escala):
+            // player.reset() existia mas nunca era chamado — sem isso, após
+            // uma morte (ou vitória) o milho reiniciava achatado e longe
+            // da origem. Resetar antes de gerar as fases, que partem de z=0.
+            player.reset();
             chunks.start(player.position.z);
             audio.init();
             audio.playBGM();
@@ -55,6 +69,11 @@ async function init() {
             audio.playSFX('death');
             audio.stopAll();
             player.playDeathAnimation('squish');
+        } else if (state === GameState.WON) {
+            // Vitória: sem animação de morte — o milho escapou.
+            pauseOverlay.classList.add('hidden');
+            audio.stopAll();
+            audio.playSFX('win');
         }
     });
 

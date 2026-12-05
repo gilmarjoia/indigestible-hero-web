@@ -8,14 +8,20 @@ export class ChunkLoader {
     }
 
     /**
-     * Load all chunks from the given biome list.
-     * @param {string[]} biomes
+     * Load all chunks from the given biomes.
+     * Aceita duas formas (a segunda é a usada por main.js):
+     *   loadAll(['esofago', 'estomago'], 5)          — mesma contagem p/ todos
+     *   loadAll({ boca: 5, esofago: 8, ... })         — contagem por bioma
+     * @param {string[] | Record<string, number>} biomes
      * @param {number}   countPerBiome
      */
     async loadAll(biomes, countPerBiome = 5) {
+        const entries = Array.isArray(biomes)
+            ? biomes.map(b => [b, countPerBiome])
+            : Object.entries(biomes);
         const fetches = [];
-        for (const biome of biomes) {
-            for (let i = 1; i <= countPerBiome; i++) {
+        for (const [biome, count] of entries) {
+            for (let i = 1; i <= count; i++) {
                 // Os JSONs ficam em public/chunks/ — o Vite copia public/
                 // para dist/ na build, então o fetch funciona em dev e
                 // em produção (antes era assets/chunks/, que não ia para dist/).

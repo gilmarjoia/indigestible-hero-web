@@ -1,0 +1,59 @@
+{
+    "id": "saida_5",
+    "biome": "saida",
+    "difficultyTag": 3,
+    "length": 55,
+    "obstacles": [
+        {
+            "type": "gasBurst",
+            "lane": 0,
+            "z": 8
+        },
+        {
+            "type": "bacteria",
+            "lane": 2,
+            "z": 18
+        },
+        {
+            "type": "gasBurst",
+            "lane": 1,
+            "z": 28
+        },
+        {
+            "type": "bacteria",
+            "lane": 0,
+            "z": 40
+        },
+        {
+            "type": "gasBurst",
+            "lane": 2,
+            "z": 50
+        }
+    ],
+    "coins": [
+        {
+            "lane": 0,
+            "z": 4
+        },
+        {
+            "lane": 1,
+            "z": 13
+        },
+        {
+            "lane": 2,
+            "z": 23
+        },
+        {
+            "lane": 1,
+            "z": 33
+        },
+        {
+            "lane": 0,
+            "z": 43
+        },
+        {
+            "lane": 1,
+            "z": 52
+        }
+    ]
+}

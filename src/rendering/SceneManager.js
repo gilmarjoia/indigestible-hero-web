@@ -3,13 +3,14 @@
  */
 import * as THREE from 'three';
 import { BIOME_COLORS } from '../core/GameManager.js';
+import { GAME_CONFIG } from '../config/GameConfig.js';
 import { createToonMaterial } from './ToonMaterial.js';
 
 export class SceneManager {
     constructor(renderer) {
         this.renderer = renderer;
         this.scene = new THREE.Scene();
-        this._currentBiome = 'esofago';
+        this._currentBiome = 'boca';
 
         // Chase camera
         this.camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 300);
@@ -78,7 +79,7 @@ export class SceneManager {
 
     /** Ensure lighting uniforms are up to date. Call periodically or on changes. */
     syncMaterials() {
-        this.setBiome(this._currentBiome || 'esofago');
+        this.setBiome(this._currentBiome || 'boca');
     }
 
     /**
@@ -104,13 +105,19 @@ export class SceneManager {
         }
     }
 
-    /** Switch biome atmosphere (fog + ambient light). */
+    /** Switch biome atmosphere (fog + ambient light + tunnel color). */
     setBiome(biome) {
         this._currentBiome = biome;
         const colors = BIOME_COLORS[biome];
         if (!colors) return;
         this.scene.fog.color.setHex(colors.fog);
         this.ambientLight.color.setHex(colors.ambient);
+
+        // Cor do túnel da fase (GameConfig.biomes[].tunnelColor).
+        const tunnelColor = GAME_CONFIG.biomes[biome]?.tunnelColor;
+        if (tunnelColor !== undefined && this.tunnel?.material?.uniforms?.uColor) {
+            this.tunnel.material.uniforms.uColor.value.setHex(tunnelColor);
+        }
 
         // Update ALL materials in the scene that are toon-based
         this.scene.traverse(obj => {

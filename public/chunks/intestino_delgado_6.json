@@ -1,0 +1,46 @@
+{
+    "id": "intestino_delgado_6",
+    "biome": "intestino_delgado",
+    "difficultyTag": 2,
+    "length": 45,
+    "obstacles": [
+        {
+            "type": "villus",
+            "lane": 0,
+            "z": 8
+        },
+        {
+            "type": "villus",
+            "lane": 2,
+            "z": 18
+        },
+        {
+            "type": "foodDebris",
+            "lane": 1,
+            "z": 28
+        },
+        {
+            "type": "villus",
+            "lane": 0,
+            "z": 38
+        }
+    ],
+    "coins": [
+        {
+            "lane": 2,
+            "z": 5
+        },
+        {
+            "lane": 2,
+            "z": 14
+        },
+        {
+            "lane": 2,
+            "z": 24
+        },
+        {
+            "lane": 2,
+            "z": 34
+        }
+    ]
+}

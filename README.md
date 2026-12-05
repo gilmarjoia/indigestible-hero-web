@@ -8,11 +8,14 @@ A premium, browser-based 3D endless runner built with **Three.js**. Navigate the
 
 - **Stylized Graphics**: Custom GLSL Cel-Shading with Sobel edge-detection outlines for a "living comic" aesthetic.
 - **Dynamic Difficulty (DDA)**: An intelligent system that listens to your performance (coins collected vs. near misses) and ramps up speed and obstacle density in real-time.
-- **Procedural Biomes**: 
-  - **Esôfago**: Dodge teeth and peristaltic waves.
-  - **Estômago**: Navigate acid jets and food debris.
-  - **Intestino Delgado**: Avoid shifting villi forests.
-  - **Intestino Grosso**: Survive bacterial colonies and gas bursts.
+- **Procedural Biomes**: The full digestive journey — 6 phases, each with its own duration, colors, tunnel tint and obstacles (see table below). Completing the last phase ("Saída") wins the game.
+  - **Boca** (20s): Dodge teeth and the tongue (low — jump over it!).
+  - **Esôfago** (30s): Dodge teeth and peristaltic waves.
+  - **Estômago** (30s): Navigate acid jets and food debris.
+  - **Intestino Delgado** (35s): Avoid shifting villi forests.
+  - **Intestino Grosso** (35s): Survive bacterial colonies and gas bursts.
+  - **Saída** (20s): Light obstacles, lots of coins — escape to win!
+- **Victory**: Finishing the "Saída" phase shows a victory screen (🏆) with distance, coins, score and records. The journey HUD shows which phase you are on (dots + "Fase X de 6 • Próxima: ...") and each phase's tip for a few seconds.
 - **Save / Records**: Best distance, best score and total coins are saved in `localStorage` and shown on the main menu and the game-over screen.
 - **One-Touch Controls**: Optimized for both mobile swipes and keyboard input.
 - **Memory Efficient**: High-performance object pooling ensures 60 FPS even on mobile browsers.
@@ -49,9 +52,9 @@ The game will be available at `http://localhost:5173`.
 
 - **Rendering**: `Three.js` + Custom `ShaderMaterial` (GLSL).
 - **Engine**: Modular ES6 classes for `GameManager`, `VariableManager` (DDA), and `ChunkManager`.
-- **Level Design**: JSON-based "Phase Chunks" in `public/chunks/` (copied to `dist/chunks/` by Vite on build) and loaded dynamically via `fetch`.
+- **Level Design**: JSON-based "Phase Chunks" in `public/chunks/` (copied to `dist/chunks/` by Vite on build) and loaded dynamically via `fetch`. 42 chunks total: 8 per original biome (5 + 3 new) and 5 each for the new "Boca" and "Saída" phases. Every chunk leaves at least one lane free at any z.
 - **Save**: `SaveManager` (`src/core/SaveManager.js`) persists records in `localStorage` (keys with the `ih_` prefix).
-- **Config**: `GameConfig` (`src/config/GameConfig.js`) centralizes characters, biomes and monetization flags, ready for the customization step.
+- **Config**: `GameConfig` (`src/config/GameConfig.js`) centralizes characters, biomes (sequence, duration, description, obstacle types, tunnel color) and monetization flags, ready for the customization step.
 - **Audio**: Procedural oscillators via `Web Audio API` (zero external asset dependencies).
 
 ## 🎮 Controls

@@ -1,8 +1,13 @@
 /**
  * HUD.js — DOM-based heads-up display
  * Never touches the render loop — only updates on game events.
+ *
+ * Além de moedas/distância/pontuação, mostra o progresso da jornada:
+ * 6 bolinhas (uma por fase) + o nome da fase atual e a próxima, e a
+ * descrição da fase por alguns segundos a cada troca de bioma.
  */
 import { GameState } from '../core/GameManager.js';
+import { GAME_CONFIG } from '../config/GameConfig.js';
 
 export class HUD {
     constructor(gm) {
@@ -12,13 +17,64 @@ export class HUD {
         this._distance = document.getElementById('distance-count');
         this._score = document.getElementById('score-count');
         this._phase = document.getElementById('phase-badge');
+        this._phaseDesc = document.getElementById('phase-desc');
+        this._journeyDots = document.getElementById('journey-dots');
+        this._journeyLabel = document.getElementById('journey-label');
+        this._descTimer = null;
 
-        gm.on('biomeChange', ({ label }) => {
+        this._buildJourneyDots();
+
+        gm.on('biomeChange', (data) => {
+            const { label, description, index, total, nextLabel } = data;
             this._phase.textContent = label;
             this._phase.style.animation = 'none';
             void this._phase.offsetWidth; // force reflow
             this._phase.style.animation = '';
+            this._updateJourney(index, total, nextLabel);
+            this._showPhaseDescription(description);
         });
+    }
+
+    /** Uma bolinha por fase da jornada (ordem de GameConfig.biomeSequence). */
+    _buildJourneyDots() {
+        if (!this._journeyDots) return;
+        this._journeyDots.innerHTML = '';
+        GAME_CONFIG.biomeSequence.forEach((biomeId) => {
+            const dot = document.createElement('span');
+            dot.className = 'journey-dot';
+            dot.title = GAME_CONFIG.biomes[biomeId]?.label ?? biomeId;
+            this._journeyDots.appendChild(dot);
+        });
+    }
+
+    /** Atualiza bolinhas e o texto "Fase X de 6 • Próxima: ...". */
+    _updateJourney(index = 0, total = GAME_CONFIG.biomeSequence.length, nextLabel = null) {
+        if (this._journeyDots) {
+            [...this._journeyDots.children].forEach((dot, i) => {
+                dot.classList.toggle('done', i < index);
+                dot.classList.toggle('current', i === index);
+            });
+        }
+        if (this._journeyLabel) {
+            this._journeyLabel.textContent = nextLabel
+                ? `Fase ${index + 1} de ${total} • Próxima: ${nextLabel}`
+                : `Fase ${index + 1} de ${total} • Última fase!`;
+        }
+    }
+
+    /** Mostra a descrição da fase por 4 s e depois esconde. */
+    _showPhaseDescription(description) {
+        if (!this._phaseDesc) return;
+        clearTimeout(this._descTimer);
+        if (!description) {
+            this._phaseDesc.classList.add('hidden');
+            return;
+        }
+        this._phaseDesc.textContent = description;
+        this._phaseDesc.classList.remove('hidden');
+        this._descTimer = setTimeout(() => {
+            this._phaseDesc.classList.add('hidden');
+        }, 4000);
     }
 
     show() { this._hud.classList.remove('hidden'); }
