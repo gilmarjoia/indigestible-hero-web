@@ -25,6 +25,11 @@
             "z": 30
         },
         {
+            "type": "barrier",
+            "lane": 1,
+            "z": 30
+        },
+        {
             "type": "foodDebris",
             "lane": 2,
             "z": 40

@@ -45,7 +45,7 @@ async function init() {
 
     // 4. UI
     const hud = new HUD(gm);
-    const menu = new MainMenu(gm);
+    const menu = new MainMenu(gm, () => player.applySkin());
     const go = new GameOverScreen(gm);
     const pauseOverlay = document.getElementById('pause-overlay');
 
@@ -58,7 +58,10 @@ async function init() {
             // player.reset() existia mas nunca era chamado — sem isso, após
             // uma morte (ou vitória) o milho reiniciava achatado e longe
             // da origem. Resetar antes de gerar as fases, que partem de z=0.
+            // A skin/acessório selecionados no menu também são aplicados
+            // aqui (o mesh é montado no init, antes da escolha no menu).
             player.reset();
+            player.applySkin();
             chunks.start(player.position.z);
             audio.init();
             audio.playBGM();

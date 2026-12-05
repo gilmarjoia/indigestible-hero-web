@@ -23,6 +23,11 @@
             "type": "tooth",
             "lane": 1,
             "z": 38
+        },
+        {
+            "type": "wall",
+            "lane": 0,
+            "z": 38
         }
     ],
     "coins": [

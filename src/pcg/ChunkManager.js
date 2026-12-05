@@ -4,6 +4,13 @@
  * Each chunk is a THREE.Group positioned in world Z.
  * When the player crosses SPAWN_AHEAD distance from the tail,
  * the oldest chunk is recycled and a new one spawned ahead.
+ *
+ * Obstáculos: UM POOL POR TIPO (corrigido 2026-12-05). Antes havia um
+ * único pool de obstáculos 'generic' e o `o.type` do chunk era passado
+ * para activate() — que o ignorava. Resultado: TODOS os obstáculos do
+ * jogo eram caixas marrons genéricas, e as classes de Biomes.js (dente,
+ * língua, ácido, etc.) nunca apareciam. Agora cada tipo tem seu pool
+ * e o chunk gera o obstáculo certo, com a cor e a forma certas.
  */
 import * as THREE from 'three';
 import { ObjectPool } from './ObjectPool.js';
@@ -29,25 +36,38 @@ export class ChunkManager {
         this._active = [];
         this._tailZ = 0;     // Z where next chunk starts
 
-        // Shared pools for coins and common obstacles
+        // Shared pool for coins; obstáculos têm um pool por tipo
+        // (ver o comentário no topo do arquivo).
         this._coinPool = new ObjectPool(
             () => new Coin(scene),
             40
         );
 
-        this._obstaclePool = new ObjectPool(
-            () => createObstacle(scene, 'generic'),
-            30
-        );
+        /** @type {Map<string, ObjectPool>} tipo de obstáculo → pool */
+        this._obstaclePools = new Map();
 
         this._running = false;
+    }
+
+    /** Pool do tipo (criado sob demanda, 8 instâncias pré-alocadas). */
+    _obstaclePoolFor(type) {
+        let pool = this._obstaclePools.get(type);
+        if (!pool) {
+            pool = new ObjectPool(() => createObstacle(this._scene, type), 8);
+            this._obstaclePools.set(type, pool);
+        }
+        return pool;
+    }
+
+    _releaseAllObstacles() {
+        for (const pool of this._obstaclePools.values()) pool.releaseAll();
     }
 
     start(startZ = 0) {
         this._tailZ = startZ;
         this._active = [];
         this._coinPool.releaseAll();
-        this._obstaclePool.releaseAll();
+        this._releaseAllObstacles();
         this._running = true;
 
         // Pre-spawn initial chunks
@@ -59,7 +79,7 @@ export class ChunkManager {
     stop() {
         this._running = false;
         this._coinPool.releaseAll();
-        this._obstaclePool.releaseAll();
+        this._releaseAllObstacles();
         for (const { group } of this._active) {
             this._scene.remove(group);
         }
@@ -94,20 +114,22 @@ export class ChunkManager {
             }
         });
 
-        this._obstaclePool.forEachActive(obs => {
-            obs.update?.();
-            if (player.collidesAABB(obs.aabb)) {
-                this._gm.onPlayerDead();
-                // onPlayerDead só age uma vez (estado deixa de ser
-                // PLAYING); o obstáculo continua sendo reciclado abaixo
-                // sem chamar a morte de novo.
-                return;
-            }
-            // Well behind player — recycle
-            if (obs.mesh.position.z < playerZ - SPAWN_BEHIND) {
-                this._obstaclePool.release(obs);
-                obs.deactivate();
-            }
+        this._obstaclePools.forEach(pool => {
+            pool.forEachActive(obs => {
+                obs.update?.();
+                if (player.collidesAABB(obs.aabb)) {
+                    this._gm.onPlayerDead();
+                    // onPlayerDead só age uma vez (estado deixa de ser
+                    // PLAYING); o obstáculo continua sendo reciclado abaixo
+                    // sem chamar a morte de novo.
+                    return;
+                }
+                // Well behind player — recycle
+                if (obs.mesh.position.z < playerZ - SPAWN_BEHIND) {
+                    pool.release(obs);
+                    obs.deactivate();
+                }
+            });
         });
 
         // Recycle chunks that are behind the player
@@ -141,12 +163,11 @@ export class ChunkManager {
             ));
         }
 
-        // Spawn obstacles
+        // Spawn obstacles — cada um do seu tipo (pool por tipo).
         for (const o of (chunk.obstacles || [])) {
-            const obs = this._obstaclePool.acquire();
+            const obs = this._obstaclePoolFor(o.type || 'generic').acquire();
             obs.activate(
-                new THREE.Vector3(this._laneX(o.lane), 0.6, startZ + o.z),
-                o.type
+                new THREE.Vector3(this._laneX(o.lane), 0.6, startZ + o.z)
             );
         }
 

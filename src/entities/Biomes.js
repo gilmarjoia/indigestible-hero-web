@@ -29,7 +29,7 @@ class ToothObstacle {
         const geo = cachedGeo('tooth', () =>
             new THREE.ConeGeometry(0.45, 1.4, 6)
         );
-        this.mesh = new THREE.Mesh(geo, matPhong(0xf0ece0, 0x443322, 0.05));
+        this.mesh = new THREE.Mesh(geo, matPhong(0xffffff, 0x555544, 0.05));
         this.mesh.visible = false;
         this.aabb = { x: 0, y: 0, z: 0, hw: 0.4, hh: 0.7, hd: 0.4 };
         scene.add(this.mesh);
@@ -54,7 +54,8 @@ class MuscleWaveObstacle {
         const geo = cachedGeo('muscleWave', () =>
             new THREE.TorusGeometry(1.8, 0.35, 8, 24, Math.PI)
         );
-        this.mesh = new THREE.Mesh(geo, matPhong(0xc0504c, 0x440000, 0.15));
+        // Onda peristáltica: anel azul vivo (arte conceitual).
+        this.mesh = new THREE.Mesh(geo, matPhong(0x4a90e2, 0x0a2a66, 0.25));
         this.mesh.rotation.x = Math.PI / 2;
         this.mesh.visible = false;
         this.aabb = { x: 0, y: 0, z: 0, hw: 1.5, hh: 0.4, hd: 0.4 };
@@ -85,7 +86,7 @@ class AcidJetObstacle {
         const geo = cachedGeo('acidJet', () =>
             new THREE.CylinderGeometry(0.15, 0.4, 1.8, 8)
         );
-        this.mesh = new THREE.Mesh(geo, matPhong(0xaadd00, 0x446600, 0.3));
+        this.mesh = new THREE.Mesh(geo, matPhong(0x9dff00, 0x336600, 0.35));
         this.mesh.visible = false;
         this.aabb = { x: 0, y: 0, z: 0, hw: 0.35, hh: 0.9, hd: 0.35 };
         scene.add(this.mesh);
@@ -110,7 +111,7 @@ class FoodDebrisObstacle {
         const geo = cachedGeo('debris', () =>
             new THREE.DodecahedronGeometry(0.4, 0)
         );
-        this.mesh = new THREE.Mesh(geo, matPhong(0x8b6040, 0x331100, 0.1));
+        this.mesh = new THREE.Mesh(geo, matPhong(0x9c6644, 0x331100, 0.1));
         this.mesh.visible = false;
         this.aabb = { x: 0, y: 0, z: 0, hw: 0.4, hh: 0.4, hd: 0.4 };
         scene.add(this.mesh);
@@ -138,7 +139,7 @@ class VillusObstacle {
         const geo = cachedGeo('villus', () =>
             new THREE.CylinderGeometry(0.12, 0.22, 1.6, 6)
         );
-        this.mesh = new THREE.Mesh(geo, matPhong(0xff8fa0, 0x551133, 0.1));
+        this.mesh = new THREE.Mesh(geo, matPhong(0xff7fa8, 0x551133, 0.15));
         this.mesh.visible = false;
         this.aabb = { x: 0, y: 0, z: 0, hw: 0.2, hh: 0.8, hd: 0.2 };
         this._phase = Math.random() * Math.PI * 2;
@@ -170,7 +171,7 @@ class TongueObstacle {
         const geo = cachedGeo('tongue', () =>
             new THREE.BoxGeometry(1.6, 0.6, 0.9)
         );
-        this.mesh = new THREE.Mesh(geo, matPhong(0xe0607e, 0x441122, 0.15));
+        this.mesh = new THREE.Mesh(geo, matPhong(0xff5c8a, 0x441122, 0.2));
         this.mesh.visible = false;
         this.aabb = { x: 0, y: 0, z: 0, hw: 0.8, hh: 0.3, hd: 0.45 };
         scene.add(this.mesh);
@@ -194,7 +195,7 @@ class BacteriaCluster {
     constructor(scene) {
         this.mesh = new THREE.Group();
         const geo = cachedGeo('bacterium', () => new THREE.SphereGeometry(0.22, 6, 6));
-        const mat = matPhong(0x88cc44, 0x224400, 0.2);
+        const mat = matPhong(0x7ed321, 0x224400, 0.25);
         for (let i = 0; i < 5; i++) {
             const m = new THREE.Mesh(geo, mat);
             m.position.set(
@@ -229,11 +230,12 @@ class BacteriaCluster {
 class GasBurst {
     constructor(scene) {
         const geo = cachedGeo('gas', () => new THREE.SphereGeometry(0.55, 8, 8));
+        // Gás verde-claro translúcido (arte conceitual).
         this.mesh = new THREE.Mesh(geo, new THREE.MeshPhongMaterial({
-            color: 0xccaa00,
+            color: 0xb8e986,
             transparent: true,
             opacity: 0.65,
-            emissive: 0x443300,
+            emissive: 0x335511,
             emissiveIntensity: 0.3,
         }));
         this.mesh.visible = false;
@@ -258,6 +260,84 @@ class GasBurst {
     _sync() {
         this.aabb.x = this.mesh.position.x;
         this.aabb.y = this.mesh.position.y;
+        this.aabb.z = this.mesh.position.z;
+    }
+}
+
+// ─── Obstáculos novos da arte conceitual ────────────────────────
+
+class WallObstacle {
+    // Parede alta (2,4 m) que ocupa uma pista: NÃO dá para pular por
+    // cima (o pulo chega a ~1,9 m de altura livre) — só desviando.
+    constructor(scene) {
+        this.mesh = new THREE.Group();
+        const wall = new THREE.Mesh(
+            cachedGeo('wall', () => new THREE.BoxGeometry(1.6, 2.4, 0.5)),
+            matPhong(0xc0392b, 0x441111, 0.1)
+        );
+        wall.position.y = 1.2;
+        const stripe = new THREE.Mesh(
+            cachedGeo('wallStripe', () => new THREE.BoxGeometry(1.62, 0.25, 0.52)),
+            matPhong(0xffd93b, 0x443300, 0.1)
+        );
+        stripe.position.y = 2.1;
+        this.mesh.add(wall, stripe);
+        this.mesh.visible = false;
+        this.aabb = { x: 0, y: 0, z: 0, hw: 0.8, hh: 1.2, hd: 0.25 };
+        scene.add(this.mesh);
+    }
+    activate(pos) {
+        this.mesh.position.copy(pos);
+        this.mesh.position.y = 0;
+        this.mesh.visible = true;
+        this._sync();
+    }
+    deactivate() { this.mesh.visible = false; }
+    update() { this._sync(); }
+    _sync() {
+        this.aabb.x = this.mesh.position.x;
+        this.aabb.y = 1.2;
+        this.aabb.z = this.mesh.position.z;
+    }
+}
+
+class BarrierObstacle {
+    // Barreira listrada BAIXA (0,7 m): pula por cima ou desvia.
+    constructor(scene) {
+        this.mesh = new THREE.Group();
+        const barOrange = new THREE.Mesh(
+            cachedGeo('barrierOrange', () => new THREE.BoxGeometry(1.6, 0.22, 0.18)),
+            matPhong(0xff7f11, 0x442200, 0.1)
+        );
+        barOrange.position.y = 0.55;
+        const barWhite = new THREE.Mesh(
+            cachedGeo('barrierWhite', () => new THREE.BoxGeometry(1.6, 0.22, 0.18)),
+            matPhong(0xffffff, 0x444444, 0.1)
+        );
+        barWhite.position.y = 0.28;
+        const postL = new THREE.Mesh(
+            cachedGeo('barrierPost', () => new THREE.BoxGeometry(0.12, 0.7, 0.12)),
+            matPhong(0x555555, 0x111111, 0.1)
+        );
+        postL.position.set(-0.7, 0.35, 0);
+        const postR = postL.clone();
+        postR.position.x = 0.7;
+        this.mesh.add(barOrange, barWhite, postL, postR);
+        this.mesh.visible = false;
+        this.aabb = { x: 0, y: 0, z: 0, hw: 0.8, hh: 0.35, hd: 0.3 };
+        scene.add(this.mesh);
+    }
+    activate(pos) {
+        this.mesh.position.copy(pos);
+        this.mesh.position.y = 0;
+        this.mesh.visible = true;
+        this._sync();
+    }
+    deactivate() { this.mesh.visible = false; }
+    update() { this._sync(); }
+    _sync() {
+        this.aabb.x = this.mesh.position.x;
+        this.aabb.y = 0.35;
         this.aabb.z = this.mesh.position.z;
     }
 }
@@ -298,6 +378,8 @@ const OBSTACLE_MAP = {
     villus: VillusObstacle,
     bacteria: BacteriaCluster,
     gasBurst: GasBurst,
+    wall: WallObstacle,
+    barrier: BarrierObstacle,
     generic: GenericObstacle,
 };
 

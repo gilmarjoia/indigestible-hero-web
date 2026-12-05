@@ -19,13 +19,16 @@ export class SceneManager {
         this._targetCamPos = new THREE.Vector3(0, 3, -6);
 
         // Lights - Balanced for vibrancy
-        this.ambientLight = new THREE.AmbientLight(0xff7043, 0.8);
+        // Intensidade inicial = lightLevel da Boca (GameConfig); setBiome
+        // atualiza a cada troca de fase. Nunca abaixo de 1.2 — biomas
+        // escuros demais eram o bug de "tudo vai ficando escuro".
+        this.ambientLight = new THREE.AmbientLight(0xff9e9e, 1.3);
         this.dirLight = new THREE.DirectionalLight(0xffffff, 1.5);
         this.dirLight.position.set(3, 6, 2);
         this.scene.add(this.ambientLight, this.dirLight);
 
-        // Fog - Subtle depth
-        this.scene.fog = new THREE.FogExp2(0x8b2d2d, 0.015);
+        // Fog - Subtle depth (cor inicial = Boca, clareada em 2026-12-05).
+        this.scene.fog = new THREE.FogExp2(0xD45A70, 0.015);
 
         // Normal render target (for outline pass)
         this.normalDepthTarget = this._createNormalTarget();
@@ -65,8 +68,10 @@ export class SceneManager {
         }
         geo.computeVertexNormals();
 
-        const mat = createToonMaterial(0x8b3a3a, {
-            ambient: 0x441111,
+        // Ambient do túnel com piso claro: o valor antigo (0x441111) era
+        // tão escuro que o túnel ficava quase preto mesmo com fog claro.
+        const mat = createToonMaterial(0xC95048, {
+            ambient: 0x996666,
             shininess: 10,
             specularStrength: 0.2
         });
@@ -112,6 +117,11 @@ export class SceneManager {
         if (!colors) return;
         this.scene.fog.color.setHex(colors.fog);
         this.ambientLight.color.setHex(colors.ambient);
+
+        // Intensidade da luz ambiente da fase (GameConfig.biomes[].lightLevel):
+        // a Saída (1.6) é a mais clara; nenhum bioma fica abaixo de 1.2.
+        const cfg = GAME_CONFIG.biomes[biome];
+        this.ambientLight.intensity = cfg?.lightLevel ?? 1.2;
 
         // Cor do túnel da fase (GameConfig.biomes[].tunnelColor).
         const tunnelColor = GAME_CONFIG.biomes[biome]?.tunnelColor;

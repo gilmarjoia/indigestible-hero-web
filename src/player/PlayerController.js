@@ -6,11 +6,21 @@
  * • Tap / Space → jump
  * • Swipe down / S / Ctrl → slide
  * • Input emits events that PlayerStateMachine consumes
+ *
+ * SENTIDO DAS PISTAS (corrigido 2026-12-05): a câmera fica atrás do
+ * jogador olhando para +Z (SceneManager: câmera em z=-6, lookAt z=+10),
+ * então a DIREITA da tela corresponde a -X. A pista de índice 0 (x=-2)
+ * é a da direita da tela e a de índice 2 (x=+2) é a da esquerda.
+ * Por isso _shiftLane INVERTE o dir: seta direita / swipe para a
+ * direita (dir=+1) diminui o índice, indo para -X = direita da tela.
+ * Antes era _laneIdx + dir, e tudo se movia ao contrário na tela.
  */
 import * as THREE from 'three';
 import { createToonMaterial } from '../rendering/ToonMaterial.js';
 import { GameState } from '../core/GameManager.js';
-import { getSelectedCharacter } from '../config/GameConfig.js';
+import { getSelectedCharacter, GAME_CONFIG } from '../config/GameConfig.js';
+import { SaveManager } from '../core/SaveManager.js';
+import { applySkin } from './SkinManager.js';
 
 const LANES = [-2, 0, 2];
 const LANE_LERP = 8;    // units/s for lateral smoothing
@@ -26,6 +36,11 @@ export class PlayerController {
     constructor(scene, gm) {
         this.gm = gm;
         this.scene = scene;
+
+        // Sincroniza a seleção salva (skin/acessório) antes de montar o mesh.
+        const saved = SaveManager.load();
+        GAME_CONFIG.selectedCharacterId = saved.selectedCharacterId;
+        GAME_CONFIG.selectedAccessoryId = saved.selectedAccessoryId;
 
         // Build corn kernel mesh
         this.mesh = this._buildMesh();
@@ -70,7 +85,7 @@ export class PlayerController {
         }
         geo.computeVertexNormals();
 
-        // Cor do personagem selecionado (hoje sempre o milho padrão).
+        // Cor do personagem selecionado (salvo no SaveManager).
         const character = getSelectedCharacter();
         const mat = createToonMaterial(character.color, {
             ambient: 0x442200,
@@ -90,7 +105,18 @@ export class PlayerController {
         eyeR.position.set(0.18, 0.15, 0.42);
         mesh.add(eyeL, eyeR);
 
+        // Skin + acessório salvos (cor do corpo e primitivas presas ao mesh).
+        applySkin(mesh, character.id, GAME_CONFIG.selectedAccessoryId);
+
         return mesh;
+    }
+
+    /** Reaplica a skin/acessório atualmente selecionados (ex.: após comprar no menu). */
+    applySkin() {
+        const save = SaveManager.load();
+        GAME_CONFIG.selectedCharacterId = save.selectedCharacterId;
+        GAME_CONFIG.selectedAccessoryId = save.selectedAccessoryId;
+        applySkin(this.mesh, save.selectedCharacterId, save.selectedAccessoryId);
     }
 
     _setupInput() {
@@ -131,8 +157,14 @@ export class PlayerController {
         }, { passive: true });
     }
 
+    /**
+     * Troca de pista. dir=+1 = seta direita / swipe para a direita, que
+     * deve mover o milho para a DIREITA DA TELA. Como a câmera olha
+     * para +Z, a direita da tela é -X, ou seja, DIMINUIR o índice da
+     * pista (índice 0 → x=-2, direita; índice 2 → x=+2, esquerda).
+     */
     _shiftLane(dir) {
-        const next = Math.min(2, Math.max(0, this._laneIdx + dir));
+        const next = Math.min(2, Math.max(0, this._laneIdx - dir));
         if (next !== this._laneIdx) {
             this._laneIdx = next;
             this._targetX = LANES[next];

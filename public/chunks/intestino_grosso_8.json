@@ -35,6 +35,11 @@
             "z": 46
         },
         {
+            "type": "wall",
+            "lane": 2,
+            "z": 46
+        },
+        {
             "type": "gasBurst",
             "lane": 0,
             "z": 54

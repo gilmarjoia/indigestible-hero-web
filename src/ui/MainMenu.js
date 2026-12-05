@@ -1,14 +1,57 @@
 /**
- * MainMenu.js — Title screen with tap-to-start
+ * MainMenu.js — Title screen with tap-to-start + seleção de skins/acessórios
+ *
+ * Abaixo do botão de jogar ficam duas grades: PERSONAGENS (6 skins) e
+ * ACESSÓRIOS (12 itens + "Nenhum"). Cada botão mostra nome e preço;
+ * comprar gasta as moedas salvas (SaveManager.totalCoins) e equipar
+ * persiste a seleção. Sem moedas suficientes o botão fica desativado e
+ * aparece uma mensagem. onSelectionChange (passado por main.js) faz o
+ * PlayerController reaplicar a skin no mesh.
  */
 import { SaveManager } from '../core/SaveManager.js';
+import { GAME_CONFIG } from '../config/GameConfig.js';
+
+const SKIN_EMOJI = {
+    corn: '🌽',
+    glasses: '😎',
+    captain: '⚓',
+    pirate: '🏴‍☠️',
+    robot: '🤖',
+    ninja: '🥷',
+};
+
+const ACCESSORY_EMOJI = {
+    none: '🚫',
+    hat: '🎩',
+    cap: '🧢',
+    crown: '👑',
+    glasses: '🕶️',
+    mask: '🎭',
+    bandana: '🧣',
+    backpack: '🎒',
+    cape: '🦸',
+    chain: '🔗',
+    wings: '🪽',
+    horns: '👹',
+    headphones: '🎧',
+};
 
 export class MainMenu {
-    constructor(gm) {
+    /**
+     * @param {GameManager} gm
+     * @param {() => void} [onSelectionChange] — chamado ao trocar/comprar
+     */
+    constructor(gm, onSelectionChange) {
+        this._onSelectionChange = onSelectionChange || null;
         this._el = document.getElementById('main-menu');
         this._btnStart = document.getElementById('btn-start');
         this._bestDistance = document.getElementById('best-distance');
         this._bestScore = document.getElementById('best-score');
+        this._menuCoins = document.getElementById('menu-coins');
+        this._skinGrid = document.getElementById('skin-grid');
+        this._accessoryGrid = document.getElementById('accessory-grid');
+        this._shopMsg = document.getElementById('shop-msg');
+        this._msgTimer = null;
 
         this._btnStart.addEventListener('click', () => {
             this._hide(() => gm.startGame());
@@ -19,12 +62,14 @@ export class MainMenu {
         });
 
         this._refreshRecords();
+        this._buildSelection();
     }
 
     show() {
         this._el.classList.remove('fade-out');
         this._el.style.display = '';
         this._refreshRecords();
+        this._buildSelection();
     }
 
     /** Mostra o recorde salvo (0m / 0 quando ainda não há partida). */
@@ -32,6 +77,137 @@ export class MainMenu {
         const save = SaveManager.load();
         if (this._bestDistance) this._bestDistance.textContent = `${save.bestDistance}m`;
         if (this._bestScore) this._bestScore.textContent = `${save.bestScore}`;
+        if (this._menuCoins) this._menuCoins.textContent = `${save.totalCoins}`;
+    }
+
+    /** (Re)constrói as grades de skins e acessórios com o estado salvo. */
+    _buildSelection() {
+        const save = SaveManager.load();
+        // Sincroniza a seleção salva com o GameConfig (o PlayerController
+        // lê daqui ao montar/aplicar a skin).
+        GAME_CONFIG.selectedCharacterId = save.selectedCharacterId;
+        GAME_CONFIG.selectedAccessoryId = save.selectedAccessoryId;
+
+        if (this._skinGrid) {
+            this._skinGrid.innerHTML = '';
+            for (const ch of GAME_CONFIG.characters) {
+                this._skinGrid.appendChild(this._makeItemButton({
+                    emoji: SKIN_EMOJI[ch.id] || '🌽',
+                    name: ch.name,
+                    color: ch.color,
+                    owned: save.ownedSkins.includes(ch.id),
+                    selected: save.selectedCharacterId === ch.id,
+                    cost: ch.cost,
+                    canAfford: save.totalCoins >= ch.cost,
+                    onClick: () => this._onSkinClick(ch),
+                }));
+            }
+        }
+
+        if (this._accessoryGrid) {
+            this._accessoryGrid.innerHTML = '';
+            this._accessoryGrid.appendChild(this._makeItemButton({
+                emoji: ACCESSORY_EMOJI.none,
+                name: 'Nenhum',
+                owned: true,
+                selected: save.selectedAccessoryId === null,
+                cost: 0,
+                canAfford: true,
+                onClick: () => this._onAccessoryClick(null),
+            }));
+            for (const acc of GAME_CONFIG.accessories) {
+                this._accessoryGrid.appendChild(this._makeItemButton({
+                    emoji: ACCESSORY_EMOJI[acc.id] || '✨',
+                    name: acc.name,
+                    owned: save.ownedAccessories.includes(acc.id),
+                    selected: save.selectedAccessoryId === acc.id,
+                    cost: acc.cost,
+                    canAfford: save.totalCoins >= acc.cost,
+                    onClick: () => this._onAccessoryClick(acc),
+                }));
+            }
+        }
+    }
+
+    _makeItemButton({ emoji, name, color, owned, selected, cost, canAfford, onClick }) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'select-item' + (selected ? ' selected' : '') + (owned ? '' : ' locked');
+        const state = selected ? 'EQUIPADO ✓' : owned ? 'EQUIPAR' : `COMPRAR • ${cost}🌽`;
+        btn.innerHTML = `
+            <span class="select-emoji">${emoji}</span>
+            <span class="select-name">${name}</span>
+            <span class="select-state">${state}</span>
+        `;
+        // Amostra da cor da skin (só nas skins).
+        if (color !== undefined) {
+            const dot = document.createElement('span');
+            dot.className = 'select-color';
+            dot.style.background = `#${color.toString(16).padStart(6, '0')}`;
+            btn.appendChild(dot);
+        }
+        if (!owned && !canAfford) btn.disabled = true;
+        btn.addEventListener('click', onClick);
+        return btn;
+    }
+
+    _onSkinClick(ch) {
+        const save = SaveManager.load();
+        if (save.ownedSkins.includes(ch.id)) {
+            SaveManager.selectCharacter(ch.id);
+            GAME_CONFIG.selectedCharacterId = ch.id;
+            this._buildSelection();
+            this._onSelectionChange?.();
+            return;
+        }
+        const res = SaveManager.buySkin(ch.id, ch.cost);
+        if (res.ok) {
+            SaveManager.selectCharacter(ch.id);
+            GAME_CONFIG.selectedCharacterId = ch.id;
+            this._showShopMsg(`${ch.name} comprado e equipado! 🎉`);
+            this._refreshRecords();
+            this._buildSelection();
+            this._onSelectionChange?.();
+        } else if (res.reason === 'not-enough-coins') {
+            this._showShopMsg(`Moedas insuficientes! ${ch.name} custa ${ch.cost}🌽 — jogue para ganhar mais.`);
+        }
+    }
+
+    _onAccessoryClick(acc) {
+        if (acc === null) {
+            SaveManager.selectAccessory(null);
+            GAME_CONFIG.selectedAccessoryId = null;
+            this._buildSelection();
+            this._onSelectionChange?.();
+            return;
+        }
+        const save = SaveManager.load();
+        if (save.ownedAccessories.includes(acc.id)) {
+            SaveManager.selectAccessory(acc.id);
+            GAME_CONFIG.selectedAccessoryId = acc.id;
+            this._buildSelection();
+            this._onSelectionChange?.();
+            return;
+        }
+        const res = SaveManager.buyAccessory(acc.id, acc.cost);
+        if (res.ok) {
+            SaveManager.selectAccessory(acc.id);
+            GAME_CONFIG.selectedAccessoryId = acc.id;
+            this._showShopMsg(`${acc.name} comprado e equipado! 🎉`);
+            this._refreshRecords();
+            this._buildSelection();
+            this._onSelectionChange?.();
+        } else if (res.reason === 'not-enough-coins') {
+            this._showShopMsg(`Moedas insuficientes! ${acc.name} custa ${acc.cost}🌽 — jogue para ganhar mais.`);
+        }
+    }
+
+    _showShopMsg(text) {
+        if (!this._shopMsg) return;
+        clearTimeout(this._msgTimer);
+        this._shopMsg.textContent = text;
+        this._shopMsg.classList.remove('hidden');
+        this._msgTimer = setTimeout(() => this._shopMsg.classList.add('hidden'), 4000);
     }
 
     _hide(cb) {

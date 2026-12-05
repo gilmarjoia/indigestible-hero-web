@@ -63,6 +63,13 @@ export class GameManager {
         return getBiomeConfig(this.biome)?.durationSeconds ?? 30;
     }
 
+    /** Progresso total da jornada, 0–1 (para a barra do HUD). */
+    getJourneyFraction() {
+        const total = BIOME_SEQUENCE.length;
+        const phaseFrac = Math.min(1, this._phaseTimer / this.getPhaseDuration());
+        return Math.min(1, Math.max(0, (this._biomeIdx + phaseFrac) / total));
+    }
+
     /** Progresso da jornada: { index (0-based), total, label, description, nextLabel } */
     getJourneyProgress() {
         const total = BIOME_SEQUENCE.length;

@@ -18,6 +18,11 @@
             "type": "bacteria",
             "lane": 1,
             "z": 32
+        },
+        {
+            "type": "barrier",
+            "lane": 2,
+            "z": 32
         }
     ],
     "coins": [

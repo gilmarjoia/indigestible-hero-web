@@ -458,3 +458,116 @@ html, body {
 
 /* ── UTILITIES ──────────────────────────────────────────── */
 .hidden { display: none !important; }
+
+/* ── BARRA DE PROGRESSO DA JORNADA (HUD) ────────────────── */
+/* Bolinhas + barra com o milho no fim (arte conceitual). */
+#journey-bar {
+  position: relative;
+  width: 150px;
+  height: 8px;
+  background: rgba(255,255,255,0.15);
+  border: 1px solid rgba(255,255,255,0.25);
+  border-radius: 5px;
+  margin-top: 2px;
+}
+
+#journey-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--col-accent), var(--col-green));
+  border-radius: 5px;
+}
+
+#journey-corn {
+  position: absolute;
+  top: -9px;
+  left: 0%;
+  font-size: 0.85rem;
+  transform: translateX(-50%);
+  filter: drop-shadow(0 1px 2px rgba(0,0,0,0.8));
+}
+
+/* ── SELEÇÃO DE PERSONAGEM / ACESSÓRIO (MENU) ───────────── */
+/* O menu pode crescer com as grades — rola no celular. */
+.menu-content {
+  max-height: 100dvh;
+  overflow-y: auto;
+  padding: 24px 12px;
+  scrollbar-width: thin;
+}
+
+#customize {
+  width: 100%;
+  max-width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#customize h2 {
+  font-size: 0.85rem;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: var(--col-accent);
+  text-align: left;
+  margin-top: 6px;
+}
+
+.select-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.select-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 10px 4px 8px;
+  background: rgba(255,255,255,0.06);
+  border: 1.5px solid rgba(255,255,255,0.15);
+  border-radius: 12px;
+  color: var(--col-text);
+  font-family: var(--font-main);
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+  position: relative;
+}
+
+.select-item:active { transform: scale(0.95); }
+
+.select-item.selected {
+  border-color: var(--col-accent);
+  background: rgba(232,182,76,0.15);
+  box-shadow: 0 0 12px rgba(232,182,76,0.35);
+}
+
+.select-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.select-emoji { font-size: 1.5rem; line-height: 1.2; }
+.select-name { font-size: 0.75rem; font-weight: 700; }
+.select-state { font-size: 0.62rem; color: var(--col-muted); letter-spacing: 0.03em; }
+.select-item.selected .select-state { color: var(--col-accent); }
+
+/* Amostra da cor da skin no canto do botão. */
+.select-color {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid rgba(255,255,255,0.5);
+}
+
+#shop-msg {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--col-accent);
+  text-align: center;
+  min-height: 1.2em;
+}

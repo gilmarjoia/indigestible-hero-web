@@ -9,11 +9,31 @@
  * Cada fase tem: label, fog, ambient, tunnelColor (cor do túnel no
  * SceneManager.setBiome), durationSeconds (quanto tempo a fase dura —
  * o GameManager lê daqui, não há mais PHASE_DURATION fixo), description
- * (frase curta mostrada na troca de fase) e obstacleTypes (tipos usados
- * nos chunks daquela fase — todos existem em OBSTACLE_MAP de Biomes.js).
+ * (frase curta mostrada na troca de fase), obstacleTypes (tipos usados
+ * nos chunks daquela fase — todos existem em OBSTACLE_MAP de Biomes.js)
+ * e lightLevel (intensidade da luz ambiente da fase — SceneManager
+ * aplica em ambientLight.intensity; a Saída é a mais clara, com luz
+ * branca no fim do túnel).
  *
- * - characters: lista de personagens jogáveis. Hoje só existe o milho
- *   padrão ('corn', desbloqueado).
+ * Correção de escurecimento (2026-12-05): os fogs antigos ficavam cada
+ * vez mais escuros (ex.: intestino_delgado 0x1a3a2a) e o FogExp2 com
+ * densidade 0.015 fazia a cor escura dominar a tela à distância. Todos
+ * os fogs/ambients/tunnelColors foram clareados; a luminância relativa
+ * de cada bioma fica acima de 0.25 e a Saída é a mais clara (ver
+ * CHANGES.md). A identidade de cor de cada bioma foi mantida: Boca
+ * rosa/vermelho, Esôfago vermelho, Estômago laranja/amarelo, Delgado
+ * rosa/magenta, Grosso verde, Saída claro/branco.
+ *
+ * PERSONAGENS (skins): 6 milhos jogáveis. Cada um tem id, name, color
+ * (cor do corpo), cost (preço em moedas — totalCoins no SaveManager;
+ * 0 = padrão, sempre livre) e accessory (acessório visual embutido na
+ * skin, construído pelo SkinManager com primitivas 3D simples).
+ *
+ * ACESSÓRIOS: 12 itens compráveis com moedas e equipáveis (um slot por
+ * vez, combinado com a skin). Cada um tem id, name, cost e description.
+ * O SkinManager constrói a malha primitiva de cada um; o MainMenu
+ * mostra a loja/seleção; o SaveManager persiste compras e seleção.
+ *
  * - monetization: flags DESLIGADAS. A monetização (anúncios, compras)
  *   será ligada na próxima etapa — não há nenhum código de anúncio
  *   ou de compra no jogo hoje.
@@ -25,15 +45,74 @@ export const GAME_CONFIG = {
             id: 'corn',
             name: 'Milho Herói',
             color: 0xFFD93B,
-            unlocked: true,
-            // Campos previstos para a próxima etapa (não usados ainda):
-            // cost: 0,            // preço em moedas (0 = padrão, sempre livre)
-            // description: 'O clássico caroço indigestível.',
+            cost: 0,
+            accessory: null,
+            description: 'O clássico caroço indigestível.',
+        },
+        {
+            id: 'glasses',
+            name: 'Óculos',
+            color: 0xF5B81F,
+            cost: 100,
+            accessory: 'sunglasses',
+            description: 'Estilo demais para ser digerido.',
+        },
+        {
+            id: 'captain',
+            name: 'Capitão',
+            color: 0xFFD93B,
+            cost: 250,
+            accessory: 'bandana_red',
+            description: 'Capitão do intestino!',
+        },
+        {
+            id: 'pirate',
+            name: 'Pirata',
+            color: 0xF0A92E,
+            cost: 400,
+            accessory: 'pirate_hat',
+            description: 'O terror dos sete mares... gástricos.',
+        },
+        {
+            id: 'robot',
+            name: 'Robô',
+            color: 0x9AA5B1,
+            cost: 600,
+            accessory: 'robot_visor',
+            description: 'Milho de aço inoxidável.',
+        },
+        {
+            id: 'ninja',
+            name: 'Ninja',
+            color: 0x3A3F4A,
+            cost: 800,
+            accessory: 'ninja_mask',
+            description: 'Silencioso. Indigestível. Letal.',
         },
     ],
 
-    // Personagem selecionado no momento (a próxima etapa salva a escolha).
+    // Personagem selecionado no momento (salvo no SaveManager; o
+    // MainMenu sincroniza este campo ao carregar).
     selectedCharacterId: 'corn',
+
+    // Acessórios compráveis (um slot por vez, combinado com a skin).
+    accessories: [
+        { id: 'hat', name: 'Chapéu', cost: 150, description: 'Chapéu de caubói marrom.' },
+        { id: 'cap', name: 'Boné', cost: 120, description: 'Boné vermelho e branco.' },
+        { id: 'crown', name: 'Coroa', cost: 500, description: 'Coroa dourada de rei do intestino.' },
+        { id: 'glasses', name: 'Óculos', cost: 100, description: 'Óculos escuros.' },
+        { id: 'mask', name: 'Máscara', cost: 200, description: 'Máscara vermelha de herói.' },
+        { id: 'bandana', name: 'Bandana', cost: 80, description: 'Bandana azul.' },
+        { id: 'backpack', name: 'Mochila', cost: 180, description: 'Mochila marrom de viagem.' },
+        { id: 'cape', name: 'Capa', cost: 250, description: 'Capa vermelha de herói.' },
+        { id: 'chain', name: 'Corrente', cost: 300, description: 'Corrente dourada.' },
+        { id: 'wings', name: 'Asa', cost: 600, description: 'Asas brancas.' },
+        { id: 'horns', name: 'Chifre', cost: 200, description: 'Chifres vermelhos.' },
+        { id: 'headphones', name: 'Fone', cost: 220, description: 'Fone de ouvido.' },
+    ],
+
+    // Acessório equipado no momento (null = nenhum). Salvo no SaveManager.
+    selectedAccessoryId: null,
 
     // Ordem da jornada. GameManager, ChunkLoader e HUD leem daqui.
     biomeSequence: [
@@ -48,57 +127,63 @@ export const GAME_CONFIG = {
     biomes: {
         boca: {
             label: 'BOCA',
-            fog: 0x7a2436,
-            ambient: 0xff8a80,
-            tunnelColor: 0xa03a4a,
+            fog: 0xD45A70,
+            ambient: 0xff9e9e,
+            tunnelColor: 0xD4657A,
+            lightLevel: 1.3,
             durationSeconds: 20,
             description: 'Desvie dos dentes e da língua!',
             obstacleTypes: ['tooth', 'tongue', 'muscleWave'],
         },
         esofago: {
             label: 'ESÔFAGO',
-            fog: 0x8b2d2d,
-            ambient: 0xff7043,
-            tunnelColor: 0x8b3a3a,
+            fog: 0xE05A48,
+            ambient: 0xff8a65,
+            tunnelColor: 0xC95048,
+            lightLevel: 1.2,
             durationSeconds: 30,
             description: 'Ondas peristálticas e muco!',
-            obstacleTypes: ['tooth', 'muscleWave'],
+            obstacleTypes: ['tooth', 'muscleWave', 'wall'],
         },
         estomago: {
             label: 'ESTÔMAGO',
-            fog: 0x4a2020,
-            ambient: 0xff5722,
-            tunnelColor: 0x5a2a20,
+            fog: 0xE89B3C,
+            ambient: 0xffb74d,
+            tunnelColor: 0xD07A35,
+            lightLevel: 1.3,
             durationSeconds: 30,
             description: 'Cuidado com o ácido!',
-            obstacleTypes: ['acidJet', 'foodDebris'],
+            obstacleTypes: ['acidJet', 'foodDebris', 'barrier'],
         },
         intestino_delgado: {
             label: 'INTESTINO DELGADO',
-            fog: 0x1a3a2a,
-            ambient: 0x66bb6a,
-            tunnelColor: 0x2a5a3a,
+            fog: 0xE0609A,
+            ambient: 0xf48fb1,
+            tunnelColor: 0xD1558A,
+            lightLevel: 1.25,
             durationSeconds: 35,
             description: 'Labirinto de vilosidades!',
             obstacleTypes: ['villus', 'foodDebris'],
         },
         intestino_grosso: {
             label: 'INTESTINO GROSSO',
-            fog: 0x2a1a0a,
-            ambient: 0xa5d6a7,
-            tunnelColor: 0x4a3a1a,
+            fog: 0x7FBF62,
+            ambient: 0xaed581,
+            tunnelColor: 0x5F9E52,
+            lightLevel: 1.2,
             durationSeconds: 35,
             description: 'Bactérias e gases!',
-            obstacleTypes: ['bacteria', 'gasBurst'],
+            obstacleTypes: ['bacteria', 'gasBurst', 'wall'],
         },
         saida: {
             label: 'SAÍDA',
-            fog: 0x2a4a1a,
-            ambient: 0x9dff6e,
-            tunnelColor: 0x4a7a3a,
+            fog: 0xFFF3D6,
+            ambient: 0xffffff,
+            tunnelColor: 0xF2E3B8,
+            lightLevel: 1.6,
             durationSeconds: 20,
             description: 'Quase lá — colete tudo e escape!',
-            obstacleTypes: ['gasBurst', 'bacteria'],
+            obstacleTypes: ['gasBurst', 'bacteria', 'barrier'],
         },
     },
 
@@ -111,11 +196,20 @@ export const GAME_CONFIG = {
     },
 };
 
-/** Personagem atualmente selecionado (hoje sempre o milho padrão). */
+/** Personagem atualmente selecionado. */
 export function getSelectedCharacter() {
     return (
         GAME_CONFIG.characters.find(c => c.id === GAME_CONFIG.selectedCharacterId) ||
         GAME_CONFIG.characters[0]
+    );
+}
+
+/** Acessório equipado no momento (null = nenhum). */
+export function getSelectedAccessory() {
+    if (!GAME_CONFIG.selectedAccessoryId) return null;
+    return (
+        GAME_CONFIG.accessories.find(a => a.id === GAME_CONFIG.selectedAccessoryId) ||
+        null
     );
 }
 

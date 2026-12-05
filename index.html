@@ -24,6 +24,7 @@
       <div id="phase-desc" class="hidden"></div>
       <div id="journey">
         <div id="journey-dots"></div>
+        <div id="journey-bar"><div id="journey-fill"></div><span id="journey-corn">🌽</span></div>
         <div id="journey-label">Fase 1 de 6 • Próxima: ESÔFAGO</div>
       </div>
     </div>
@@ -45,9 +46,19 @@
       <div id="menu-records">
         <div class="record-row"><span>🏆 Melhor distância</span><span id="best-distance">0m</span></div>
         <div class="record-row"><span>⭐ Melhor pontuação</span><span id="best-score">0</span></div>
+        <div class="record-row"><span>🌽 Moedas</span><span id="menu-coins">0</span></div>
       </div>
       <button id="btn-start" class="btn-primary pulse">SWALLOW ME!</button>
       <p class="hint">Tap / click to jump • Swipe to switch lanes</p>
+
+      <!-- Seleção de personagem e acessório (loja com moedas) -->
+      <div id="customize">
+        <h2>PERSONAGENS</h2>
+        <div id="skin-grid" class="select-grid"></div>
+        <h2>ACESSÓRIOS</h2>
+        <div id="accessory-grid" class="select-grid"></div>
+        <p id="shop-msg" class="hidden"></p>
+      </div>
     </div>
   </div>
 

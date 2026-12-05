@@ -20,6 +20,8 @@ export class HUD {
         this._phaseDesc = document.getElementById('phase-desc');
         this._journeyDots = document.getElementById('journey-dots');
         this._journeyLabel = document.getElementById('journey-label');
+        this._journeyFill = document.getElementById('journey-fill');
+        this._journeyCorn = document.getElementById('journey-corn');
         this._descTimer = null;
 
         this._buildJourneyDots();
@@ -31,6 +33,7 @@ export class HUD {
             void this._phase.offsetWidth; // force reflow
             this._phase.style.animation = '';
             this._updateJourney(index, total, nextLabel);
+            this._updateJourneyBar();
             this._showPhaseDescription(description);
         });
     }
@@ -45,6 +48,13 @@ export class HUD {
             dot.title = GAME_CONFIG.biomes[biomeId]?.label ?? biomeId;
             this._journeyDots.appendChild(dot);
         });
+    }
+
+    /** Atualiza a barra de progresso da jornada (0–100% até a vitória). */
+    _updateJourneyBar() {
+        const frac = this.gm.getJourneyFraction?.() ?? 0;
+        if (this._journeyFill) this._journeyFill.style.width = `${(frac * 100).toFixed(1)}%`;
+        if (this._journeyCorn) this._journeyCorn.style.left = `${(frac * 100).toFixed(1)}%`;
     }
 
     /** Atualiza bolinhas e o texto "Fase X de 6 • Próxima: ...". */
@@ -87,5 +97,6 @@ export class HUD {
         this._coins.textContent = v.coinsCollected;
         this._distance.textContent = Math.floor(v.distanceTravelled);
         this._score.textContent = v.score;
+        this._updateJourneyBar();
     }
 }
