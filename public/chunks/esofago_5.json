@@ -1,0 +1,69 @@
+{
+    "id": "esofago_5",
+    "biome": "esofago",
+    "difficultyTag": 4,
+    "length": 55,
+    "obstacles": [
+        {
+            "type": "tooth",
+            "lane": 0,
+            "z": 6
+        },
+        {
+            "type": "tooth",
+            "lane": 2,
+            "z": 6
+        },
+        {
+            "type": "muscleWave",
+            "lane": 1,
+            "z": 16
+        },
+        {
+            "type": "tooth",
+            "lane": 1,
+            "z": 26
+        },
+        {
+            "type": "muscleWave",
+            "lane": 0,
+            "z": 36
+        },
+        {
+            "type": "muscleWave",
+            "lane": 2,
+            "z": 36
+        },
+        {
+            "type": "tooth",
+            "lane": 1,
+            "z": 48
+        }
+    ],
+    "coins": [
+        {
+            "lane": 1,
+            "z": 3
+        },
+        {
+            "lane": 0,
+            "z": 11
+        },
+        {
+            "lane": 2,
+            "z": 21
+        },
+        {
+            "lane": 1,
+            "z": 31
+        },
+        {
+            "lane": 0,
+            "z": 42
+        },
+        {
+            "lane": 2,
+            "z": 51
+        }
+    ]
+}

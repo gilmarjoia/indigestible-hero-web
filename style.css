@@ -45,10 +45,38 @@ html, body {
   z-index: 10;
 }
 
-#hud-left, #hud-right {
+#hud-left {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 4px;
+}
+
+#hud-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+/* Botão de pausa no HUD (mobile): o #hud tem pointer-events: none,
+   então o botão precisa reativar os eventos de ponteiro. */
+#btn-pause {
+  pointer-events: auto;
+  background: rgba(13,10,18,0.7);
+  border: 1.5px solid var(--col-accent);
+  border-radius: 12px;
+  color: var(--col-accent);
+  font-size: 1.1rem;
+  line-height: 1;
+  padding: 8px 12px;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  touch-action: manipulation;
+}
+
+#btn-pause:active {
+  transform: scale(0.92);
 }
 
 #hud-coins {
@@ -196,6 +224,36 @@ html, body {
   font-size: 0.8rem;
   color: var(--col-muted);
   opacity: 0.7;
+}
+
+/* Recordes salvos no menu principal */
+#menu-records {
+  width: 100%;
+  max-width: 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-top: 1px solid rgba(255,255,255,0.1);
+  border-bottom: 1px solid rgba(255,255,255,0.1);
+  padding: 12px 0;
+}
+
+.record-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.95rem;
+}
+
+.record-row span:first-child { color: var(--col-muted); }
+.record-row span:last-child  { font-weight: 700; color: var(--col-accent); }
+
+/* Selo de novo recorde na tela de game over */
+#go-new-record {
+  font-size: 1.1rem;
+  font-weight: 900;
+  color: var(--col-accent);
+  letter-spacing: 0.06em;
+  animation: pulseShadow 1s ease-in-out infinite;
 }
 
 /* ── BUTTONS ────────────────────────────────────────────── */

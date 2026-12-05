@@ -67,6 +67,15 @@ async function init() {
         }
     });
 
+    // Botão de pausa no HUD (mobile): só 'click' — usar click + touchend
+    // juntos dispararia togglePause() duas vezes no celular.
+    const btnPause = document.getElementById('btn-pause');
+    btnPause?.addEventListener('click', () => {
+        if (gm.state === GameState.PLAYING || gm.state === GameState.PAUSED) {
+            gm.togglePause();
+        }
+    });
+
     // Tap overlay to resume
     pauseOverlay.addEventListener('click', () => {
         if (gm.state === GameState.PAUSED) gm.togglePause();

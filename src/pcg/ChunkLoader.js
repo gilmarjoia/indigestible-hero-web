@@ -16,11 +16,20 @@ export class ChunkLoader {
         const fetches = [];
         for (const biome of biomes) {
             for (let i = 1; i <= countPerBiome; i++) {
+                // Os JSONs ficam em public/chunks/ — o Vite copia public/
+                // para dist/ na build, então o fetch funciona em dev e
+                // em produção (antes era assets/chunks/, que não ia para dist/).
                 fetches.push(
-                    fetch(`assets/chunks/${biome}_${i}.json`)
-                        .then(r => r.json())
+                    fetch(`chunks/${biome}_${i}.json`)
+                        .then(r => {
+                            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                            return r.json();
+                        })
                         .then(data => ({ biome, data }))
-                        .catch(() => null)
+                        .catch((err) => {
+                            console.warn(`[ChunkLoader] Falha ao carregar chunks/${biome}_${i}.json:`, err);
+                            return null;
+                        })
                 );
             }
         }

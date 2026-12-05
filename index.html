@@ -23,6 +23,7 @@
       <div id="phase-badge">ESÔFAGO</div>
     </div>
     <div id="hud-right">
+      <button id="btn-pause" type="button" aria-label="Pausar">⏸</button>
       <div id="hud-score">SCORE <span id="score-count">0</span></div>
     </div>
   </div>
@@ -36,6 +37,10 @@
         <h1>The<br/><span class="logo-accent">Indigestible</span><br/>Hero</h1>
       </div>
       <p class="tagline">One corn. One gut. Zero mercy.</p>
+      <div id="menu-records">
+        <div class="record-row"><span>🏆 Melhor distância</span><span id="best-distance">0m</span></div>
+        <div class="record-row"><span>⭐ Melhor pontuação</span><span id="best-score">0</span></div>
+      </div>
       <button id="btn-start" class="btn-primary pulse">SWALLOW ME!</button>
       <p class="hint">Tap / click to jump • Swipe to switch lanes</p>
     </div>
@@ -46,10 +51,14 @@
     <div class="go-content">
       <div id="death-emoji">💥</div>
       <h2 id="death-msg">YOU WERE DIGESTED!</h2>
+      <div id="go-new-record" class="hidden">🎉 NOVO RECORDE!</div>
       <div class="go-stats">
         <div class="stat-row"><span>Distance</span><span id="go-distance">0m</span></div>
         <div class="stat-row"><span>Coins</span><span id="go-coins">0</span></div>
         <div class="stat-row"><span>Score</span><span id="go-score">0</span></div>
+        <div class="stat-row"><span>Best distance</span><span id="go-best-distance">0m</span></div>
+        <div class="stat-row"><span>Best score</span><span id="go-best-score">0</span></div>
+        <div class="stat-row"><span>Total coins 🌽</span><span id="go-total-coins">0</span></div>
       </div>
       <button id="btn-restart" class="btn-primary">TRY AGAIN!</button>
     </div>

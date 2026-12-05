@@ -6,6 +6,10 @@
  *          (each phase lasts PHASE_DURATION seconds)
  */
 import { VariableManager } from './VariableManager.js';
+import { BIOME_COLORS, BIOME_LABELS } from '../config/GameConfig.js';
+
+// Re-export para compatibilidade: SceneManager importa BIOME_COLORS daqui.
+export { BIOME_COLORS };
 
 export const GameState = Object.freeze({
     MENU: 'MENU',
@@ -28,20 +32,8 @@ const BIOME_SEQUENCE = [
     Biome.INTESTINO_GROSSO,
 ];
 
-const BIOME_LABELS = {
-    [Biome.ESOFAGO]: 'ESÔFAGO',
-    [Biome.ESTOMAGO]: 'ESTÔMAGO',
-    [Biome.INTESTINO_DELGADO]: 'INTESTINO DELGADO',
-    [Biome.INTESTINO_GROSSO]: 'INTESTINO GROSSO',
-};
-
-// Fog / ambient colors per biome
-export const BIOME_COLORS = {
-    [Biome.ESOFAGO]: { fog: 0x8b2d2d, ambient: 0xff7043 },
-    [Biome.ESTOMAGO]: { fog: 0x4a2020, ambient: 0xff5722 },
-    [Biome.INTESTINO_DELGADO]: { fog: 0x1a3a2a, ambient: 0x66bb6a },
-    [Biome.INTESTINO_GROSSO]: { fog: 0x2a1a0a, ambient: 0xa5d6a7 },
-};
+// Labels e cores dos biomas vivem em src/config/GameConfig.js
+// (importados acima) — não duplicar os valores aqui.
 
 const PHASE_DURATION = 30; // seconds per biome
 

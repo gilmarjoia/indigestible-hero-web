@@ -1,0 +1,60 @@
+{
+    "id": "estomago_4",
+    "biome": "estomago",
+    "difficultyTag": 4,
+    "length": 55,
+    "obstacles": [
+        {
+            "type": "acidJet",
+            "lane": 0,
+            "z": 6
+        },
+        {
+            "type": "acidJet",
+            "lane": 2,
+            "z": 6
+        },
+        {
+            "type": "foodDebris",
+            "lane": 1,
+            "z": 16
+        },
+        {
+            "type": "acidJet",
+            "lane": 0,
+            "z": 26
+        },
+        {
+            "type": "acidJet",
+            "lane": 2,
+            "z": 36
+        },
+        {
+            "type": "foodDebris",
+            "lane": 1,
+            "z": 46
+        }
+    ],
+    "coins": [
+        {
+            "lane": 1,
+            "z": 3
+        },
+        {
+            "lane": 1,
+            "z": 11
+        },
+        {
+            "lane": 2,
+            "z": 21
+        },
+        {
+            "lane": 0,
+            "z": 31
+        },
+        {
+            "lane": 1,
+            "z": 51
+        }
+    ]
+}

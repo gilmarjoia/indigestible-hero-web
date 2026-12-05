@@ -13,6 +13,7 @@ A premium, browser-based 3D endless runner built with **Three.js**. Navigate the
   - **Estômago**: Navigate acid jets and food debris.
   - **Intestino Delgado**: Avoid shifting villi forests.
   - **Intestino Grosso**: Survive bacterial colonies and gas bursts.
+- **Save / Records**: Best distance, best score and total coins are saved in `localStorage` and shown on the main menu and the game-over screen.
 - **One-Touch Controls**: Optimized for both mobile swipes and keyboard input.
 - **Memory Efficient**: High-performance object pooling ensures 60 FPS even on mobile browsers.
 - **Comic Death**: Slapstick "Game Over" animations and humor inspired by *Crash Bandicoot*.
@@ -48,13 +49,15 @@ The game will be available at `http://localhost:5173`.
 
 - **Rendering**: `Three.js` + Custom `ShaderMaterial` (GLSL).
 - **Engine**: Modular ES6 classes for `GameManager`, `VariableManager` (DDA), and `ChunkManager`.
-- **Level Design**: JSON-based "Phase Chunks" loaded dynamically.
+- **Level Design**: JSON-based "Phase Chunks" in `public/chunks/` (copied to `dist/chunks/` by Vite on build) and loaded dynamically via `fetch`.
+- **Save**: `SaveManager` (`src/core/SaveManager.js`) persists records in `localStorage` (keys with the `ih_` prefix).
+- **Config**: `GameConfig` (`src/config/GameConfig.js`) centralizes characters, biomes and monetization flags, ready for the customization step.
 - **Audio**: Procedural oscillators via `Web Audio API` (zero external asset dependencies).
 
 ## 🎮 Controls
 
-- **PC**: `WASD` / `Arrows` to move/jump/slide. `Space` to jump. `P` or `Esc` to **Pause**.
-- **Mobile**: Swipe Left/Right to switch lanes. Swipe Up to jump. Swipe Down to slide. Tap "Paused" to resume.
+- **PC**: `WASD` / `Arrows` to move/jump/slide. `Space` to jump. `P` or `Esc` to **Pause** (or the ⏸ button in the HUD).
+- **Mobile**: Swipe Left/Right to switch lanes. Swipe Up to jump. Swipe Down to slide. Tap the ⏸ button to pause, tap "Paused" to resume.
 
 ---
 

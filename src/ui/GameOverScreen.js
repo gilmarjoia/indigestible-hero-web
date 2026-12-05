@@ -1,6 +1,8 @@
 /**
  * GameOverScreen.js — Comic death screen with slapstick messages
  */
+import { SaveManager } from '../core/SaveManager.js';
+
 const DEATH_MSGS = [
     { emoji: '💥', text: 'YOU WERE DIGESTED!' },
     { emoji: '🧪', text: 'ACID WINS AGAIN!' },
@@ -19,6 +21,10 @@ export class GameOverScreen {
         this._goDistance = document.getElementById('go-distance');
         this._goCoins = document.getElementById('go-coins');
         this._goScore = document.getElementById('go-score');
+        this._goBestDistance = document.getElementById('go-best-distance');
+        this._goBestScore = document.getElementById('go-best-score');
+        this._goTotalCoins = document.getElementById('go-total-coins');
+        this._goNewRecord = document.getElementById('go-new-record');
         this._btnRestart = document.getElementById('btn-restart');
 
         this._btnRestart.addEventListener('click', () => {
@@ -27,18 +33,29 @@ export class GameOverScreen {
         });
 
         gm.on('playerDead', ({ score, coins, distance }) => {
-            this._populate(score, coins, distance);
+            // Único lugar onde a partida é registrada no save: uma vez
+            // por morte, sem duplicar (main.js não registra nada).
+            const save = SaveManager.recordRun({ distance, coins, score });
+            this._populate(score, coins, distance, save);
             this.show();
         });
     }
 
-    _populate(score, coins, distance) {
+    _populate(score, coins, distance, save) {
         const pick = DEATH_MSGS[Math.floor(Math.random() * DEATH_MSGS.length)];
         this._emoji.textContent = pick.emoji;
         this._msg.textContent = pick.text;
         this._goDistance.textContent = `${distance}m`;
         this._goCoins.textContent = coins;
         this._goScore.textContent = score;
+
+        if (save) {
+            if (this._goBestDistance) this._goBestDistance.textContent = `${save.bestDistance}m`;
+            if (this._goBestScore) this._goBestScore.textContent = `${save.bestScore}`;
+            if (this._goTotalCoins) this._goTotalCoins.textContent = `${save.totalCoins}`;
+            const isRecord = save.isNewBestDistance || save.isNewBestScore;
+            if (this._goNewRecord) this._goNewRecord.classList.toggle('hidden', !isRecord);
+        }
     }
 
     show() {

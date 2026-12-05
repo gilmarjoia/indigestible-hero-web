@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { createToonMaterial } from '../rendering/ToonMaterial.js';
 import { GameState } from '../core/GameManager.js';
+import { getSelectedCharacter } from '../config/GameConfig.js';
 
 const LANES = [-2, 0, 2];
 const LANE_LERP = 8;    // units/s for lateral smoothing
@@ -69,7 +70,9 @@ export class PlayerController {
         }
         geo.computeVertexNormals();
 
-        const mat = createToonMaterial(0xe8b64c, {
+        // Cor do personagem selecionado (hoje sempre o milho padrão).
+        const character = getSelectedCharacter();
+        const mat = createToonMaterial(character.color, {
             ambient: 0x442200,
             shininess: 60,
             specularStrength: 0.8
@@ -110,6 +113,8 @@ export class PlayerController {
 
         window.addEventListener('touchend', e => {
             if (this.gm.state !== GameState.PLAYING) return;
+            // Tocar num botão do HUD (ex.: pausa) não deve pular/deslizar.
+            if (e.target && e.target.closest && e.target.closest('button')) return;
             const dx = e.changedTouches[0].clientX - touchStartX;
             const dy = e.changedTouches[0].clientY - touchStartY;
             const absDx = Math.abs(dx), absDy = Math.abs(dy);

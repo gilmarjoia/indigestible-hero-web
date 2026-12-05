@@ -9,6 +9,7 @@ import * as THREE from 'three';
 import { ObjectPool } from './ObjectPool.js';
 import { Coin } from '../entities/Coin.js';
 import { createObstacle } from '../entities/Biomes.js';
+import { GameState } from '../core/GameManager.js';
 
 const ACTIVE_CHUNKS = 4;   // rolling window size
 const SPAWN_BEHIND = 15;  // despawn when this many units behind player
@@ -71,6 +72,9 @@ export class ChunkManager {
      */
     update(playerZ, player) {
         if (!this._running) return;
+        // Depois da morte não há mais coleta nem contagem de perdidas:
+        // sem isso, moedas atrás do jogador continuariam somando missCoin.
+        if (this._gm.state !== GameState.PLAYING) return;
 
         // Coin / obstacle update + collision
         this._coinPool.forEachActive(coin => {
@@ -79,9 +83,11 @@ export class ChunkManager {
                 this._gm.vars.addCoin();
                 this._coinPool.release(coin);
                 coin.deactivate();
-            }
-            // Missed if coin passes behind player
-            if (coin.mesh.position.z < playerZ - 3) {
+            } else if (coin.mesh.position.z < playerZ - 3) {
+                // Missed if coin passes behind player — só conta se a
+                // moeda NÃO foi coletada (o else acima impede a contagem
+                // dupla: antes, a moeda coletada ainda caía neste teste
+                // e somava missCoin() na mesma frame).
                 this._gm.vars.missCoin();
                 this._coinPool.release(coin);
                 coin.deactivate();
@@ -92,6 +98,10 @@ export class ChunkManager {
             obs.update?.();
             if (player.collidesAABB(obs.aabb)) {
                 this._gm.onPlayerDead();
+                // onPlayerDead só age uma vez (estado deixa de ser
+                // PLAYING); o obstáculo continua sendo reciclado abaixo
+                // sem chamar a morte de novo.
+                return;
             }
             // Well behind player — recycle
             if (obs.mesh.position.z < playerZ - SPAWN_BEHIND) {
