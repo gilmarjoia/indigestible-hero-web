@@ -92,8 +92,9 @@ html, body {
 
 #hud-distance {
   font-size: 0.9rem;
-  color: var(--col-muted);
+  color: var(--col-text);
   font-weight: 400;
+  text-shadow: 2px 2px 0 rgba(0,0,0,0.9);
 }
 
 #hud-score {
@@ -137,7 +138,8 @@ html, body {
   font-size: 0.75rem;
   font-weight: 700;
   color: var(--col-text);
-  text-shadow: 0 1px 6px rgba(0,0,0,0.8);
+  /* Sombra dura (estilo pixel) para ler sobre qualquer bioma claro. */
+  text-shadow: 2px 2px 0 rgba(0,0,0,0.9);
   text-align: center;
 }
 
@@ -171,7 +173,8 @@ html, body {
 #journey-label {
   font-size: 0.65rem;
   letter-spacing: 0.06em;
-  color: var(--col-muted);
+  color: var(--col-text);
+  text-shadow: 2px 2px 0 rgba(0,0,0,0.9);
   text-align: center;
   white-space: nowrap;
 }
@@ -249,8 +252,12 @@ html, body {
   gap: 8px;
 }
 
-.logo-emoji {
-  font-size: 5rem;
+/* Logo do menu: o milho selecionado em pixel art (canvas). */
+#logo-corn {
+  width: 96px;
+  height: 112px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
   animation: logoBounce 1.2s ease-in-out infinite alternate;
   filter: drop-shadow(0 0 20px rgba(232,182,76,0.5));
 }
@@ -389,8 +396,12 @@ html, body {
   width: 90%;
 }
 
-#death-emoji {
-  font-size: 4rem;
+/* Milho da tela de morte/vitória em pixel art (canvas). */
+#death-corn {
+  width: 96px;
+  height: 112px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
   animation: deathShake 0.5s ease-in-out;
 }
 
@@ -482,11 +493,24 @@ html, body {
   border-radius: 5px;
 }
 
+/* Ícone da moeda no HUD: sprite pixel da moeda (canvas). */
+#hud-coin-icon {
+  width: 16px;
+  height: 16px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  vertical-align: -2px;
+}
+
+/* Milho da barra da jornada: sprite pixel (canvas). */
 #journey-corn {
   position: absolute;
   top: -9px;
   left: 0%;
-  font-size: 0.85rem;
+  width: 14px;
+  height: 16px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
   transform: translateX(-50%);
   filter: drop-shadow(0 1px 2px rgba(0,0,0,0.8));
 }
@@ -552,7 +576,14 @@ html, body {
   cursor: not-allowed;
 }
 
-.select-emoji { font-size: 1.5rem; line-height: 1.2; }
+/* Prévia em pixel art nos botões da loja (canvas 48×56). */
+.select-preview {
+  width: 40px;
+  height: 47px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
 .select-name { font-size: 0.75rem; font-weight: 700; }
 .select-state { font-size: 0.62rem; color: var(--col-muted); letter-spacing: 0.03em; }
 .select-item.selected .select-state { color: var(--col-accent); }

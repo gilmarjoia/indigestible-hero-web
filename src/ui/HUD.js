@@ -8,6 +8,8 @@
  */
 import { GameState } from '../core/GameManager.js';
 import { GAME_CONFIG } from '../config/GameConfig.js';
+import { drawCornPreview, drawMapToCanvas } from '../sprites/index.js';
+import { COIN_MAP, OBSTACLE_PALETTE } from '../sprites/obstacles.js';
 
 export class HUD {
     constructor(gm) {
@@ -23,6 +25,14 @@ export class HUD {
         this._journeyFill = document.getElementById('journey-fill');
         this._journeyCorn = document.getElementById('journey-corn');
         this._descTimer = null;
+
+        // Ícone da moeda no HUD: sprite pixel da moeda (não emoji).
+        const coinIcon = document.getElementById('hud-coin-icon');
+        if (coinIcon) {
+            drawMapToCanvas(coinIcon, {
+                w: COIN_MAP.w, h: COIN_MAP.h, rows: COIN_MAP.rows, palette: OBSTACLE_PALETTE,
+            });
+        }
 
         this._buildJourneyDots();
 
@@ -87,7 +97,15 @@ export class HUD {
         }, 4000);
     }
 
-    show() { this._hud.classList.remove('hidden'); }
+    show() {
+        this._hud.classList.remove('hidden');
+        // O milho da barra da jornada é o personagem selecionado
+        // (sprite pixel, não emoji).
+        if (this._journeyCorn) {
+            drawCornPreview(this._journeyCorn,
+                GAME_CONFIG.selectedCharacterId, GAME_CONFIG.selectedAccessoryId);
+        }
+    }
     hide() { this._hud.classList.add('hidden'); }
 
     /** Call once per game-tick (batched, no GC). */

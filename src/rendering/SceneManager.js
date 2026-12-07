@@ -1,47 +1,38 @@
 /**
  * SceneManager.js — Three.js scene, lights, camera, tunnel, floor and biome decor
  *
- * REFORMULAÇÃO VISUAL 2 — REALISMO ORGÂNICO (2026-12-05). O usuário
- * testou a versão anterior e disse: as pistas parecem RUAS (e não uma
- * boca com língua e dentes) e o personagem olha para a câmera, não
- * para frente. O que estava errado:
- *  • A pista tinha linhas brancas contínuas + tracejadas e uma seta
- *    branca — literalmente marcação de asfalto — sobre um chão plano.
- *  • O túnel era um cilindro toon de cor única; o "chão" era um plano
- *    liso; nada parecia tecido vivo.
- *  • O rosto do milho ficava em -Z (para a câmera), como um mascote
- *    posando — num endless runner o personagem corre de costas.
+ * MIGRAÇÃO PIXEL ART (2026-12-07): o mundo deixou de ser 3D orgânico
+ * "molhado" (MeshPhysicalMaterial com clearcoat) e passou a ser PIXEL
+ * ART 16-bit de verdade:
+ *  • Chão e paredes do túnel usam TILES DE PIXEL por bioma
+ *    (src/sprites/tiles.js: padrões 32×32 em texto + paleta por bioma),
+ *    com materiais planos (MeshToonMaterial) — pixel art pede cor plana,
+ *    não brilho de muco. O padrão do tile fica travado no mundo
+ *    (offset compensa o movimento do chão/túnel).
+ *  • Papilas, anéis e decoração continuam 3D, mas com materiais planos.
  *
- * Agora:
- *  • ZERO pintura de rua: nenhuma linha branca, nenhuma seta. As 3
- *    faixas são sugeridas por 2 fileiras de papilas (relevos do
- *    tecido) nas divisórias x=±1 e por vincos suaves no chão.
- *  • Chão de tecido vivo: plano deslocado (dobras orgânicas, período
- *    de 20 m, travado no mundo) com MeshPhysicalMaterial molhado
- *    (clearcoat 1.0, roughness ~0.3) + textura de canvas manchada
- *    (2-3 tons) que rola com o jogador. Na Boca o chão É a língua:
- *    rosa brilhante, papilas espalhadas e sulco central.
- *  • Paredes do túnel também molhadas (MeshPhysicalMaterial com
- *    clearcoat) + anéis musculares + decoração por bioma. Na Boca,
- *    dentes de verdade: molares com coroa e 4 cúspides (branco
- *    amarelado, brilhante), pendurados do teto e nas laterais.
- *  • Luz quente que acompanha o jogador (PointLight) + névoa que
- *    escurece o fundo para um vermelho profundo + partículas sutis
- *    flutuando (bolhas/saliva).
- *  • O milho corre de costas (rosto para +Z, ver PlayerController):
- *    fora da corrida ele vira para a câmera e o rosto aparece.
+ * MANTIDOS (o usuário pediu): o chão de língua/tecido (geometria
+ * ondulada + sulco central da língua), os molares da Boca, as papilas
+ * que marcam as 3 faixas, a decoração por bioma, as luzes e o fog.
+ * Sequência e durações das fases intactas. ZERO pintura de rua.
  */
 import * as THREE from 'three';
 import { BIOME_COLORS } from '../core/GameManager.js';
 import { GAME_CONFIG } from '../config/GameConfig.js';
-import { createToonMaterial, createWetMaterial } from './ToonMaterial.js';
+import { createToonMaterial } from './ToonMaterial.js';
 import { createMolarMesh } from '../entities/Biomes.js';
+import { getTileTexture } from '../sprites/index.js';
 
 const RING_COUNT = 12;
 const RING_SPACING = 16;
 const DECOR_SPAN = RING_COUNT * RING_SPACING; // 192 — janela de reciclagem
 const FLOOR_TILE = 20; // período das dobras do chão (m) — o plano é travado no mundo em múltiplos de 20 m
 const FLOOR_LENGTH = 240;
+// Tamanho do tile de pixel no mundo (m): chão 7,5 m / 3 = 2,5 m;
+// túnel 400 m / 100 = 4 m. O offset da textura compensa o movimento
+// para o padrão ficar travado no mundo (ver updateTunnel).
+const FLOOR_TILE_WORLD = FLOOR_LENGTH / 96; // 2,5 m
+const TUNNEL_TILE_WORLD = 400 / 100; // 4 m
 
 // Altura do chão (tecido) num ponto (x, z) do mundo. Mesma fórmula
 // do deslocamento da geometria do plano: as frequências em z são
@@ -103,10 +94,12 @@ export class SceneManager {
         window.addEventListener('resize', () => this._onResize());
     }
 
-    // ─── Túnel (tecido úmido) ───────────────────────────────────
+    // ─── Túnel (tecido em pixel art) ───────────────────────────
     _buildTunnel() {
-        // Cilindro orgânico com ruído, agora com material molhado:
-        // clearcoat alto + roughness baixo = brilho de muco nas paredes.
+        // Cilindro orgânico com ruído, agora com TILE DE PIXEL por
+        // bioma: o padrão 32×32 (fibras musculares) se repete ao longo
+        // do túnel e a cor vem da paleta do bioma (ver setBiome).
+        // Material PLANO (toon): pixel art pede cor plana, não brilho.
         const geo = new THREE.CylinderGeometry(5, 5, 400, 24, 40, true);
         const pos = geo.attributes.position;
         for (let i = 0; i < pos.count; i++) {
@@ -119,8 +112,11 @@ export class SceneManager {
         }
         geo.computeVertexNormals();
 
-        this.tunnelMat = createWetMaterial(0xC95048, { roughness: 0.35, clearcoat: 0.9, clearcoatRoughness: 0.3 });
+        this.tunnelMat = createToonMaterial(0xffffff);
         this.tunnelMat.side = THREE.BackSide;
+        this._tunnelTex = getTileTexture('boca', 'wall');
+        this._tunnelTex.repeat.set(10, 100);
+        this.tunnelMat.map = this._tunnelTex;
         this.tunnel = new THREE.Mesh(geo, this.tunnelMat);
         this.tunnel.rotation.x = Math.PI / 2;
         this.tunnel.position.z = 180;
@@ -146,53 +142,18 @@ export class SceneManager {
         }
         geo.computeVertexNormals();
 
-        // Textura manchada (tons neutros — a cor do bioma vem do
-        // material): base + manchas claras/escuras suaves + estrias
-        // longitudinais, para o tecido ter variação de tom, não cor chapada.
-        const canvas = document.createElement('canvas');
-        canvas.width = 256;
-        canvas.height = 512;
-        const ctx = canvas.getContext('2d');
-        ctx.fillStyle = '#c8c8c8';
-        ctx.fillRect(0, 0, 256, 512);
-        const blob = (x, y, r, shade) => {
-            const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-            g.addColorStop(0, shade);
-            g.addColorStop(1, 'rgba(200,200,200,0)');
-            ctx.fillStyle = g;
-            ctx.beginPath();
-            ctx.arc(x, y, r, 0, Math.PI * 2);
-            ctx.fill();
-        };
-        for (let i = 0; i < 70; i++) {
-            blob(Math.random() * 256, Math.random() * 512, 12 + Math.random() * 42,
-                Math.random() < 0.5 ? 'rgba(150,150,150,0.35)' : 'rgba(235,235,235,0.35)');
-        }
-        // Estrias longitudinais suaves (dobras do tecido).
-        ctx.strokeStyle = 'rgba(160,160,160,0.25)';
-        ctx.lineWidth = 5;
-        for (const x of [40, 95, 150, 210]) {
-            ctx.beginPath();
-            ctx.moveTo(x, 0);
-            ctx.bezierCurveTo(x + 14, 170, x - 14, 340, x + 6, 512);
-            ctx.stroke();
-        }
-        const tex = new THREE.CanvasTexture(canvas);
-        tex.wrapS = THREE.RepeatWrapping;
-        tex.wrapT = THREE.RepeatWrapping;
-        tex.repeat.set(1, 12); // cada tile = 20 m de chão
-        tex.anisotropy = 4;
-        // RETRÔ: filtro Nearest — as manchas do tecido ficam em
-        // blocos grandes de pixel, como textura de SNES, em vez de
-        // borrar com interpolação.
-        tex.magFilter = THREE.NearestFilter;
-        tex.minFilter = THREE.NearestFilter;
-        this._floorTex = tex;
+        // TILE DE PIXEL do chão (32×32, repetível): manchas + estrias
+        // do tecido + pontinhos de acento da cor do bioma. A cor vem
+        // da paleta do tile (ver setBiome) — o material fica branco
+        // para não tingir o mapa duas vezes. NearestFilter: os pixels
+        // do tile ficam duros, como textura de SNES.
+        this._floorTex = getTileTexture('boca', 'floor');
+        this._floorTex.repeat.set(3, 96); // cada tile = 2,5 m de chão
+        this._floorTex.anisotropy = 4;
 
-        // Material molhado: clearcoat 1.0 + roughness 0.3 = brilho de
-        // saliva/muco. A cor (floorColor) muda por bioma em setBiome.
-        this.trackMat = createWetMaterial(0xD65A78, { roughness: 0.3, clearcoat: 1.0, clearcoatRoughness: 0.25 });
-        this.trackMat.map = tex;
+        // Material PLANO (toon): pixel art pede cor plana, não brilho.
+        this.trackMat = createToonMaterial(0xffffff);
+        this.trackMat.map = this._floorTex;
         this.track = new THREE.Mesh(geo, this.trackMat);
         this.track.rotation.x = -Math.PI / 2;
         this.track.position.set(0, 0, 100);
@@ -203,7 +164,7 @@ export class SceneManager {
         // rente ao chão (não é uma faixa pintada: é um sulco do tecido).
         this.tongueGroove = new THREE.Mesh(
             new THREE.BoxGeometry(0.08, 0.02, FLOOR_LENGTH),
-            createWetMaterial(0xA83A58, { roughness: 0.25, clearcoat: 1.0 }),
+            createToonMaterial(0xA83A58),
         );
         this.tongueGroove.position.set(0, 0.02, 100);
         this.scene.add(this.tongueGroove);
@@ -212,7 +173,7 @@ export class SceneManager {
     // ─── Anéis / costelas do túnel ──────────────────────────────
     _buildRings() {
         const geo = new THREE.TorusGeometry(4.7, 0.32, 10, 28);
-        this.ringMat = createWetMaterial(0xE88AA0, { roughness: 0.45, clearcoat: 0.6, clearcoatRoughness: 0.35 });
+        this.ringMat = createToonMaterial(0xE88AA0);
         this.rings = new THREE.InstancedMesh(geo, this.ringMat, RING_COUNT);
         this.rings.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         this.scene.add(this.rings);
@@ -235,9 +196,9 @@ export class SceneManager {
     _buildPapillae() {
         // Fileiras nas divisórias das faixas (x=±1): o jogador sabe em
         // qual faixa está pelo relevo, não por pintura. Cor = chão
-        // escurecido (setBiome), material molhado.
+        // escurecido (setBiome), material plano.
         const geo = new THREE.SphereGeometry(0.085, 8, 6);
-        this.papillaMat = createWetMaterial(0x8A3550, { roughness: 0.3, clearcoat: 0.9 });
+        this.papillaMat = createToonMaterial(0x8A3550);
         this.papillae = new THREE.InstancedMesh(geo, this.papillaMat, 64);
         this.papillae.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         this.scene.add(this.papillae);
@@ -245,7 +206,7 @@ export class SceneManager {
 
         // Papilas espalhadas da língua (só na Boca): o chão inteiro é
         // língua, com relevos por toda parte.
-        this.tonguePapillaMat = createWetMaterial(0xE85A7A, { roughness: 0.28, clearcoat: 1.0 });
+        this.tonguePapillaMat = createToonMaterial(0xE85A7A);
         this.tonguePapillae = new THREE.InstancedMesh(geo, this.tonguePapillaMat, 90);
         this.tonguePapillae.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         this.scene.add(this.tonguePapillae);
@@ -508,13 +469,17 @@ export class SceneManager {
         if (playerZ > this.tunnel.position.z - 150) {
             this.tunnel.position.z = playerZ + 180;
         }
+        // O padrão do tile da parede fica travado no mundo: o offset
+        // compensa o movimento do túnel (o sinal foi verificado na
+        // captura — o padrão não desliza junto com o jogador).
+        this._tunnelTex.offset.y = (this.tunnel.position.z / TUNNEL_TILE_WORLD) % 1;
 
         // Chão travado no mundo em múltiplos de 20 m: as dobras não
-        // deslizam junto com o jogador; a textura manchada rola.
+        // deslizam junto com o jogador; o tile de pixel rola.
         const floorZ = Math.round((playerZ + 100) / FLOOR_TILE) * FLOOR_TILE;
         this.track.position.z = floorZ;
         this.tongueGroove.position.z = floorZ;
-        this._floorTex.offset.y = (floorZ / FLOOR_TILE) % 1;
+        this._floorTex.offset.y = (floorZ / FLOOR_TILE_WORLD) % 1;
 
         this._updateRings(playerZ);
         this._updatePapillae(playerZ);
@@ -546,9 +511,20 @@ export class SceneManager {
         this.ambientLight.intensity = cfg.lightLevel ? cfg.lightLevel * 0.22 : 0.3;
         this.dirLight.intensity = 1.2;
 
-        // Cores do cenário da fase.
-        if (this.tunnelMat) this.tunnelMat.color.setHex(cfg.tunnelColor ?? colors.fog);
-        if (this.trackMat) this.trackMat.color.setHex(cfg.floorColor ?? colors.fog);
+        // Cores do cenário da fase. Chão e túnel usam o TILE DE PIXEL
+        // do bioma (a cor já vem na paleta do tile — o material fica
+        // branco para não tingir duas vezes); anéis e papilas usam a
+        // cor do GameConfig, como antes.
+        if (this.tunnelMat) {
+            this._tunnelTex = getTileTexture(biome, 'wall');
+            this._tunnelTex.repeat.set(10, 100);
+            this.tunnelMat.map = this._tunnelTex;
+        }
+        if (this.trackMat) {
+            this._floorTex = getTileTexture(biome, 'floor');
+            this._floorTex.repeat.set(3, 96);
+            this.trackMat.map = this._floorTex;
+        }
         if (this.ringMat) this.ringMat.color.setHex(cfg.ringColor ?? colors.ambient);
         if (this.papillaMat) {
             this.papillaMat.color.setHex(cfg.floorColor ?? colors.fog);

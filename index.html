@@ -19,7 +19,7 @@
   <!-- HUD Overlay -->
   <div id="hud" class="hidden">
     <div id="hud-left">
-      <div id="hud-coins">🌽 <span id="coin-count">0</span></div>
+      <div id="hud-coins"><canvas id="hud-coin-icon" width="16" height="16"></canvas> <span id="coin-count">0</span></div>
       <div id="hud-distance"><span id="distance-count">0</span>m</div>
     </div>
     <div id="hud-center">
@@ -27,7 +27,7 @@
       <div id="phase-desc" class="hidden"></div>
       <div id="journey">
         <div id="journey-dots"></div>
-        <div id="journey-bar"><div id="journey-fill"></div><span id="journey-corn">🌽</span></div>
+        <div id="journey-bar"><div id="journey-fill"></div><canvas id="journey-corn" width="14" height="16"></canvas></div>
         <div id="journey-label">Fase 1 de 6 • Próxima: ESÔFAGO</div>
       </div>
     </div>
@@ -42,14 +42,14 @@
     <div class="menu-bg-blobs"></div>
     <div class="menu-content">
       <div id="logo">
-        <span class="logo-emoji">🌽</span>
+        <canvas id="logo-corn" width="96" height="112" title="O Milho Herói"></canvas>
         <h1>The<br/><span class="logo-accent">Indigestible</span><br/>Hero</h1>
       </div>
       <p class="tagline">One corn. One gut. Zero mercy.</p>
       <div id="menu-records">
-        <div class="record-row"><span>🏆 Melhor distância</span><span id="best-distance">0m</span></div>
-        <div class="record-row"><span>⭐ Melhor pontuação</span><span id="best-score">0</span></div>
-        <div class="record-row"><span>🌽 Moedas</span><span id="menu-coins">0</span></div>
+        <div class="record-row"><span>Melhor distância</span><span id="best-distance">0m</span></div>
+        <div class="record-row"><span>Melhor pontuação</span><span id="best-score">0</span></div>
+        <div class="record-row"><span>Moedas</span><span id="menu-coins">0</span></div>
       </div>
       <button id="btn-start" class="btn-primary pulse">SWALLOW ME!</button>
       <p class="press-start">▶ PRESS START ◀</p>
@@ -70,16 +70,16 @@
   <!-- Game Over Screen -->
   <div id="game-over" class="hidden">
     <div class="go-content">
-      <div id="death-emoji">💥</div>
+      <canvas id="death-corn" width="96" height="112"></canvas>
       <h2 id="death-msg">YOU WERE DIGESTED!</h2>
-      <div id="go-new-record" class="hidden">🎉 NOVO RECORDE!</div>
+      <div id="go-new-record" class="hidden">NOVO RECORDE!</div>
       <div class="go-stats">
-        <div class="stat-row"><span>Distance</span><span id="go-distance">0m</span></div>
-        <div class="stat-row"><span>Coins</span><span id="go-coins">0</span></div>
-        <div class="stat-row"><span>Score</span><span id="go-score">0</span></div>
-        <div class="stat-row"><span>Best distance</span><span id="go-best-distance">0m</span></div>
-        <div class="stat-row"><span>Best score</span><span id="go-best-score">0</span></div>
-        <div class="stat-row"><span>Total coins 🌽</span><span id="go-total-coins">0</span></div>
+        <div class="stat-row"><span>Distância</span><span id="go-distance">0m</span></div>
+        <div class="stat-row"><span>Moedas</span><span id="go-coins">0</span></div>
+        <div class="stat-row"><span>Pontuação</span><span id="go-score">0</span></div>
+        <div class="stat-row"><span>Melhor distância</span><span id="go-best-distance">0m</span></div>
+        <div class="stat-row"><span>Melhor pontuação</span><span id="go-best-score">0</span></div>
+        <div class="stat-row"><span>Total de moedas</span><span id="go-total-coins">0</span></div>
       </div>
       <button id="btn-restart" class="btn-primary">TRY AGAIN!</button>
     </div>

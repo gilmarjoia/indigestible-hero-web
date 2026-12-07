@@ -2,40 +2,16 @@
  * MainMenu.js — Title screen with tap-to-start + seleção de skins/acessórios
  *
  * Abaixo do botão de jogar ficam duas grades: PERSONAGENS (6 skins) e
- * ACESSÓRIOS (12 itens + "Nenhum"). Cada botão mostra nome e preço;
- * comprar gasta as moedas salvas (SaveManager.totalCoins) e equipar
- * persiste a seleção. Sem moedas suficientes o botão fica desativado e
- * aparece uma mensagem. onSelectionChange (passado por main.js) faz o
- * PlayerController reaplicar a skin no mesh.
+ * ACESSÓRIOS (12 itens + "Nenhum"). Cada botão mostra a PRÉVIA EM PIXEL
+ * ART do milho com aquela skin/acessório (sprite do jogo, não emoji),
+ * nome e preço; comprar gasta as moedas salvas (SaveManager.totalCoins)
+ * e equipar persiste a seleção. Sem moedas suficientes o botão fica
+ * desativado e aparece uma mensagem. onSelectionChange (passado por
+ * main.js) faz o PlayerController reaplicar a skin no mesh.
  */
 import { SaveManager } from '../core/SaveManager.js';
 import { GAME_CONFIG } from '../config/GameConfig.js';
-import { drawCornPreview } from '../player/PixelArt.js';
-
-const SKIN_EMOJI = {
-    corn: '🌽',
-    glasses: '😎',
-    captain: '⚓',
-    pirate: '🏴‍☠️',
-    robot: '🤖',
-    ninja: '🥷',
-};
-
-const ACCESSORY_EMOJI = {
-    none: '🚫',
-    hat: '🎩',
-    cap: '🧢',
-    crown: '👑',
-    glasses: '🕶️',
-    mask: '🎭',
-    bandana: '🧣',
-    backpack: '🎒',
-    cape: '🦸',
-    chain: '🔗',
-    wings: '🪽',
-    horns: '👹',
-    headphones: '🎧',
-};
+import { drawCornPreview } from '../sprites/index.js';
 
 export class MainMenu {
     /**
@@ -52,6 +28,7 @@ export class MainMenu {
         this._skinGrid = document.getElementById('skin-grid');
         this._accessoryGrid = document.getElementById('accessory-grid');
         this._skinPreview = document.getElementById('skin-preview');
+        this._logoCorn = document.getElementById('logo-corn');
         this._shopMsg = document.getElementById('shop-msg');
         this._msgTimer = null;
 
@@ -90,16 +67,20 @@ export class MainMenu {
         GAME_CONFIG.selectedCharacterId = save.selectedCharacterId;
         GAME_CONFIG.selectedAccessoryId = save.selectedAccessoryId;
 
-        // Prévia do personagem selecionado em pixel art (frente).
+        // Prévia do personagem selecionado em pixel art (frente) +
+        // logo do menu (o milho selecionado, em pixel art).
         if (this._skinPreview) {
             drawCornPreview(this._skinPreview, save.selectedCharacterId, save.selectedAccessoryId);
+        }
+        if (this._logoCorn) {
+            drawCornPreview(this._logoCorn, save.selectedCharacterId, save.selectedAccessoryId);
         }
 
         if (this._skinGrid) {
             this._skinGrid.innerHTML = '';
             for (const ch of GAME_CONFIG.characters) {
                 this._skinGrid.appendChild(this._makeItemButton({
-                    emoji: SKIN_EMOJI[ch.id] || '🌽',
+                    preview: { characterId: ch.id, accessoryId: null },
                     name: ch.name,
                     color: ch.color,
                     owned: save.ownedSkins.includes(ch.id),
@@ -114,7 +95,7 @@ export class MainMenu {
         if (this._accessoryGrid) {
             this._accessoryGrid.innerHTML = '';
             this._accessoryGrid.appendChild(this._makeItemButton({
-                emoji: ACCESSORY_EMOJI.none,
+                preview: { characterId: save.selectedCharacterId, accessoryId: null },
                 name: 'Nenhum',
                 owned: true,
                 selected: save.selectedAccessoryId === null,
@@ -124,7 +105,7 @@ export class MainMenu {
             }));
             for (const acc of GAME_CONFIG.accessories) {
                 this._accessoryGrid.appendChild(this._makeItemButton({
-                    emoji: ACCESSORY_EMOJI[acc.id] || '✨',
+                    preview: { characterId: save.selectedCharacterId, accessoryId: acc.id },
                     name: acc.name,
                     owned: save.ownedAccessories.includes(acc.id),
                     selected: save.selectedAccessoryId === acc.id,
@@ -136,16 +117,27 @@ export class MainMenu {
         }
     }
 
-    _makeItemButton({ emoji, name, color, owned, selected, cost, canAfford, onClick }) {
+    _makeItemButton({ preview, name, color, owned, selected, cost, canAfford, onClick }) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'select-item' + (selected ? ' selected' : '') + (owned ? '' : ' locked');
-        const state = selected ? 'EQUIPADO ✓' : owned ? 'EQUIPAR' : `COMPRAR • ${cost}🌽`;
-        btn.innerHTML = `
-            <span class="select-emoji">${emoji}</span>
-            <span class="select-name">${name}</span>
-            <span class="select-state">${state}</span>
-        `;
+        const state = selected ? 'EQUIPADO ✓' : owned ? 'EQUIPAR' : `COMPRAR • ${cost}`;
+        // Prévia em pixel art do milho com a skin/acessório (não emoji).
+        if (preview) {
+            const canvas = document.createElement('canvas');
+            canvas.width = 48;
+            canvas.height = 56;
+            canvas.className = 'select-preview';
+            drawCornPreview(canvas, preview.characterId, preview.accessoryId);
+            btn.appendChild(canvas);
+        }
+        const nameEl = document.createElement('span');
+        nameEl.className = 'select-name';
+        nameEl.textContent = name;
+        const stateEl = document.createElement('span');
+        stateEl.className = 'select-state';
+        stateEl.textContent = state;
+        btn.append(nameEl, stateEl);
         // Amostra da cor da skin (só nas skins).
         if (color !== undefined) {
             const dot = document.createElement('span');
@@ -171,12 +163,12 @@ export class MainMenu {
         if (res.ok) {
             SaveManager.selectCharacter(ch.id);
             GAME_CONFIG.selectedCharacterId = ch.id;
-            this._showShopMsg(`${ch.name} comprado e equipado! 🎉`);
+            this._showShopMsg(`${ch.name} comprado e equipado!`);
             this._refreshRecords();
             this._buildSelection();
             this._onSelectionChange?.();
         } else if (res.reason === 'not-enough-coins') {
-            this._showShopMsg(`Moedas insuficientes! ${ch.name} custa ${ch.cost}🌽 — jogue para ganhar mais.`);
+            this._showShopMsg(`Moedas insuficientes! ${ch.name} custa ${ch.cost} moedas — jogue para ganhar mais.`);
         }
     }
 
@@ -200,12 +192,12 @@ export class MainMenu {
         if (res.ok) {
             SaveManager.selectAccessory(acc.id);
             GAME_CONFIG.selectedAccessoryId = acc.id;
-            this._showShopMsg(`${acc.name} comprado e equipado! 🎉`);
+            this._showShopMsg(`${acc.name} comprado e equipado!`);
             this._refreshRecords();
             this._buildSelection();
             this._onSelectionChange?.();
         } else if (res.reason === 'not-enough-coins') {
-            this._showShopMsg(`Moedas insuficientes! ${acc.name} custa ${acc.cost}🌽 — jogue para ganhar mais.`);
+            this._showShopMsg(`Moedas insuficientes! ${acc.name} custa ${acc.cost} moedas — jogue para ganhar mais.`);
         }
     }
 

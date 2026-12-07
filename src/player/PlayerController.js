@@ -20,7 +20,7 @@ import { GameState } from '../core/GameManager.js';
 import { getSelectedCharacter, GAME_CONFIG } from '../config/GameConfig.js';
 import { SaveManager } from '../core/SaveManager.js';
 import { applySkin } from './SkinManager.js';
-import { getCornTextures, PIXEL_W, PIXEL_H } from './PixelArt.js';
+import { getCornTextures, PIXEL_W, PIXEL_H } from '../sprites/index.js';
 
 // Animação retrô: o movimento é quantizado em passos de 12 fps
 // (estilo SNES) — o ciclo de corrida dá pequenos saltos em vez de
@@ -71,6 +71,7 @@ export class PlayerController {
         this._squashTimer = 0;    // squash ao aterrissar / pulo
         this._squashKind = null;  // 'land' | 'jump'
         this._faceFront = false;  // qual textura o sprite mostra
+        this._frame = 'run0';     // frame de animação atual (ver _setFrame)
         this._deathT = 0;
 
         this._listeners = {};
@@ -88,10 +89,11 @@ export class PlayerController {
     }
 
     _buildMesh() {
-        // RETRÔ (2026-12-07): o milho virou SPRITE PIXEL ART de 16
-        // bits. O personagem é um THREE.Sprite com textura desenhada
-        // pixel a pixel num canvas 48×56 (PixelArt.js, filtro Nearest)
-        // — como nos runners de SNES. O grupo continua sendo o "mesh"
+        // RETRÔ (2026-12-07): o milho é um SPRITE PIXEL ART de 16
+        // bits. O personagem é um THREE.Sprite com textura gerada a
+        // partir de MAPAS DE PIXEL ART em texto (src/sprites/: 1 char
+        // = 1 pixel + paleta; ver corn.js) com filtro Nearest — como
+        // nos runners de SNES. O grupo continua sendo o "mesh"
         // (posição, escala e colisão não mudam nada): o sprite fica
         // dentro dele, sempre virado para a câmera.
         //
@@ -134,9 +136,31 @@ export class PlayerController {
     _setFace(front) {
         if (this._faceFront === front) return;
         this._faceFront = front;
+        this._applyTexture();
+    }
+
+    /**
+     * Troca o frame de animação do sprite (corrida 3 frames, salto,
+     * queda, deslize, morte). As texturas vêm dos mapas de pixel art
+     * (src/sprites/) e são cacheadas por (skin, acessório, frame).
+     */
+    _setFrame(frame) {
+        if (this._frame === frame) return;
+        this._frame = frame;
+        this._applyTexture();
+    }
+
+    /** Aplica a textura certa para (vista, frame) atuais. */
+    _applyTexture() {
         const mat = this.mesh.userData.spriteMaterial;
-        const tex = this.mesh.userData.textures;
-        if (mat && tex) mat.map = front ? tex.front : tex.back;
+        if (!mat) return;
+        const tex = getCornTextures(
+            this.mesh.userData.characterId,
+            this.mesh.userData.accessoryId,
+            this._frame,
+        );
+        this.mesh.userData.textures = tex;
+        mat.map = this._faceFront ? tex.front : tex.back;
     }
 
     /** Reaplica a skin/acessório atualmente selecionados (ex.: após comprar no menu). */
@@ -144,7 +168,7 @@ export class PlayerController {
         const save = SaveManager.load();
         GAME_CONFIG.selectedCharacterId = save.selectedCharacterId;
         GAME_CONFIG.selectedAccessoryId = save.selectedAccessoryId;
-        applySkin(this.mesh, save.selectedCharacterId, save.selectedAccessoryId);
+        applySkin(this.mesh, save.selectedCharacterId, save.selectedAccessoryId, this._frame);
         // A textura pode ter mudado: força a atualização na próxima
         // chamada de _setFace (o sprite continua mostrando a vista
         // certa para o estado atual).
@@ -274,6 +298,18 @@ export class PlayerController {
         }
 
         // ─── Animações retrô (quantizadas a 12 fps) ───
+        // Frame de animação por estado: deslize, salto, queda ou o
+        // ciclo de corrida (3 frames, trocados pela distância).
+        let frame = 'run0';
+        if (this._sliding) {
+            frame = 'slide';
+        } else if (!this._onGround) {
+            frame = this._vy > 0 ? 'jump' : 'fall';
+        } else {
+            frame = ['run0', 'run1', 'run2'][Math.floor(this._stepPhase / 1.2) % 3];
+        }
+        this._setFrame(frame);
+
         // Ciclo de corrida: a fase avança com a distância; o balanço
         // (bob) sobe e desce em 3 degraus, não de forma suave.
         this._stepPhase += speed * dt * 1.6;
@@ -325,6 +361,7 @@ export class PlayerController {
         this._stepPhase = 0;
         this._squashTimer = 0;
         this._squashKind = null;
+        this._frame = 'run0';
         this._deathT = 0;
         this.mesh.position.set(LANES[1], 0.6, 0);
         this.mesh.scale.set(1, 1, 1);
@@ -345,6 +382,8 @@ export class PlayerController {
     /** Animação de morte retrô — gira, cai e some (estilo SNES). */
     playDeathAnimation(type = 'squish') {
         return new Promise(resolve => {
+            // Frame de morte: corpo achatado + estrelas de tontura.
+            this._setFrame('dead');
             const mat = this.mesh.userData.spriteMaterial;
             if (mat) mat.transparent = true;
             this._deathT = 0;

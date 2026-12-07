@@ -1,30 +1,37 @@
 /**
- * GameOverScreen.js — Comic death screen with slapstick messages
+ * GameOverScreen.js — Tela de morte/vitória em pixel art
+ *
+ * O emoji de morte foi substituído pelo MILHO EM PIXEL ART (canvas):
+ * na morte, o frame 'dead' (corpo achatado + olhos X + estrelas de
+ * tontura); na vitória, o milho sorrindo de frente. As mensagens
+ * continuam sendo sorteadas (texto, sem emoji).
  */
 import { SaveManager } from '../core/SaveManager.js';
+import { GAME_CONFIG } from '../config/GameConfig.js';
+import { drawCornPreview } from '../sprites/index.js';
 
 const DEATH_MSGS = [
-    { emoji: '💥', text: 'YOU WERE DIGESTED!' },
-    { emoji: '🧪', text: 'ACID WINS AGAIN!' },
-    { emoji: '🦠', text: 'BACTERIA GOT YA!' },
-    { emoji: '💨', text: 'BLOWN AWAY BY GAS!' },
-    { emoji: '🫀', text: 'PERISTALTISM PREVAILS!' },
-    { emoji: '😵', text: 'CRUSHED BY VILLI!' },
-    { emoji: '🌽', text: 'THE CORN HAS FALLEN!' },
+    'YOU WERE DIGESTED!',
+    'ACID WINS AGAIN!',
+    'BACTERIA GOT YA!',
+    'BLOWN AWAY BY GAS!',
+    'PERISTALTISM PREVAILS!',
+    'CRUSHED BY VILLI!',
+    'THE CORN HAS FALLEN!',
 ];
 
 // Tela de vitória reaproveita a mesma tela de game over (mesmo elemento,
-// mesmos recordes) — só muda emoji, mensagem e o texto do botão.
+// mesmos recordes) — só muda o milho (sorrindo), a mensagem e o botão.
 const WIN_MSGS = [
-    { emoji: '🏆', text: 'VOCÊ ESCAPOU!' },
-    { emoji: '🌽', text: 'O MILHO VENCEU!' },
-    { emoji: '🎉', text: 'JORNADA COMPLETA!' },
+    'VOCÊ ESCAPOU!',
+    'O MILHO VENCEU!',
+    'JORNADA COMPLETA!',
 ];
 
 export class GameOverScreen {
     constructor(gm) {
         this._el = document.getElementById('game-over');
-        this._emoji = document.getElementById('death-emoji');
+        this._corn = document.getElementById('death-corn');
         this._msg = document.getElementById('death-msg');
         this._goDistance = document.getElementById('go-distance');
         this._goCoins = document.getElementById('go-coins');
@@ -60,8 +67,13 @@ export class GameOverScreen {
     _populate(score, coins, distance, save, mode = 'dead') {
         const msgs = mode === 'won' ? WIN_MSGS : DEATH_MSGS;
         const pick = msgs[Math.floor(Math.random() * msgs.length)];
-        this._emoji.textContent = pick.emoji;
-        this._msg.textContent = pick.text;
+        this._msg.textContent = pick;
+        // Milho em pixel art: morto (olhos X) ou sorrindo (vitória).
+        if (this._corn) {
+            drawCornPreview(this._corn,
+                GAME_CONFIG.selectedCharacterId, GAME_CONFIG.selectedAccessoryId,
+                mode === 'won' ? 'run0' : 'dead');
+        }
         // Título verde na vitória, vermelho na morte (ver style.css).
         this._msg.classList.toggle('win', mode === 'won');
         // Na vitória o botão convida a jogar de novo, não a "tentar de novo".
@@ -83,10 +95,6 @@ export class GameOverScreen {
 
     show() {
         this._el.classList.remove('hidden');
-        // Re-trigger death emoji animation
-        this._emoji.style.animation = 'none';
-        void this._emoji.offsetWidth;
-        this._emoji.style.animation = '';
     }
 
     hide() {

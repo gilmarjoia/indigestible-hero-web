@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Sprites exportados (PNGs gerados por tools/export-sprites.mjs) — o push
+# para o GitHub não aceita binários; o jogo não faz fetch deles em runtime.
+public/sprites/
