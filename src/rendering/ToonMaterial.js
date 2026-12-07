@@ -61,6 +61,11 @@ export function createToonMaterial(color = 0xff9944, opts = {}) {
  * na língua e no ácido — tudo que precisa parecer vivo e úmido, não
  * chapado. Respeita luzes e fog como qualquer material padrão.
  *
+ * RETRÔ (2026-12-07): o brilho foi CONTIDO (clearcoat 0.6, roughness
+ * 0.45) — o brilho molhado exagerado brigava com o pixel art, que
+ * pede cores mais planas estilo SNES. O túnel e o chão continuam
+ * úmidos, mas sem o reflexo forte de antes.
+ *
  * @param {number} color — cor base do objeto
  * @param {object} [opts] — roughness / clearcoat / clearcoatRoughness /
  *   emissive / emissiveIntensity / transparent / opacity
@@ -68,10 +73,10 @@ export function createToonMaterial(color = 0xff9944, opts = {}) {
 export function createWetMaterial(color = 0xff99aa, opts = {}) {
     return new THREE.MeshPhysicalMaterial({
         color,
-        roughness: opts.roughness ?? 0.3,
+        roughness: opts.roughness ?? 0.45,
         metalness: 0,
-        clearcoat: opts.clearcoat ?? 1.0,
-        clearcoatRoughness: opts.clearcoatRoughness ?? 0.25,
+        clearcoat: opts.clearcoat ?? 0.6,
+        clearcoatRoughness: opts.clearcoatRoughness ?? 0.4,
         emissive: opts.emissive ?? 0x000000,
         emissiveIntensity: opts.emissiveIntensity ?? 0,
         transparent: opts.transparent ?? false,

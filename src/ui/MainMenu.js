@@ -10,6 +10,7 @@
  */
 import { SaveManager } from '../core/SaveManager.js';
 import { GAME_CONFIG } from '../config/GameConfig.js';
+import { drawCornPreview } from '../player/PixelArt.js';
 
 const SKIN_EMOJI = {
     corn: '🌽',
@@ -50,6 +51,7 @@ export class MainMenu {
         this._menuCoins = document.getElementById('menu-coins');
         this._skinGrid = document.getElementById('skin-grid');
         this._accessoryGrid = document.getElementById('accessory-grid');
+        this._skinPreview = document.getElementById('skin-preview');
         this._shopMsg = document.getElementById('shop-msg');
         this._msgTimer = null;
 
@@ -87,6 +89,11 @@ export class MainMenu {
         // lê daqui ao montar/aplicar a skin).
         GAME_CONFIG.selectedCharacterId = save.selectedCharacterId;
         GAME_CONFIG.selectedAccessoryId = save.selectedAccessoryId;
+
+        // Prévia do personagem selecionado em pixel art (frente).
+        if (this._skinPreview) {
+            drawCornPreview(this._skinPreview, save.selectedCharacterId, save.selectedAccessoryId);
+        }
 
         if (this._skinGrid) {
             this._skinGrid.innerHTML = '';

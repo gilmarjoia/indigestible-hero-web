@@ -48,6 +48,13 @@ export const GAME_CONFIG = {
             cost: 0,
             accessory: null,
             description: 'O clássico caroço indigestível.',
+            // Paleta do sprite pixel art (palette swap SNES): as cores
+            // da arte do milho. Outras skins trocam só essas cores.
+            palette: {
+                body: '#FFD93B', bodyLight: '#FFE98A',
+                kernel: '#F5A623', kernelDark: '#D98E04',
+                outline: '#7A5200',
+            },
         },
         {
             id: 'glasses',
@@ -56,6 +63,11 @@ export const GAME_CONFIG = {
             cost: 100,
             accessory: 'sunglasses',
             description: 'Estilo demais para ser digerido.',
+            palette: {
+                body: '#F5B81F', bodyLight: '#FFD75E',
+                kernel: '#E8A010', kernelDark: '#C07F00',
+                outline: '#6B4A00',
+            },
         },
         {
             id: 'captain',
@@ -64,6 +76,11 @@ export const GAME_CONFIG = {
             cost: 250,
             accessory: 'bandana_red',
             description: 'Capitão do intestino!',
+            palette: {
+                body: '#FFD93B', bodyLight: '#FFE98A',
+                kernel: '#F5A623', kernelDark: '#D98E04',
+                outline: '#7A5200',
+            },
         },
         {
             id: 'pirate',
@@ -72,6 +89,11 @@ export const GAME_CONFIG = {
             cost: 400,
             accessory: 'pirate_hat',
             description: 'O terror dos sete mares... gástricos.',
+            palette: {
+                body: '#F0A92E', bodyLight: '#FFC95E',
+                kernel: '#D98E04', kernelDark: '#A86600',
+                outline: '#5E3D00',
+            },
         },
         {
             id: 'robot',
@@ -80,6 +102,11 @@ export const GAME_CONFIG = {
             cost: 600,
             accessory: 'robot_visor',
             description: 'Milho de aço inoxidável.',
+            palette: {
+                body: '#9AA5B1', bodyLight: '#C3CEDA',
+                kernel: '#7C8894', kernelDark: '#5A6A78',
+                outline: '#2E3A44',
+            },
         },
         {
             id: 'ninja',
@@ -88,6 +115,11 @@ export const GAME_CONFIG = {
             cost: 800,
             accessory: 'ninja_mask',
             description: 'Silencioso. Indigestível. Letal.',
+            palette: {
+                body: '#3A3F4A', bodyLight: '#5A6172',
+                kernel: '#2A2E38', kernelDark: '#1A1D24',
+                outline: '#0E1013',
+            },
         },
     ],
 

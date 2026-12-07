@@ -7,11 +7,14 @@
   <title>The Indigestible Hero</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;700;900&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;700;900&family=Press+Start+2P&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <canvas id="gameCanvas"></canvas>
+  <!-- Overlay CRT retrô: scanlines + vinheta (só visual, não clicável). -->
+  <div id="crt-scanlines" aria-hidden="true"></div>
+  <div id="crt-vignette" aria-hidden="true"></div>
 
   <!-- HUD Overlay -->
   <div id="hud" class="hidden">
@@ -49,11 +52,13 @@
         <div class="record-row"><span>🌽 Moedas</span><span id="menu-coins">0</span></div>
       </div>
       <button id="btn-start" class="btn-primary pulse">SWALLOW ME!</button>
+      <p class="press-start">▶ PRESS START ◀</p>
       <p class="hint">Tap / click to jump • Swipe to switch lanes</p>
 
       <!-- Seleção de personagem e acessório (loja com moedas) -->
       <div id="customize">
         <h2>PERSONAGENS</h2>
+        <canvas id="skin-preview" width="96" height="112" title="Personagem selecionado"></canvas>
         <div id="skin-grid" class="select-grid"></div>
         <h2>ACESSÓRIOS</h2>
         <div id="accessory-grid" class="select-grid"></div>

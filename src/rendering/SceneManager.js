@@ -182,6 +182,11 @@ export class SceneManager {
         tex.wrapT = THREE.RepeatWrapping;
         tex.repeat.set(1, 12); // cada tile = 20 m de chão
         tex.anisotropy = 4;
+        // RETRÔ: filtro Nearest — as manchas do tecido ficam em
+        // blocos grandes de pixel, como textura de SNES, em vez de
+        // borrar com interpolação.
+        tex.magFilter = THREE.NearestFilter;
+        tex.minFilter = THREE.NearestFilter;
         this._floorTex = tex;
 
         // Material molhado: clearcoat 1.0 + roughness 0.3 = brilho de

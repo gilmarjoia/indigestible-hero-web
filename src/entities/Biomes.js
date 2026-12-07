@@ -12,6 +12,10 @@ import * as THREE from 'three';
 import { createToonMaterial, createWetMaterial } from '../rendering/ToonMaterial.js';
 
 // ─── Geometry cache ──────────────────────────────────────────
+// Animação retrô: os obstáculos balançam/trepidam em passos de 12 fps
+// (estilo SNES), não de forma totalmente suave — ver quantize12().
+const quantize12 = v => Math.round(v * 12) / 12;
+
 const _geoCache = {};
 function cachedGeo(key, fn) {
     if (!_geoCache[key]) _geoCache[key] = fn();
@@ -123,7 +127,8 @@ class MuscleWaveObstacle {
     deactivate() { this.mesh.visible = false; }
     update() {
         this._phase += 0.025;
-        this.mesh.position.y = 1.5 + Math.sin(this._phase) * 0.5;
+        // Balanço em degraus (retrô): 5 posições, não seno suave.
+        this.mesh.position.y = 1.5 + (Math.round(Math.sin(this._phase) * 4) / 4) * 0.5;
         this._sync();
     }
     _sync() {
@@ -179,7 +184,12 @@ class FoodDebrisObstacle {
     }
     deactivate() { this.mesh.visible = false; }
     update() {
-        this.mesh.rotation.y += 0.03;
+        // Giro em passos de 30° (retrô).
+        this._spinTick = (this._spinTick ?? 0) + 1;
+        if (this._spinTick >= 4) {
+            this._spinTick = 0;
+            this.mesh.rotation.y += Math.PI / 6;
+        }
         this._sync();
     }
     _sync() {
@@ -209,7 +219,8 @@ class VillusObstacle {
     deactivate() { this.mesh.visible = false; }
     update() {
         this._phase += 0.02;
-        this.mesh.rotation.z = Math.sin(this._phase) * 0.15;
+        // Balanço em degraus (retrô): 5 posições.
+        this.mesh.rotation.z = (Math.round(Math.sin(this._phase) * 4) / 4) * 0.15;
         this._sync();
     }
     _sync() {
@@ -287,7 +298,12 @@ class BacteriaCluster {
     }
     deactivate() { this.mesh.visible = false; }
     update() {
-        this.mesh.rotation.y += 0.015;
+        // Giro em passos de 22,5° (retrô).
+        this._spinTick = (this._spinTick ?? 0) + 1;
+        if (this._spinTick >= 5) {
+            this._spinTick = 0;
+            this.mesh.rotation.y += Math.PI / 8;
+        }
         this._sync();
     }
     _sync() {
@@ -324,7 +340,8 @@ class GasBurst {
     deactivate() { this.mesh.visible = false; }
     update() {
         this._t += 0.04;
-        const s = 1 + Math.sin(this._t * 3) * 0.15;
+        // Pulso em degraus (retrô): 5 tamanhos.
+        const s = 1 + (Math.round(Math.sin(this._t * 3) * 4) / 4) * 0.15;
         this.mesh.scale.setScalar(s);
         this._sync();
     }

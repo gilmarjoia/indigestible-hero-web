@@ -1,16 +1,50 @@
 /**
- * AudioManager.js — Web Audio API wrapper with synthetic oscillator SFX
+ * AudioManager.js — Web Audio API wrapper com som CHIptune 8-bit
+ *
+ * REESCRITO 2026-12-07 (reformulação retrô SNES): a música procedural
+ * virou um sequenciador de passos estilo chiptune — melodia em onda
+ * quadrada, baixo em onda triangular, em loop de 32 passos a ~132 BPM,
+ * com volume baixo para não irritar. Os efeitos (moeda, pulo, morte)
+ * são blips quadrados clássicos de 8 bits: moeda = 2 notas agudas,
+ * pulo = subida rápida, morte = descida, vitória = fanfarra.
  *
  * Real .ogg/.mp3 assets can be dropped into assets/audio/ later.
  * For now, all SFX are procedurally generated oscillator sounds.
  */
+
+// Frequências das notas (Hz) — nomes em inglês, oitavas 3-5.
+const N = {
+    C3: 130.81, D3: 146.83, E3: 164.81, F3: 174.61, G3: 196.00, A3: 220.00, B3: 246.94,
+    C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.00, A4: 440.00, B4: 493.88,
+    C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99, A5: 880.00, B5: 987.77,
+    C6: 1046.50, E6: 1318.51, G6: 1567.98,
+};
+
+// Melodia principal (32 passos, 16ªs): alegre, em Dó maior, com
+// repetições que grudam — loop curto e suave.
+const LEAD = [
+    N.E5, 0, N.G5, 0, N.A5, 0, N.G5, 0,
+    N.E5, 0, N.C5, 0, N.D5, 0, N.E5, 0,
+    N.F5, 0, N.A5, 0, N.G5, 0, N.E5, 0,
+    N.D5, 0, N.C5, 0, N.D5, 0, 0, 0,
+];
+// Baixo (32 passos): tônica por compasso, em triangular.
+const BASS = [
+    N.C3, 0, 0, 0, N.G3, 0, 0, 0,
+    N.A3, 0, 0, 0, N.G3, 0, 0, 0,
+    N.F3, 0, 0, 0, N.C3, 0, 0, 0,
+    N.G3, 0, 0, 0, N.C3, 0, 0, 0,
+];
+const STEP_SECONDS = 60 / 132 / 4; // 132 BPM, 16ªs
+
 export class AudioManager {
     constructor() {
         this._ctx = null;
         this._gainMain = null;
-        this._bgmNode = null;
+        this._bgmTimer = null;
+        this._bgmStep = 0;
+        this._bgmNextTime = 0;
         this._enabled = true;
-        this._sfxPool = [];
     }
 
     /** Must be called after a user gesture (browser autoplay policy). */
@@ -22,75 +56,90 @@ export class AudioManager {
         this._gainMain.connect(this._ctx.destination);
     }
 
-    /** Procedural background music — simple harmonic oscillators. */
+    /** Música de fundo chiptune — sequenciador de 32 passos. */
     playBGM() {
         this._stopBGM();
         if (!this._ctx) return;
 
-        const now = this._ctx.currentTime;
-        const gainBGM = this._ctx.createGain();
-        gainBGM.gain.value = 0.12;
-        gainBGM.connect(this._gainMain);
-
-        // Bass drone
-        const bass = this._ctx.createOscillator();
-        bass.type = 'sawtooth';
-        bass.frequency.value = 55;
-        bass.connect(gainBGM);
-        bass.start(now);
-
-        // Mid rhythm
-        const mid = this._ctx.createOscillator();
-        mid.type = 'square';
-        mid.frequency.value = 110;
-        const midGain = this._ctx.createGain();
-        midGain.gain.setValueAtTime(0.05, now);
-        mid.connect(midGain);
-        midGain.connect(gainBGM);
-        mid.start(now);
-
-        this._bgmNode = { bass, mid, gainBGM };
+        this._bgmStep = 0;
+        this._bgmNextTime = this._ctx.currentTime + 0.05;
+        // Agenda os passos com lookahead de 0,12 s.
+        this._bgmTimer = setInterval(() => {
+            if (!this._ctx) return;
+            while (this._bgmNextTime < this._ctx.currentTime + 0.12) {
+                const i = this._bgmStep % LEAD.length;
+                const lead = LEAD[i];
+                const bass = BASS[i];
+                if (lead) this._blip(lead, this._bgmNextTime, STEP_SECONDS * 0.95, 'square', 0.045);
+                if (bass) this._blip(bass, this._bgmNextTime, STEP_SECONDS * 1.8, 'triangle', 0.09);
+                this._bgmStep++;
+                this._bgmNextTime += STEP_SECONDS;
+            }
+        }, 40);
     }
 
     _stopBGM() {
-        if (!this._bgmNode) return;
-        try {
-            this._bgmNode.bass.stop();
-            this._bgmNode.mid.stop();
-        } catch (_) { }
-        this._bgmNode = null;
+        if (this._bgmTimer) {
+            clearInterval(this._bgmTimer);
+            this._bgmTimer = null;
+        }
     }
 
     stopAll() {
         this._stopBGM();
     }
 
-    /** Play a named SFX as a short oscillator burst. */
+    /** Uma nota curta de oscilador, agendada num instante exato. */
+    _blip(freq, when, dur, type, gain) {
+        const osc = this._ctx.createOscillator();
+        const g = this._ctx.createGain();
+        osc.type = type;
+        osc.frequency.value = freq;
+        g.gain.setValueAtTime(gain, when);
+        g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+        osc.connect(g);
+        g.connect(this._gainMain);
+        osc.start(when);
+        osc.stop(when + dur + 0.01);
+    }
+
+    /** Sequência de notas (blips quadrados) para os efeitos. */
+    _jingle(notes, noteDur = 0.07, type = 'square', gain = 0.25) {
+        if (!this._ctx) return;
+        const now = this._ctx.currentTime;
+        notes.forEach((freq, i) => {
+            if (freq) this._blip(freq, now + i * noteDur, noteDur * 0.95, type, gain);
+        });
+    }
+
+    /** Play a named SFX as 8-bit blips. */
     playSFX(id) {
         if (!this._ctx || !this._enabled) return;
-        const now = this._ctx.currentTime;
-
-        const configs = {
-            jump: { freq: 440, dur: 0.12, type: 'sine', gain: 0.3 },
-            coin: { freq: 880, dur: 0.08, type: 'sine', gain: 0.4 },
-            land: { freq: 220, dur: 0.1, type: 'triangle', gain: 0.25 },
-            hit: { freq: 80, dur: 0.3, type: 'sawtooth', gain: 0.5 },
-            death: { freq: 120, dur: 0.5, type: 'square', gain: 0.4 },
-            biome: { freq: 330, dur: 0.4, type: 'sine', gain: 0.2 },
-            win: { freq: 660, dur: 0.6, type: 'sine', gain: 0.35 },
-        };
-
-        const cfg = configs[id] || { freq: 300, dur: 0.1, type: 'sine', gain: 0.2 };
-
-        const osc = this._ctx.createOscillator();
-        const gain = this._ctx.createGain();
-        osc.type = cfg.type;
-        osc.frequency.value = cfg.freq;
-        gain.gain.setValueAtTime(cfg.gain, now);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + cfg.dur);
-        osc.connect(gain);
-        gain.connect(this._gainMain);
-        osc.start(now);
-        osc.stop(now + cfg.dur + 0.01);
+        switch (id) {
+            case 'coin': // clássico: 2 notas agudas (E5 → B5)
+                this._jingle([N.E5, N.B5], 0.07, 'square', 0.3);
+                break;
+            case 'jump': // subida rápida
+                this._jingle([N.C4, N.E4, N.G4, N.C5], 0.045, 'square', 0.22);
+                break;
+            case 'land': // baque grave curto
+                this._jingle([N.C3], 0.08, 'triangle', 0.3);
+                break;
+            case 'hit': // pancada grave
+                this._jingle([N.G3, N.E3], 0.09, 'square', 0.3);
+                break;
+            case 'death': // descida (game over)
+                this._jingle([N.A4, N.F4, N.D4, N.B3, N.G3], 0.12, 'square', 0.28);
+                break;
+            case 'biome': // jingle de troca de fase
+                this._jingle([N.C5, N.E5, N.G5], 0.08, 'square', 0.18);
+                break;
+            case 'win': // fanfarra
+                this._jingle([N.C5, N.E5, N.G5, N.C6, N.E6, N.G6], 0.1, 'square', 0.25);
+                break;
+            default:
+                this._jingle([N.C4], 0.1, 'square', 0.2);
+                break;
+        }
     }
 }

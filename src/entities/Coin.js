@@ -58,6 +58,10 @@ export class Coin {
 
         // AABB half-extents
         this.aabb = { x: 0, y: 0, z: 0, hw: 0.3, hh: 0.3, hd: 0.3 };
+        // Giro retrô: a moeda gira em 8 passos por volta (45° por
+        // passo), como sprite de SNES — não gira de forma suave.
+        this._spinStep = 0;
+        this._spinTick = 0;
         scene.add(this.mesh);
     }
 
@@ -72,7 +76,12 @@ export class Coin {
     }
 
     update() {
-        this.mesh.rotation.y += 0.06;
+        // Giro em passos de 45° (8 quadros por volta), a 12 fps.
+        if (++this._spinTick >= 5) {
+            this._spinTick = 0;
+            this._spinStep = (this._spinStep + 1) % 8;
+            this.mesh.rotation.y = this._spinStep * (Math.PI / 4);
+        }
         this._updateAABB();
     }
 
