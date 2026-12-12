@@ -116,6 +116,9 @@ async function init() {
     player.on('coin', () => audio.playSFX('coin'));
     player.on('hit', () => audio.playSFX('hit'));
 
+    // Contexto reutilizado dos obstáculos dinâmicos (sem alocação/frame).
+    const obstacleContext = { dt: 0, time: 0, biome: 'boca', chew: null };
+
     // 6. Registration with Loop
     loop.register({
         update: (dt) => {
@@ -123,9 +126,16 @@ async function init() {
 
             gm.update(dt);
             player.update(dt);
-            chunks.update(player.position.z, player);
+            // Cenário antes dos chunks: o estado da mastigação da Boca
+            // (chewState) já está atualizado quando os obstáculos do
+            // frame são movidos/colididos.
             scn.updateCamera(player.position, dt);
-            scn.updateTunnel(player.position.z, dt);
+            scn.updateTunnel(player.position.z, dt, gm.vars.peristaticSpeed);
+            obstacleContext.dt = dt;
+            obstacleContext.time += dt;
+            obstacleContext.biome = gm.biome;
+            obstacleContext.chew = scn.bocaModule.chewState;
+            chunks.update(player.position.z, player, obstacleContext);
             hud.tick();
         },
         render: () => {

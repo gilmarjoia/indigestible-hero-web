@@ -45,6 +45,12 @@ export const OBSTACLE_PALETTE = {
     L: '#FFE98A', // dourado claro (brilho da moeda)
     S: '#8D8D8D', // cinza (pedra, postes)
     s: '#555555', // cinza escuro
+    C: '#BDEFFF', // saliva/água (azul bem claro)
+    c: '#5FB8D8', // saliva/água (azul médio)
+    M: '#FFF3B0', // açúcar (creme claro)
+    m: '#E8C86A', // açúcar (dourado)
+    F: '#F4A259', // resto de comida (laranja)
+    H: '#7FB069', // resto de comida (verde)
 };
 
 /** Dente molar pendurado (cúspides para baixo). AABB: hw .4, hh .7. */
@@ -314,6 +320,110 @@ const ROCK = [
     '...KKKKKKKKKK...',
 ];
 
+/** Resto de comida (montinho baixo na língua — pula por cima). Boca. */
+const FOOD_PILE = [
+    '................................',
+    '.............KKKK...............',
+    '...........KKFFFFKK.............',
+    '.........KKFFHHFFFFKK...........',
+    '.......KKFFFFFFFFFFHHKK.........',
+    '.....KKFFNNFFFFFFHHFFFFKK.......',
+    '...KKFFFFFFFFFFNNFFFFFFHHKK.....',
+    '..KFFFFHHFFFFFFFFFFFFFFFFFFK....',
+    '.KFFFFFFFFFFFFNNFFFFHHFFFFFFK...',
+    '.KFFNNFFFFFFFFFFFFFFFFFFFFFFK...',
+    'KFFFFFFFFHHFFFFFFFFNNFFFFFFFFK..',
+    'KFFFFFFFFFFFFFFFFFFFFFFFFFFFFK..',
+    '.KKKKKKKKKKKKKKKKKKKKKKKKKKKK...',
+    '................................',
+    '................................',
+    '................................',
+];
+
+/** Montinho de açúcar (cristais creme brilhantes — pula por cima). Boca. */
+const SUGAR_PILE = [
+    '................................',
+    '...............K................',
+    '..............KMK.......K.......',
+    '.............KMMMK.....KMK......',
+    '...........KKMMMMMKK..KMMMK.....',
+    '.........KKMMMMMMMMMKKMMMMK.....',
+    '.......KKMMMWMMMMMMMMMMMMMMK....',
+    '.....KKMMMMMMMMMWMMMMMMMMMMMK...',
+    '...KKMMMMmMMMMMMMMMMMMmMMMMMMK..',
+    '..KMMMMMMMMMMMMmMMMMMMMMMMMMMK..',
+    '.KMMMWMMMMMMMMMMMMMMMMMWMMMMMK..',
+    '.KMMMMMMMMmMMMMMMMMMMMMMMMMMMK..',
+    'KMMMMMMMMMMMMMMMMmMMMMMMMMMMMMK.',
+    '.KKKKKKKKKKKKKKKKKKKKKKKKKKKKK..',
+    '................................',
+    '................................',
+];
+
+/** Poça de saliva (brilhante, com gota caindo — pula por cima). Boca. */
+const SALIVA_PUDDLE = [
+    '...............KK...............',
+    '..............KCCK..............',
+    '..............KCCK..............',
+    '.............KCCCCK.............',
+    '.............KcCCCK.............',
+    '..............KCCK..............',
+    '...............KK...............',
+    '................................',
+    '..........KKKKKKKKKK............',
+    '......KKKKCCCCCCCCCCKKKK........',
+    '...KKKCCCCCCCCCCCCCCCCCCKKK.....',
+    '..KCCCCWWCCCCCCCCCCCCcCCCCCK....',
+    '.KCCCCCCCCCCCCCCCCCCCCCCCCCCK...',
+    'KCCCCCCCCcCCCCCCCCCCCCcCCCCCCK..',
+    '.KKKKKKKKKKKKKKKKKKKKKKKKKKKK...',
+    '................................',
+];
+
+/** Onda de água/saliva (espuma branca — desliza por baixo). Boca. */
+const WATER_WAVE = [
+    '................................................',
+    '..........KK.........KK.........KK..............',
+    '........KWWK.......KWWK.......KWWK......KK......',
+    '......KWWCCK.....KWWCCK.....KWWCCK....KCCK......',
+    '....KWWCCCCK...KWWCCCCK...KWWCCCCK..KCCCCK......',
+    '..KWWCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCK......',
+    '.KCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCK.....',
+    '.KCCcCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCcCCK.....',
+    'KCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCK....',
+    'KCCcCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCcCCK....',
+    '.KccccccccccccccccccccccccccccccccccccccccK.....',
+    '..KccccccccccccccccccccccccccccccccccccccK......',
+    '...KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK.......',
+    '................................................',
+    '................................................',
+    '................................................',
+];
+
+/** Gota de saliva (decoração do BocaModule — cai dos dentes). */
+const SALIVA_DROP = [
+    '.....KK.....',
+    '....KCCK....',
+    '....KCCK....',
+    '...KCCCCK...',
+    '...KcCCCK...',
+    '..KCCCCCCK..',
+    '..KcCCCCCK..',
+    '..KCCCCCCK..',
+    '.KCCCCCCCCK.',
+    '.KcCCCCCCCK.',
+    '.KCCCCCCCCK.',
+    '.KCCCCCCCCK.',
+    '..KCCCCCCK..',
+    '..KCCCCCCK..',
+    '...KCCCCK...',
+    '...KCCCCK...',
+    '....KCCK....',
+    '....KCCK....',
+    '.....KK.....',
+    '............',
+];
+
 /** Moeda de ouro com estrela (gira por achatamento em X, estilo 2D). */
 const COIN = [
     '......KKKK......',
@@ -345,6 +455,13 @@ export const OBSTACLES = {
     gasBurst: { w: 16, h: 16, rows: GAS, spriteW: 1.15, spriteH: 1.15, centerY: 1.0 },
     wall: { w: 32, h: 40, rows: WALL, spriteW: 1.7, spriteH: 2.5, centerY: 1.2 },
     barrier: { w: 32, h: 16, rows: BARRIER, spriteW: 1.7, spriteH: 0.85, centerY: 0.35 },
+    // Variantes temáticas da Boca (mesmos AABBs dos slots originais —
+    // ver o mapeamento em Biomes.js e no CHANGES.md do refinamento).
+    foodPile: { w: 32, h: 16, rows: FOOD_PILE, spriteW: 1.6, spriteH: 0.8, centerY: 0.3 },
+    sugarPile: { w: 32, h: 16, rows: SUGAR_PILE, spriteW: 1.55, spriteH: 0.82, centerY: 0.3 },
+    salivaPuddle: { w: 32, h: 16, rows: SALIVA_PUDDLE, spriteW: 1.75, spriteH: 0.72, centerY: 0.3 },
+    waterWave: { w: 48, h: 16, rows: WATER_WAVE, spriteW: 3.4, spriteH: 1.15, centerY: 1.5 },
+    salivaDrop: { w: 12, h: 20, rows: SALIVA_DROP, spriteW: 0.34, spriteH: 0.56, centerY: 2.0 },
     generic: { w: 16, h: 16, rows: ROCK, spriteW: 0.9, spriteH: 0.9, centerY: 0.6 },
 };
 

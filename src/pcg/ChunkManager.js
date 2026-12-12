@@ -89,8 +89,11 @@ export class ChunkManager {
     /**
      * @param {number} playerZ
      * @param {PlayerController} player
+     * @param {object} [context] — { dt, time, biome, chew } para os
+     *   obstáculos dinâmicos da Boca (dente que desce na mastigação).
+     *   Arquitetura e regras intactas: só um contexto de leitura.
      */
-    update(playerZ, player) {
+    update(playerZ, player, context = {}) {
         if (!this._running) return;
         // Depois da morte não há mais coleta nem contagem de perdidas:
         // sem isso, moedas atrás do jogador continuariam somando missCoin.
@@ -116,7 +119,7 @@ export class ChunkManager {
 
         this._obstaclePools.forEach(pool => {
             pool.forEachActive(obs => {
-                obs.update?.();
+                obs.update?.(context);
                 if (player.collidesAABB(obs.aabb)) {
                     this._gm.onPlayerDead();
                     // onPlayerDead só age uma vez (estado deixa de ser
@@ -167,7 +170,8 @@ export class ChunkManager {
         for (const o of (chunk.obstacles || [])) {
             const obs = this._obstaclePoolFor(o.type || 'generic').acquire();
             obs.activate(
-                new THREE.Vector3(this._laneX(o.lane), 0.6, startZ + o.z)
+                new THREE.Vector3(this._laneX(o.lane), 0.6, startZ + o.z),
+                { biome },
             );
         }
 

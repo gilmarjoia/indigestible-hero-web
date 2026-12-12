@@ -97,18 +97,65 @@ class ToothObstacle {
         // Dente = sprite pixel do molar pendurado (cúspides para
         // baixo, desenhado assim no mapa — sem rotação). AABB igual
         // ao anterior (não muda a regra: dente alto, só desvia).
+        // REFINAMENTO DA BOCA (2026-12-12): na Boca o dente fica
+        // recolhido junto à mandíbula superior e SÓ desce sobre a
+        // pista durante o fechamento da mastigação (chewState do
+        // BocaModule), com sombra + tremida de aviso antes. O AABB
+        // (hw/hh/hd) é o mesmo — só a altura acompanha o visual, como
+        // já acontecia com a onda peristáltica. Fora da Boca (não há
+        // 'tooth' em outros chunks), comportamento original.
         this.mesh = _makeSprite('tooth');
         this.aabb = { x: 0, y: 0, z: 0, hw: 0.4, hh: 0.7, hd: 0.4 };
-        scene.add(this.mesh);
+        this._biome = null;
+        this._baseX = 0;
+        // Sombra de aviso no chão da língua.
+        this._shadow = new THREE.Mesh(
+            cachedGeo('toothShadow', () => new THREE.CircleGeometry(0.58, 16)),
+            new THREE.MeshBasicMaterial({
+                color: 0x2A050B, transparent: true, opacity: 0,
+                depthWrite: false,
+            }),
+        );
+        this._shadow.rotation.x = -Math.PI / 2;
+        this._shadow.visible = false;
+        scene.add(this.mesh, this._shadow);
     }
-    activate(pos) {
+    activate(pos, ctx = {}) {
+        this._biome = ctx.biome ?? null;
+        this._baseX = pos.x;
         this.mesh.position.copy(pos);
-        this.mesh.position.y = 1.3;
+        this.mesh.position.y = this._biome === 'boca' ? 3.65 : 1.3;
         this.mesh.visible = true;
+        this.mesh.material.color.setHex(0xffffff);
+        this._shadow.visible = this._biome === 'boca';
         this._sync();
     }
-    deactivate() { this.mesh.visible = false; }
-    update() { this._sync(); }
+    deactivate() {
+        this.mesh.visible = false;
+        this._shadow.visible = false;
+    }
+    update(ctx = {}) {
+        if (this._biome === 'boca' && ctx.chew) {
+            const { amount, warning } = ctx.chew;
+            // Recolhido (y=3,65: fundo do AABB acima do topo do pulo)
+            // → avançado sobre a pista (y=1,3, o original).
+            this.mesh.position.y = 3.65 + (1.3 - 3.65) * amount;
+            this.mesh.position.x = this._baseX
+                + (warning > 0 ? Math.sin((ctx.time ?? 0) * 55 + this.mesh.position.z) * 0.035 * warning : 0);
+            // Aviso: sombra cresce/escurece e o dente pisca em amarelo
+            // enquanto a mandíbula se prepara para fechar.
+            const warn = Math.max(warning, amount);
+            this._shadow.position.set(this._baseX, 0.05, this.mesh.position.z);
+            const s = 0.85 + warn * 0.95;
+            this._shadow.scale.set(s, s, 1);
+            this._shadow.material.opacity = 0.18 + warn * 0.38;
+            const flash = warning > 0 && Math.floor((ctx.time ?? 0) * 7) % 2 === 0;
+            this.mesh.material.color.setHex(
+                warning > 0 ? (flash ? 0xFFD94D : 0xFFF0B8) : 0xffffff,
+            );
+        }
+        this._sync();
+    }
     _sync() {
         this.aabb.x = this.mesh.position.x;
         this.aabb.y = this.mesh.position.y;
@@ -124,7 +171,14 @@ class MuscleWaveObstacle {
         this._phase = Math.random() * Math.PI * 2;
         scene.add(this.mesh);
     }
-    activate(pos) {
+    activate(pos, ctx = {}) {
+        // Na Boca, o slot 'muscleWave' vira ONDA DE ÁGUA/SALIVA
+        // (espuma branca, mesmo AABB e mesmo balanço); no Esôfago
+        // continua sendo a onda peristáltica azul.
+        const variant = ctx.biome === 'boca' ? 'waterWave' : 'muscleWave';
+        const def = getObstacleDef(variant);
+        this.mesh.material.map = getObstacleTexture(variant);
+        this.mesh.scale.set(def.spriteW, def.spriteH, 1);
         this.mesh.position.copy(pos);
         this.mesh.position.y = 1.5;
         this.mesh.visible = true;
@@ -223,21 +277,50 @@ class VillusObstacle {
 }
 
 class TongueObstacle {
-    // Língua (fase 'boca'): laje larga e BAIXA (0,6 de altura) — dá para
-    // pular por cima, diferente do dente (alto, só desvia de pista).
+    // Slot 'tongue' dos chunks da Boca (laje larga e BAIXA, 0,6 de
+    // altura — pula por cima). REFINAMENTO DA BOCA (2026-12-12): o
+    // caminho já É a língua, então o slot vira obstáculo temático
+    // baixo, alternando por posição entre RESTO DE COMIDA, MONTINHO
+    // DE AÇÚCAR e POÇA DE SALIVA — mesmo AABB (hw .8, hh .3), mesma
+    // altura, mesmos chunks. Só o visual muda.
     constructor(scene) {
         this.mesh = _makeSprite('tongue');
         this.aabb = { x: 0, y: 0, z: 0, hw: 0.8, hh: 0.3, hd: 0.45 };
+        this._variant = 'tongue';
+        this._phase = Math.random() * Math.PI * 2;
         scene.add(this.mesh);
     }
-    activate(pos) {
+    activate(pos, ctx = {}) {
+        const variants = ['foodPile', 'sugarPile', 'salivaPuddle'];
+        this._variant = ctx.biome === 'boca'
+            ? variants[Math.abs(Math.round(pos.z / 7) + Math.round(pos.x)) % variants.length]
+            : 'tongue';
+        const def = getObstacleDef(this._variant);
+        this.mesh.material.map = getObstacleTexture(this._variant);
+        this._baseScale = { x: def.spriteW, y: def.spriteH };
+        this.mesh.scale.set(def.spriteW, def.spriteH, 1);
+        this.mesh.material.rotation = 0;
+        this.mesh.material.color.setHex(0xffffff);
         this.mesh.position.copy(pos);
         this.mesh.position.y = 0.3;
         this.mesh.visible = true;
         this._sync();
     }
     deactivate() { this.mesh.visible = false; }
-    update() { this._sync(); }
+    update(ctx = {}) {
+        // Vida própria sem mexer no AABB: a poça de saliva pulsa, o
+        // açúcar cintila (tint), a comida balança de leve.
+        this._phase += (ctx.dt ?? 1 / 60) * 3;
+        const step = Math.round(Math.sin(this._phase) * 4) / 4;
+        if (this._variant === 'salivaPuddle') {
+            this.mesh.scale.set(this._baseScale.x * (1 + step * 0.05), this._baseScale.y, 1);
+        } else if (this._variant === 'sugarPile') {
+            this.mesh.material.color.setHex(step > 0.5 ? 0xFFF6D8 : 0xffffff);
+        } else if (this._variant === 'foodPile') {
+            this.mesh.material.rotation = step * 0.04;
+        }
+        this._sync();
+    }
     _sync() {
         this.aabb.x = this.mesh.position.x;
         this.aabb.y = this.mesh.position.y;

@@ -22,6 +22,7 @@ import { GAME_CONFIG } from '../config/GameConfig.js';
 import { createToonMaterial } from './ToonMaterial.js';
 import { createMolarMesh } from '../entities/Biomes.js';
 import { getTileTexture } from '../sprites/index.js';
+import { BocaModule } from '../biomes/BocaModule.js';
 
 const RING_COUNT = 12;
 const RING_SPACING = 16;
@@ -88,6 +89,11 @@ export class SceneManager {
         this._buildPapillae();
         this._buildParticles();
         this._buildDecor();
+
+        // Módulo independente do bioma Boca (língua ondulante,
+        // mandíbula que mastiga, saliva). Ativado só na Boca — os
+        // outros biomas usam o cenário genérico acima.
+        this.bocaModule = new BocaModule(this.scene);
 
         this.setBiome('boca');
 
@@ -462,7 +468,7 @@ export class SceneManager {
     }
 
     /** Advance tunnel/track/rings/decor to follow player. */
-    updateTunnel(playerZ, dt = 0) {
+    updateTunnel(playerZ, dt = 0, speed = 8) {
         this._playerZ = playerZ;
         this._time += dt;
 
@@ -472,17 +478,25 @@ export class SceneManager {
         // O padrão do tile da parede fica travado no mundo: o offset
         // compensa o movimento do túnel (o sinal foi verificado na
         // captura — o padrão não desliza junto com o jogador).
-        this._tunnelTex.offset.y = (this.tunnel.position.z / TUNNEL_TILE_WORLD) % 1;
+        this._tunnelTex.offset.y = (this.tunnel.position.z
+            / (this._currentBiome === 'boca' ? 400 / 64 : TUNNEL_TILE_WORLD)) % 1;
 
-        // Chão travado no mundo em múltiplos de 20 m: as dobras não
-        // deslizam junto com o jogador; o tile de pixel rola.
-        const floorZ = Math.round((playerZ + 100) / FLOOR_TILE) * FLOOR_TILE;
-        this.track.position.z = floorZ;
-        this.tongueGroove.position.z = floorZ;
-        this._floorTex.offset.y = (floorZ / FLOOR_TILE_WORLD) % 1;
+        if (this._currentBiome === 'boca') {
+            // Boca: o módulo próprio cuida da língua, dos dentes e da
+            // saliva; o cenário genérico (chão/anéis/papilas) fica
+            // escondido e nem é atualizado (fluidez).
+            this.bocaModule.update(playerZ, dt, speed);
+        } else {
+            // Chão travado no mundo em múltiplos de 20 m: as dobras não
+            // deslizam junto com o jogador; o tile de pixel rola.
+            const floorZ = Math.round((playerZ + 100) / FLOOR_TILE) * FLOOR_TILE;
+            this.track.position.z = floorZ;
+            this.tongueGroove.position.z = floorZ;
+            this._floorTex.offset.y = (floorZ / FLOOR_TILE_WORLD) % 1;
 
-        this._updateRings(playerZ);
-        this._updatePapillae(playerZ);
+            this._updateRings(playerZ);
+            this._updatePapillae(playerZ);
+        }
         this._updateParticles(playerZ);
         this._wrapDecor(playerZ);
 
@@ -517,7 +531,10 @@ export class SceneManager {
         // cor do GameConfig, como antes.
         if (this.tunnelMat) {
             this._tunnelTex = getTileTexture(biome, 'wall');
-            this._tunnelTex.repeat.set(10, 100);
+            // Boca: tile maior (fibras menos ruidosas, parede da boca);
+            // demais biomas mantêm o repeat original.
+            if (biome === 'boca') this._tunnelTex.repeat.set(6, 64);
+            else this._tunnelTex.repeat.set(10, 100);
             this.tunnelMat.map = this._tunnelTex;
         }
         if (this.trackMat) {
@@ -531,14 +548,22 @@ export class SceneManager {
             this.papillaMat.color.multiplyScalar(0.65); // papilas mais escuras que o chão
         }
 
-        // Língua (Boca): sulco central + papilas espalhadas só aqui.
+        // Boca: o módulo próprio (língua ondulante + mandíbula que
+        // mastiga + saliva) substitui o chão/anéis/papilas genéricos
+        // e a antiga decoração de molares soltos. Nos outros biomas,
+        // o cenário genérico volta exatamente como era.
         const isBoca = biome === 'boca';
-        if (this.tongueGroove) this.tongueGroove.visible = isBoca;
-        if (this.tonguePapillae) this.tonguePapillae.visible = isBoca;
+        if (this.track) this.track.visible = !isBoca;
+        if (this.rings) this.rings.visible = !isBoca;
+        if (this.papillae) this.papillae.visible = !isBoca;
+        if (this.tongueGroove) this.tongueGroove.visible = false;
+        if (this.tonguePapillae) this.tonguePapillae.visible = false;
+        this.bocaModule?.setActive(isBoca, this._playerZ);
 
-        // Decoração: só o grupo do bioma atual fica visível.
+        // Decoração: só o grupo do bioma atual fica visível (o grupo
+        // antigo da Boca foi substituído pelo BocaModule).
         for (const [id, g] of Object.entries(this._decorGroups)) {
-            g.visible = id === biome;
+            g.visible = id === biome && id !== 'boca';
         }
         this._reseedDecor(this._playerZ);
 
