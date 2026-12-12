@@ -17,7 +17,7 @@ import { mapToRGBA } from './pixelData.js';
 import { composeCorn, CORN_FRAMES } from './cornComposer.js';
 import { CORN_W, CORN_H } from './corn.js';
 import { OBSTACLES, OBSTACLE_PALETTE, COIN_MAP } from './obstacles.js';
-import { FLOOR_TILE, WALL_TILE, BIOME_TILE_PALETTES, TILE_W, TILE_H } from './tiles.js';
+import { FLOOR_TILE, WALL_TILE, BOCA_FLOOR_TILE, BOCA_WALL_TILE, BIOME_TILE_PALETTES, TILE_W, TILE_H } from './tiles.js';
 
 export const PIXEL_W = CORN_W;
 export const PIXEL_H = CORN_H;
@@ -102,7 +102,10 @@ export function getTileTexture(biome, kind) {
     const key = `${biome}|${kind}`;
     if (!_tileTexCache.has(key)) {
         const palettes = BIOME_TILE_PALETTES[biome] ?? BIOME_TILE_PALETTES.boca;
-        const rows = kind === 'wall' ? WALL_TILE : FLOOR_TILE;
+        // Boca cartoon (2026-12-12): tiles próprios, lisos e saturados.
+        const rows = biome === 'boca'
+            ? (kind === 'wall' ? BOCA_WALL_TILE : BOCA_FLOOR_TILE)
+            : (kind === 'wall' ? WALL_TILE : FLOOR_TILE);
         _tileTexCache.set(key, _textureFromMap({
             w: TILE_W, h: TILE_H, rows, palette: palettes[kind] ?? palettes.floor,
         }, { repeat: true }));

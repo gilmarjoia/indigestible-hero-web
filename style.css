@@ -67,9 +67,11 @@ html, body {
    então o botão precisa reativar os eventos de ponteiro. */
 #btn-pause {
   pointer-events: auto;
-  background: rgba(13,10,18,0.7);
-  border: 1.5px solid var(--col-accent);
+  background: rgba(13,10,18,0.85);
+  /* Cartoon: borda grossa + sombra dura, como na referência. */
+  border: 3px solid var(--col-accent);
   border-radius: 12px;
+  box-shadow: 0 4px 0 rgba(0,0,0,0.55);
   color: var(--col-accent);
   font-size: 1.1rem;
   line-height: 1;
@@ -112,9 +114,10 @@ html, body {
 }
 
 #phase-badge {
-  background: rgba(13,10,18,0.7);
-  border: 1.5px solid var(--col-accent);
+  background: rgba(13,10,18,0.85);
+  border: 3px solid var(--col-accent);
   border-radius: 20px;
+  box-shadow: 0 4px 0 rgba(0,0,0,0.55);
   padding: 4px 14px;
   font-size: 0.75rem;
   font-weight: 700;

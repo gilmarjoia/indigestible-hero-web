@@ -159,13 +159,13 @@ export const GAME_CONFIG = {
     biomes: {
         boca: {
             label: 'BOCA',
-            fog: 0xD45A70,
-            ambient: 0xff9e9e,
-            tunnelColor: 0xD4657A,
+            fog: 0xB02444,
+            ambient: 0xffb3c1,
+            tunnelColor: 0xC81E3E,
             // Chão da Boca = LÍNGUA: rosa vivo e brilhante (o chão é a
             // língua, com papilas e sulco central — ver SceneManager).
-            floorColor: 0xD65A78,
-            ringColor: 0xF28AA0,
+            floorColor: 0xE8385A,
+            ringColor: 0xF0566E,
             lightLevel: 1.3,
             durationSeconds: 20,
             description: 'Desvie dos dentes e da língua!',

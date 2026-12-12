@@ -151,7 +151,7 @@ class ToothObstacle {
             this._shadow.material.opacity = 0.18 + warn * 0.38;
             const flash = warning > 0 && Math.floor((ctx.time ?? 0) * 7) % 2 === 0;
             this.mesh.material.color.setHex(
-                warning > 0 ? (flash ? 0xFFD94D : 0xFFF0B8) : 0xffffff,
+                warning > 0 ? (flash ? 0xFFE27A : 0xFFF3C4) : 0xffffff,
             );
         }
         this._sync();

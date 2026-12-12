@@ -32,7 +32,7 @@ const SEG_SPAN = SEG_COUNT * SEG_LENGTH; // 200 m de língua reciclada
 const TONGUE_WIDTH = 7.5;
 const TEETH_SPAN = 198;
 const DROP_COUNT = 28;
-const PAPILLA_COUNT = 150;
+const PAPILLA_COUNT = 96;
 
 // Ciclo da mastigação (segundos): aberta, aviso, fechando, segura, abrindo.
 const CHEW_PHASES = [
@@ -60,13 +60,16 @@ const hash = n => {
  */
 function tongueHeightAt(x, z, flow, chewAmount) {
     const edge = smooth((Math.abs(x) - 2.2) / 1.55); // 0 no centro, 1 nas bordas
-    const roll = Math.pow(Math.max(Math.sin(z * 0.55 + flow + x * 0.22), 0), 3);
+    // Cartoon (2026-12-12): ondas GRANDES e lisas como na referência —
+    // comprimento de onda maior e amplitude mais marcada nas bordas;
+    // sob as lanes continua sutil (jogador não muda de altura).
+    const roll = Math.pow(Math.max(Math.sin(z * 0.38 + flow + x * 0.16), 0), 2);
     return -0.02
-        + 0.085 * roll
-        + 0.03 * Math.sin(z * 0.9 + flow * 1.4 + x * 0.5)
-        + edge * 0.14 * Math.sin(z * 0.32 + flow * 0.7)
-        + edge * 0.10                                   // bordas sobem (língua, não pista)
-        - 0.04 * Math.exp(-(x * x) / 0.18)             // sulco central
+        + 0.13 * roll
+        + 0.035 * Math.sin(z * 0.7 + flow * 1.4 + x * 0.4)
+        + edge * 0.22 * Math.sin(z * 0.3 + flow * 0.7)
+        + edge * 0.16                                   // bordas sobem (língua, não pista)
+        - 0.05 * Math.exp(-(x * x) / 0.18)             // sulco central
         - chewAmount * 0.03 * (1 - edge);               // contração ao mastigar
 }
 
@@ -105,7 +108,7 @@ export class BocaModule {
         // pode mexer no repeat do chão genérico (3×96) dos outros biomas.
         this._tongueTex = getTileTexture('boca', 'floor').clone();
         this._tongueTex.needsUpdate = true;
-        this._tongueTex.repeat.set(3, SEG_LENGTH / 2.5);
+        this._tongueTex.repeat.set(2, SEG_LENGTH / 5); // tile cartoon grande (bandas largas)
         this._tongueTex.anisotropy = 4;
         const mat = createToonMaterial(0xffffff);
         mat.map = this._tongueTex;
@@ -166,10 +169,10 @@ export class BocaModule {
         // Cilindros achatados atravessando a língua, reciclados a cada
         // 7 m: são as dobras que rolam em direção à câmera e fazem a
         // língua parecer viva (a geometria sozinha lia como tapete).
-        const geo = new THREE.CylinderGeometry(0.09, 0.09, 6.7, 8);
+        const geo = new THREE.CylinderGeometry(0.1, 0.1, 6.9, 10);
         geo.rotateZ(Math.PI / 2); // eixo ao longo de x
         this.folds = new THREE.InstancedMesh(
-            geo, createToonMaterial(0xB83A5C), 28,
+            geo, createToonMaterial(0xE8385A), 28,
         );
         this.folds.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         this.folds.frustumCulled = false;
@@ -186,7 +189,7 @@ export class BocaModule {
                 z,
             );
             dummy.rotation.set(0, 0, 0);
-            dummy.scale.set(1 - this.chewState.amount * 0.03, 0.45, 0.7);
+            dummy.scale.set(1 - this.chewState.amount * 0.03, 0.5, 0.85);
             dummy.updateMatrix();
             this.folds.setMatrixAt(i, dummy.matrix);
         }
@@ -195,15 +198,15 @@ export class BocaModule {
 
     // ─── Gengivas (bancos laterais onde os dentes nascem) ──────
     _buildGums() {
-        const geo = new THREE.BoxGeometry(1.15, 0.6, 215);
-        this._gumLowerMat = createToonMaterial(0xB83A5C);
-        this._gumUpperMat = createToonMaterial(0xC94A66);
+        const geo = new THREE.BoxGeometry(1.6, 1.15, 215);
+        this._gumLowerMat = createToonMaterial(0xE5486B);
+        this._gumUpperMat = createToonMaterial(0xF0566E);
         this._gums = [];
         for (const side of [-1, 1]) {
             const lower = new THREE.Mesh(geo, this._gumLowerMat);
-            lower.position.set(side * 3.65, 0.05, 85);
+            lower.position.set(side * 3.85, 0.05, 85);
             const upper = new THREE.Mesh(geo, this._gumUpperMat);
-            upper.position.set(side * 3.65, 4.5, 85);
+            upper.position.set(side * 3.85, 5.05, 85);
             this.group.add(lower, upper);
             this._gums.push({ lower, upper, side });
         }
@@ -215,10 +218,10 @@ export class BocaModule {
         for (const g of this._gums) {
             g.lower.position.z = z;
             g.upper.position.z = z;
-            g.lower.position.y = 0.05 + amount * 0.14;
-            g.upper.position.y = 4.5 - amount * 0.45;
-            g.lower.position.x = g.side * (3.65 - amount * 0.12);
-            g.upper.position.x = g.side * (3.65 - amount * 0.12);
+            g.lower.position.y = 0.05 + amount * 0.3;
+            g.upper.position.y = 5.05 - amount * 0.85;
+            g.lower.position.x = g.side * (3.85 - amount * 0.15);
+            g.upper.position.x = g.side * (3.85 - amount * 0.15);
         }
     }
 
@@ -226,17 +229,21 @@ export class BocaModule {
     _buildTeeth() {
         // Dados de cada dente: fileira lateral inferior/superior e arco
         // superior (dentes atravessando o teto, como na referência).
+        // Cartoon (2026-12-12): molares GRANDES e densos emoldurando a
+        // tela inteira, como na imagem de referência — fileiras
+        // laterais embaixo e em cima a cada 3,4 m e arco de dentes
+        // pendurados atravessando o topo a cada 16 m.
         this._teethData = [];
         for (const side of [-1, 1]) {
-            for (let i = 0; i < 31; i++) {
-                const zOff = i * 6.5;
+            for (let i = 0; i < 48; i++) {
+                const zOff = i * 4.2;
                 this._teethData.push({ kind: 'lower', side, zOff, seed: i * 2 + (side > 0 ? 1 : 0) });
-                this._teethData.push({ kind: 'upper', side, zOff: zOff + 3.25, seed: 100 + i * 2 + (side > 0 ? 1 : 0) });
+                this._teethData.push({ kind: 'upper', side, zOff: zOff + 2.1, seed: 100 + i * 2 + (side > 0 ? 1 : 0) });
             }
         }
-        for (let j = 0; j < 6; j++) {
-            for (const x of [-2.5, -1.5, -0.5, 0.5, 1.5, 2.5]) {
-                this._teethData.push({ kind: 'arc', x, zOff: j * 36 + 14, seed: 300 + j * 6 + (x + 2.5) });
+        for (let j = 0; j < 19; j++) {
+            for (const x of [-2.7, -1.35, 0, 1.35, 2.7]) {
+                this._teethData.push({ kind: 'arc', x, zOff: j * 11 + 6, seed: 300 + j * 6 + (x + 2.7) });
             }
         }
 
@@ -265,7 +272,7 @@ export class BocaModule {
         for (let i = 0; i < this._teethData.length; i++) {
             const d = this._teethData[i];
             const z = playerZ - 8 + wrap(d.zOff - playerZ, TEETH_SPAN);
-            const vary = 0.9 + hash(d.seed * 3.7) * 0.25;
+            const vary = 0.92 + hash(d.seed * 3.7) * 0.18;
             const bob = Math.sin(this._time * 2 + d.seed) * 0.03;
             // Tremida de aviso: os dentes vibram antes de fechar.
             const tremble = warning > 0
@@ -274,19 +281,26 @@ export class BocaModule {
 
             let x, y, sx, sy, ry = 0;
             if (d.kind === 'lower') {
-                x = d.side * (3.38 - amount * 0.18) + tremble;
-                y = 0.45 + amount * 0.22 + bob;
-                sx = 1.05 * vary; sy = -1.18 * vary; // cúspides para cima
-                ry = -d.side * 0.38;
+                x = d.side * (3.3 - amount * 0.22) + tremble;
+                y = 0.92 + amount * 0.3 + bob;
+                sx = 2.05 * vary; sy = -2.35 * vary; // cúspides para cima
+                ry = -d.side * 0.3;
             } else if (d.kind === 'upper') {
-                x = d.side * (3.38 - amount * 0.18) + tremble;
-                y = 4.02 - amount * 0.48 + bob;
-                sx = 1.05 * vary; sy = 1.22 * vary; // cúspides para baixo
-                ry = -d.side * 0.38;
-            } else { // arco superior
+                x = d.side * (3.35 - amount * 0.22) + tremble;
+                y = 4.45 - amount * 0.85 + bob;
+                sx = 1.95 * vary; sy = 2.25 * vary; // cúspides para baixo
+                ry = -d.side * 0.3;
+            } else { // arco superior (fileira pendurada no topo)
                 x = d.x + tremble;
-                y = 4.68 - amount * 0.58 + bob;
-                sx = 0.95 * vary; sy = 1.08 * vary;
+                y = 4.95 - amount * 1.0 + bob;
+                sx = 2.2 * vary; sy = 2.6 * vary;
+            }
+            // Arco muito perto da câmera encolhe (não tampa a tela ao
+            // passar por cima do jogador, como nos runners clássicos).
+            if (d.kind === 'arc') {
+                const near = clamp01((z - playerZ - 1) / 7);
+                const k = 0.35 + 0.65 * smooth(near);
+                sx *= k; sy *= k;
             }
             dummy.position.set(x, y, z);
             dummy.rotation.set(0, ry, Math.sin(d.seed * 5.1) * 0.05);
@@ -299,9 +313,9 @@ export class BocaModule {
 
     // ─── Papilas da língua (relevos; as fileiras marcam as lanes) ─
     _buildPapillae() {
-        const geo = new THREE.SphereGeometry(0.085, 8, 6);
+        const geo = new THREE.SphereGeometry(0.13, 8, 6);
         this.papillae = new THREE.InstancedMesh(
-            geo, createToonMaterial(0xE85A7A), PAPILLA_COUNT,
+            geo, createToonMaterial(0xFF7A95), PAPILLA_COUNT,
         );
         this.papillae.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         this.papillae.frustumCulled = false;
@@ -364,18 +378,21 @@ export class BocaModule {
             color: 0xBDEFFF, transparent: true, opacity: 0.5, depthWrite: false,
         });
         this.splashes = new THREE.InstancedMesh(
-            new THREE.CircleGeometry(0.34, 12), splashMat, DROP_COUNT,
+            new THREE.CircleGeometry(0.48, 12), splashMat, DROP_COUNT,
         );
         this.splashes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         this.splashes.frustumCulled = false;
 
+        // Gotas penduradas nos dentes de cima (arco + fileiras
+        // superiores), grandes e brilhantes como na referência.
+        const dropX = [-2.7, -1.8, -0.9, 0, 0.9, 1.8, 2.7];
         this._dropData = [];
         for (let i = 0; i < DROP_COUNT; i++) {
             this._dropData.push({
-                x: -3 + hash(i * 3.3) * 6,
+                x: dropX[i % dropX.length] + (hash(i * 3.3) - 0.5) * 0.5,
                 zOff: hash(i * 5.7) * 185,
                 phase: hash(i * 7.9),
-                speed: 0.35 + hash(i * 9.4) * 0.3,
+                speed: 0.28 + hash(i * 9.4) * 0.22,
             });
         }
         this.group.add(this.drops, this.splashes);
@@ -388,13 +405,13 @@ export class BocaModule {
             const z = playerZ + 6 + wrap(d.zOff - playerZ, 185);
             // Ciclo da gota: forma no dente, cai, respinga na língua.
             const p = wrap(this._time * d.speed + d.phase, 1);
-            const falling = p > 0.25 && p < 0.92;
-            const fallP = falling ? (p - 0.25) / 0.67 : 0;
-            const y = falling ? 3.9 - fallP * fallP * 3.75 : 3.95;
-            const grow = p <= 0.25 ? 0.4 + (p / 0.25) * 0.6 : 1;
+            const falling = p > 0.45 && p < 0.92;
+            const fallP = falling ? (p - 0.45) / 0.47 : 0;
+            const y = falling ? 3.3 - fallP * fallP * 3.15 : 3.35;
+            const grow = p <= 0.45 ? 0.45 + (p / 0.45) * 0.75 : 1.2;
             dummy.position.set(d.x, y, z);
             dummy.rotation.set(0, 0, 0);
-            dummy.scale.set(0.3 * grow, (0.45 + fallP * 0.35) * grow, 1);
+            dummy.scale.set(0.68 * grow, (1.05 + fallP * 0.5) * grow, 1);
             dummy.updateMatrix();
             this.drops.setMatrixAt(i, dummy.matrix);
 
@@ -413,10 +430,17 @@ export class BocaModule {
 
     // ─── Garganta escura ao fundo (profundidade) ───────────────
     _buildThroat() {
-        this.throat = new THREE.Mesh(
-            new THREE.CircleGeometry(3.4, 24),
-            new THREE.MeshBasicMaterial({ color: 0x30060D }),
+        this.throat = new THREE.Group();
+        const outer = new THREE.Mesh(
+            new THREE.CircleGeometry(5.6, 24),
+            new THREE.MeshBasicMaterial({ color: 0x4A0818 }),
         );
+        const inner = new THREE.Mesh(
+            new THREE.CircleGeometry(3.4, 24),
+            new THREE.MeshBasicMaterial({ color: 0x14020A }),
+        );
+        inner.position.z = 0.5;
+        this.throat.add(outer, inner);
         this.throat.position.set(0, 2.25, 188);
         this.group.add(this.throat);
     }

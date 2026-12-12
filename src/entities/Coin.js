@@ -18,14 +18,15 @@ export class Coin {
     constructor(scene) {
         this._scene = scene;
 
-        // Sprite pixel da moeda (0,55 × 0,55 m — cobre o AABB hw 0,3).
+        // Sprite pixel da moeda (0,8 × 0,8 m — grande e brilhante como
+        // na referência cartoon; cobre o AABB hw 0,3, que não mudou).
         const mat = new THREE.SpriteMaterial({
             map: getCoinTexture(),
             transparent: true,
             alphaTest: 0.5,
         });
         this.mesh = new THREE.Sprite(mat);
-        this.mesh.scale.set(0.55, 0.55, 1);
+        this.mesh.scale.set(0.8, 0.8, 1);
         this.mesh.center.set(0.5, 0.5);
         this.mesh.visible = false;
 
@@ -44,7 +45,7 @@ export class Coin {
         // Volta à largura cheia ao reativar (o giro achata em X).
         this._spinStep = 0;
         this._spinTick = 0;
-        this.mesh.scale.set(0.55, 0.55, 1);
+        this.mesh.scale.set(0.8, 0.8, 1);
         this._updateAABB();
     }
 
@@ -58,7 +59,7 @@ export class Coin {
             this._spinTick = 0;
             this._spinStep = (this._spinStep + 1) % 8;
             const squash = [1, 0.55, 0.18, 0.55, 1, 0.55, 0.18, 0.55][this._spinStep];
-            this.mesh.scale.x = 0.55 * squash;
+            this.mesh.scale.x = 0.8 * squash;
         }
         this._updateAABB();
     }

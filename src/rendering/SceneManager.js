@@ -479,7 +479,7 @@ export class SceneManager {
         // compensa o movimento do túnel (o sinal foi verificado na
         // captura — o padrão não desliza junto com o jogador).
         this._tunnelTex.offset.y = (this.tunnel.position.z
-            / (this._currentBiome === 'boca' ? 400 / 64 : TUNNEL_TILE_WORLD)) % 1;
+            / (this._currentBiome === 'boca' ? 400 / 36 : TUNNEL_TILE_WORLD)) % 1;
 
         if (this._currentBiome === 'boca') {
             // Boca: o módulo próprio cuida da língua, dos dentes e da
@@ -519,8 +519,12 @@ export class SceneManager {
 
         this.scene.fog.color.setHex(colors.fog);
         // Fundo = fog escurecido: o túnel some num vermelho profundo.
+        // Boca cartoon: fundo ainda mais escuro (a garganta some no
+        // escuro no centro, como na imagem de referência) e fog um
+        // pouco mais leve para as cores saturadas aparecerem.
         this.scene.background.setHex(colors.fog);
-        this.scene.background.multiplyScalar(0.55);
+        this.scene.background.multiplyScalar(biome === 'boca' ? 0.28 : 0.55);
+        this.scene.fog.density = biome === 'boca' ? 0.0125 : 0.01;
         this.hemiLight.color.setHex(colors.ambient);
         this.ambientLight.intensity = cfg.lightLevel ? cfg.lightLevel * 0.22 : 0.3;
         this.dirLight.intensity = 1.2;
@@ -533,7 +537,7 @@ export class SceneManager {
             this._tunnelTex = getTileTexture(biome, 'wall');
             // Boca: tile maior (fibras menos ruidosas, parede da boca);
             // demais biomas mantêm o repeat original.
-            if (biome === 'boca') this._tunnelTex.repeat.set(6, 64);
+            if (biome === 'boca') this._tunnelTex.repeat.set(4, 36);
             else this._tunnelTex.repeat.set(10, 100);
             this.tunnelMat.map = this._tunnelTex;
         }
