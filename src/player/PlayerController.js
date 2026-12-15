@@ -116,8 +116,10 @@ export class PlayerController {
             alphaTest: 0.5,
         });
         const sprite = new THREE.Sprite(mat);
-        // Proporção do grid 48×56, altura ~1.15 m no mundo.
-        sprite.scale.set(1.15 * (PIXEL_W / PIXEL_H), 1.15, 1);
+        // Proporção do grid 48×56. Altura visual de 1,42 m: o milho
+        // fica proeminente no alvo 240×426 sem mudar posição/AABB.
+        sprite.scale.set(1.42 * (PIXEL_W / PIXEL_H), 1.42, 1);
+        sprite.position.y = 0.16;
         sprite.center.set(0.5, 0.5);
         group.add(sprite);
         group.userData.playerSprite = sprite;
@@ -317,7 +319,7 @@ export class PlayerController {
         const bob = Math.abs(Math.sin(stepQ));
         const bobQ = Math.round(bob * 3) / 3; // 0, 1/3, 2/3, 1
         const sprite = this.mesh.userData.playerSprite;
-        if (sprite) sprite.position.y = bobQ * 0.09;
+        if (sprite) sprite.position.y = 0.16 + bobQ * 0.08;
 
         // Squash & stretch (pulo/aterrizagem), também em degraus.
         if (this._squashTimer > 0) {
@@ -374,7 +376,7 @@ export class PlayerController {
             mat.alphaTest = 0.5;
         }
         const sprite = this.mesh.userData.playerSprite;
-        if (sprite) sprite.position.y = 0;
+        if (sprite) sprite.position.y = 0.16;
         this._faceFront = !this._faceFront; // força a troca de textura
         this._setFace(false);
     }
@@ -382,14 +384,16 @@ export class PlayerController {
     /** Animação de morte retrô — gira, cai e some (estilo SNES). */
     playDeathAnimation(type = 'squish') {
         return new Promise(resolve => {
-            // Frame de morte: corpo achatado + estrelas de tontura.
-            this._setFrame('dead');
+            // Impacto/dano primeiro; depois o frame de morte. Não há
+            // sistema de vidas, então os dois fazem parte da morte.
+            this._setFrame('hurt');
             const mat = this.mesh.userData.spriteMaterial;
             if (mat) mat.transparent = true;
             this._deathT = 0;
             const anim = () => {
                 this._deathT += 0.04;
                 const t = this._deathT;
+                if (t > 0.35) this._setFrame('dead');
                 if (type === 'squish') {
                     // Achata, gira em passos de 30° e afunda.
                     this.mesh.scale.set(1.6 - t * 0.6, Math.max(0.15, 0.35 - t * 0.1), 1);

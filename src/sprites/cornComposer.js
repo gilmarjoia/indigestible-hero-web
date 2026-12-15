@@ -21,7 +21,7 @@ import {
 import { ACCESSORIES, ACCESSORY_PALETTE } from './accessories.js';
 
 /** Frames de animação do milho (a tira inferior de cada um vive em CORN_LOWER). */
-export const CORN_FRAMES = ['run0', 'run1', 'run2', 'jump', 'fall', 'slide', 'dead'];
+export const CORN_FRAMES = ['run0', 'run1', 'run2', 'jump', 'fall', 'slide', 'hurt', 'dead'];
 
 /**
  * Compõe o mapa completo do milho.
@@ -39,16 +39,18 @@ export function composeCorn(characterId, accessoryId, view, frame = 'run0') {
     // Grid mutável com a base.
     const grid = base.map(r => r.split(''));
 
-    // 1. Tira inferior do frame (linhas 44–55).
-    if (frame && CORN_LOWER[frame]) {
-        const strip = CORN_LOWER[frame];
+    // 1. Tira inferior do frame (linhas 44–55). 'hurt' é o impacto
+    // imediato (não há vidas): usa a pose achatada da morte.
+    const lowerFrame = frame === 'hurt' ? 'dead' : frame;
+    if (lowerFrame && CORN_LOWER[lowerFrame]) {
+        const strip = CORN_LOWER[lowerFrame];
         for (let i = 0; i < strip.length; i++) {
             grid[CORN_LOWER_Y + i] = strip[i].split('');
         }
     }
 
-    // 2. Overlays da morte.
-    if (frame === 'dead') {
+    // 2. Overlays de dano/morte (estrelas; olhos X na frente).
+    if (frame === 'dead' || frame === 'hurt') {
         for (const { x, y, ch } of DEAD_STARS) grid[y][x] = ch;
         if (view === 'front') {
             for (const { x, y, ch } of DEAD_EYES) grid[y][x] = ch;

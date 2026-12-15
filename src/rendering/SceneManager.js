@@ -56,14 +56,17 @@ export class SceneManager {
         this._time = 0;
 
         // Chase camera (atrás do jogador, olhando para +Z — a direção
-        // da corrida; o milho corre de costas para a câmera).
-        this.camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 300);
-        this.camera.position.set(0, 3, -6);
-        this.camera.lookAt(0, 1, 10);
+        // da corrida; o milho corre de costas para a câmera). A
+        // proporção é a do alvo interno fixo 240×426, não a da janela:
+        // mudar o viewport só muda a ampliação/letterbox, nunca a
+        // composição nem a simulação.
+        this.camera = new THREE.PerspectiveCamera(56, 240 / 426, 0.1, 300);
+        this.camera.position.set(0, 2.35, -5.2);
+        this.camera.lookAt(0, 1.35, 9);
         // A câmera entra na cena: a moldura da mandíbula da Boca
         // (dentes superiores em primeiro plano) é filha dela.
         this.scene.add(this.camera);
-        this._targetCamPos = new THREE.Vector3(0, 3, -6);
+        this._targetCamPos = new THREE.Vector3(0, 2.35, -5.2);
 
         // ─── Luzes ───
         this.hemiLight = new THREE.HemisphereLight(0xff9e9e, 0x553333, 0.65);
@@ -457,11 +460,11 @@ export class SceneManager {
     updateCamera(playerPos, dt) {
         const desiredPos = new THREE.Vector3(
             playerPos.x * 0.3,
-            playerPos.y + 3,
-            playerPos.z - 6,
+            playerPos.y + 2.35,
+            playerPos.z - 5.2,
         );
         this.camera.position.lerp(desiredPos, Math.min(dt * 8, 1));
-        const lookAt = new THREE.Vector3(playerPos.x * 0.3, playerPos.y + 1, playerPos.z + 10);
+        const lookAt = new THREE.Vector3(playerPos.x * 0.3, playerPos.y + 1.35, playerPos.z + 9);
         this.camera.lookAt(lookAt);
 
         // Luz quente acompanha o jogador (logo acima/atrás dele).
@@ -569,6 +572,9 @@ export class SceneManager {
         if (this.papillae) this.papillae.visible = !isBoca;
         if (this.tongueGroove) this.tongueGroove.visible = false;
         if (this.tonguePapillae) this.tonguePapillae.visible = false;
+        // Partículas quadradas genéricas fora da Boca: a saliva do
+        // módulo já faz esse papel com sprites desenhados.
+        if (this.particles) this.particles.visible = !isBoca;
         this.bocaModule?.setActive(isBoca, this._playerZ);
 
         // Decoração: só o grupo do bioma atual fica visível (o grupo
@@ -583,9 +589,10 @@ export class SceneManager {
     }
 
     _onResize() {
-        const w = window.innerWidth, h = window.innerHeight;
-        this.camera.aspect = w / h;
+        // A câmera mantém 240/426. O Renderer recalcula somente o
+        // retângulo de apresentação (escala inteira/letterbox).
+        this.camera.aspect = 240 / 426;
         this.camera.updateProjectionMatrix();
-        this.renderer.setSize(w, h);
+        this.renderer?.setSize?.();
     }
 }

@@ -22,7 +22,7 @@
  */
 import * as THREE from 'three';
 import { createToonMaterial } from '../rendering/ToonMaterial.js';
-import { getObstacleTexture, getObstacleDef } from '../sprites/index.js';
+import { getObstacleTexture, getObstacleDef, getBocaSceneTexture } from '../sprites/index.js';
 
 // ─── Geometry cache (só para o molar 3D da decoração) ────────
 const _geoCache = {};
@@ -79,7 +79,9 @@ export function createMolarMesh({ roots = true } = {}) {
 function _makeSprite(type) {
     const def = getObstacleDef(type);
     const mat = new THREE.SpriteMaterial({
-        map: getObstacleTexture(type),
+        // O dente-obstáculo usa o mesmo incisivo desenhado da fileira
+        // superior da Boca (silhueta reconhecível); AABB inalterado.
+        map: type === 'tooth' ? getBocaSceneTexture('upperTooth') : getObstacleTexture(type),
         transparent: true,
         alphaTest: 0.5,
     });

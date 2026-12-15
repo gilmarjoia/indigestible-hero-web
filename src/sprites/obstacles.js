@@ -46,8 +46,8 @@ export const OBSTACLE_PALETTE = {
     L: '#FFE98A', // dourado claro (brilho da moeda)
     S: '#8D8D8D', // cinza (pedra, postes)
     s: '#555555', // cinza escuro
-    C: '#AEE9FF', // saliva/água (azul bem claro)
-    c: '#3FA7D6', // saliva/água (azul médio)
+    C: '#CDEFFF', // saliva/água (azul bem claro)
+    c: '#69B7E8', // saliva/água (azul médio)
     M: '#FFF7D6', // açúcar (creme claro)
     m: '#F2C14E', // açúcar (dourado)
     F: '#FF9E45', // resto de comida (laranja)
@@ -462,7 +462,7 @@ const COIN = [
 ];
 
 export const OBSTACLES = {
-    tooth: { w: 32, h: 36, rows: TOOTH, spriteW: 1.52, spriteH: 1.72, centerY: 1.3 },
+    tooth: { w: 32, h: 36, rows: TOOTH, spriteW: 1.38, spriteH: 1.52, centerY: 1.3 },
     tongue: { w: 32, h: 14, rows: TONGUE, spriteW: 1.75, spriteH: 0.77, centerY: 0.3 },
     muscleWave: { w: 48, h: 16, rows: WAVE, spriteW: 3.4, spriteH: 1.15, centerY: 1.5 },
     acidJet: { w: 16, h: 32, rows: ACID_JET, spriteW: 0.8, spriteH: 1.9, centerY: 1.0 },

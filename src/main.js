@@ -23,7 +23,7 @@ async function init() {
     // 2. Rendering
     const canvas = document.getElementById('gameCanvas');
     const rend = new Renderer(canvas);
-    const scn = new SceneManager(rend.renderer);
+    const scn = new SceneManager(rend);
     rend.attach(scn);
 
     // 3. Player & World

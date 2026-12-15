@@ -12,11 +12,8 @@
 </head>
 <body>
   <canvas id="gameCanvas"></canvas>
-  <!-- Overlay CRT retrô: scanlines + vinheta (só visual, não clicável). -->
-  <div id="crt-scanlines" aria-hidden="true"></div>
-  <div id="crt-vignette" aria-hidden="true"></div>
 
-  <!-- HUD Overlay -->
+  <!-- HUD Overlay: DOM em resolução nativa, separado da cena 240×426. -->
   <div id="hud" class="hidden">
     <div id="hud-left">
       <div id="hud-coins"><canvas id="hud-coin-icon" width="16" height="16"></canvas> <span id="coin-count">0</span></div>
@@ -32,7 +29,7 @@
       </div>
     </div>
     <div id="hud-right">
-      <button id="btn-pause" type="button" aria-label="Pausar">⏸</button>
+      <button id="btn-pause" type="button" aria-label="Pausar">❚❚</button>
       <div id="hud-score">SCORE <span id="score-count">0</span></div>
     </div>
   </div>

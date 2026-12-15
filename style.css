@@ -37,154 +37,166 @@ html, body {
   display: block;
 }
 
-/* ── HUD ────────────────────────────────────────────────── */
+/* ── HUD ──────────────────────────────────────────────────
+   Camada DOM em resolução nativa, separada da cena 240×426.
+   Painéis escuros, bordas retas e sombras duras: leitura arcade
+   sem blur, sem brilho difuso e sem cobrir o centro da pista. */
 #hud {
   position: fixed;
-  top: 0; left: 0; right: 0;
+  top: var(--game-top, 0px);
+  left: var(--game-left, 0px);
+  width: var(--game-width, 100vw);
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  padding: 14px 18px;
+  gap: 5px;
+  padding: max(7px, env(safe-area-inset-top)) 7px 0;
   pointer-events: none;
   z-index: 10;
 }
 
-#hud-left {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-}
-
+#hud-left,
 #hud-right {
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
-  gap: 4px;
+  gap: 5px;
+  min-width: 62px;
+}
+#hud-left { align-items: flex-start; }
+#hud-right { align-items: flex-end; }
+
+#hud-coins,
+#hud-distance,
+#hud-score,
+#hud-center {
+  background: rgba(24, 2, 12, 0.88);
+  border: 3px solid #2b0714;
+  box-shadow: 0 0 0 2px rgba(255, 214, 130, 0.72), 4px 4px 0 rgba(0,0,0,0.55);
+}
+
+#hud-coins {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 4px 6px;
+  color: #ffd94d;
+  text-shadow: 2px 2px 0 #000;
+}
+#hud-coin-icon {
+  width: 18px;
+  height: 18px;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+#hud-distance {
+  padding: 5px 6px;
+  color: #fff6e8;
+  text-shadow: 2px 2px 0 #000;
 }
 
 /* Botão de pausa no HUD (mobile): o #hud tem pointer-events: none,
    então o botão precisa reativar os eventos de ponteiro. */
 #btn-pause {
   pointer-events: auto;
-  background: rgba(13,10,18,0.85);
-  /* Cartoon: borda grossa + sombra dura, como na referência. */
-  border: 3px solid var(--col-accent);
-  border-radius: 12px;
-  box-shadow: 0 4px 0 rgba(0,0,0,0.55);
-  color: var(--col-accent);
-  font-size: 1.1rem;
+  width: 40px;
+  height: 34px;
+  background: #2b0a4a;
+  border: 3px solid #12030a;
+  border-radius: 0;
+  box-shadow: 0 0 0 2px #8b5cf6, 4px 4px 0 rgba(0,0,0,0.55);
+  color: #fff;
+  font-size: 0.82rem;
   line-height: 1;
-  padding: 8px 12px;
+  padding: 0;
   cursor: pointer;
-  backdrop-filter: blur(6px);
   touch-action: manipulation;
 }
-
-#btn-pause:active {
-  transform: scale(0.92);
-}
-
-#hud-coins {
-  font-size: 1.3rem;
-  font-weight: 700;
-  color: var(--col-accent);
-  text-shadow: 0 0 12px rgba(232,182,76,0.6);
-}
-
-#hud-distance {
-  font-size: 0.9rem;
-  color: var(--col-text);
-  font-weight: 400;
-  text-shadow: 2px 2px 0 rgba(0,0,0,0.9);
-}
+#btn-pause:active { transform: translate(2px, 2px); box-shadow: 0 0 0 2px #8b5cf6, 2px 2px 0 rgba(0,0,0,0.55); }
 
 #hud-score {
-  font-size: 0.85rem;
-  letter-spacing: 0.08em;
-  color: var(--col-muted);
+  min-width: 62px;
+  padding: 4px 6px;
+  color: #ffb3c2;
   text-align: right;
+  text-shadow: 2px 2px 0 #000;
 }
-
 #hud-score span {
-  font-size: 1.2rem;
-  font-weight: 700;
-  color: var(--col-text);
+  color: #fff6e8;
   display: block;
+  margin-top: 3px;
 }
 
-#phase-badge {
-  background: rgba(13,10,18,0.85);
-  border: 3px solid var(--col-accent);
-  border-radius: 20px;
-  box-shadow: 0 4px 0 rgba(0,0,0,0.55);
-  padding: 4px 14px;
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  color: var(--col-accent);
-  text-shadow: 0 0 8px rgba(232,182,76,0.5);
-  backdrop-filter: blur(6px);
-  transition: all 0.5s ease;
-}
-
-/* Centro do HUD: badge + descrição da fase + progresso da jornada */
 #hud-center {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  max-width: 46vw;
+  gap: 3px;
+  max-width: min(42vw, 176px);
+  padding: 5px 6px 6px;
 }
-
+#phase-badge {
+  color: #ffd94d;
+  letter-spacing: 0.08em;
+  text-align: center;
+  text-shadow: 2px 2px 0 #000;
+}
 #phase-desc {
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: var(--col-text);
-  /* Sombra dura (estilo pixel) para ler sobre qualquer bioma claro. */
-  text-shadow: 2px 2px 0 rgba(0,0,0,0.9);
+  color: #fff6e8;
+  text-shadow: 2px 2px 0 #000;
   text-align: center;
 }
-
 #journey {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
+  width: 100%;
 }
-
-#journey-dots {
-  display: flex;
-  gap: 5px;
-}
-
+#journey-dots { display: flex; gap: 5px; }
 .journey-dot {
-  width: 8px;
+  width: 9px;
+  height: 9px;
+  border-radius: 0;
+  background: #5b2340;
+  border: 2px solid #12030a;
+}
+.journey-dot.done { background: #4ecb71; }
+.journey-dot.current { background: #ffd94d; }
+#journey-bar {
+  position: relative;
+  width: 100%;
+  min-width: 82px;
   height: 8px;
-  border-radius: 50%;
-  background: rgba(255,255,255,0.25);
-  border: 1px solid rgba(255,255,255,0.35);
+  background: #38040f;
+  border: 2px solid #12030a;
 }
-
-.journey-dot.done { background: var(--col-green); border-color: var(--col-green); }
-.journey-dot.current {
-  background: var(--col-accent);
-  border-color: var(--col-accent);
-  box-shadow: 0 0 8px rgba(232,182,76,0.8);
+#journey-fill {
+  height: 100%;
+  width: 0;
+  background: #ffd94d;
 }
-
+#journey-corn {
+  position: absolute;
+  top: -13px;
+  width: 14px;
+  height: 16px;
+  transform: translateX(-50%);
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
 #journey-label {
-  font-size: 0.65rem;
-  letter-spacing: 0.06em;
-  color: var(--col-text);
-  text-shadow: 2px 2px 0 rgba(0,0,0,0.9);
+  color: #fff6e8;
+  text-shadow: 2px 2px 0 #000;
   text-align: center;
   white-space: nowrap;
 }
 
 @media (max-width: 480px) {
-  #journey-label { font-size: 0.6rem; }
-  #phase-desc { font-size: 0.7rem; }
+  #hud { padding-left: 7px; padding-right: 7px; gap: 5px; }
+  #hud-left, #hud-right { min-width: 66px; }
+  #hud-center { max-width: 43vw; padding: 6px 6px 7px; }
+  #journey-bar { min-width: 82px; }
 }
 
 /* ── MAIN MENU ──────────────────────────────────────────── */
@@ -195,7 +207,7 @@ html, body {
   align-items: center;
   justify-content: center;
   z-index: 100;
-  background: radial-gradient(ellipse at 50% 40%, #1a1025 0%, #0d0a12 70%);
+  background: #140716;
   transition: opacity 0.5s ease;
 }
 
@@ -216,7 +228,6 @@ html, body {
   content: '';
   position: absolute;
   border-radius: 50%;
-  filter: blur(80px);
   opacity: 0.15;
 }
 
@@ -329,7 +340,7 @@ html, body {
 
 /* ── BUTTONS ────────────────────────────────────────────── */
 .btn-primary {
-  background: linear-gradient(135deg, var(--col-accent), #d4a034);
+  background: var(--col-accent);
   color: #1a1008;
   border: none;
   border-radius: var(--radius-lg);
@@ -370,7 +381,6 @@ html, body {
   justify-content: center;
   z-index: 100;
   background: rgba(13,10,18,0.88);
-  backdrop-filter: blur(8px);
   transition: opacity 0.4s ease, transform 0.4s ease;
 }
 
@@ -456,7 +466,6 @@ html, body {
   justify-content: center;
   z-index: 50;
   background: rgba(13,10,18,0.6);
-  backdrop-filter: blur(4px);
 }
 
 .pause-content {
@@ -476,47 +485,6 @@ html, body {
 
 /* ── UTILITIES ──────────────────────────────────────────── */
 .hidden { display: none !important; }
-
-/* ── BARRA DE PROGRESSO DA JORNADA (HUD) ────────────────── */
-/* Bolinhas + barra com o milho no fim (arte conceitual). */
-#journey-bar {
-  position: relative;
-  width: 150px;
-  height: 8px;
-  background: rgba(255,255,255,0.15);
-  border: 1px solid rgba(255,255,255,0.25);
-  border-radius: 5px;
-  margin-top: 2px;
-}
-
-#journey-fill {
-  height: 100%;
-  width: 0%;
-  background: linear-gradient(90deg, var(--col-accent), var(--col-green));
-  border-radius: 5px;
-}
-
-/* Ícone da moeda no HUD: sprite pixel da moeda (canvas). */
-#hud-coin-icon {
-  width: 16px;
-  height: 16px;
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
-  vertical-align: -2px;
-}
-
-/* Milho da barra da jornada: sprite pixel (canvas). */
-#journey-corn {
-  position: absolute;
-  top: -9px;
-  left: 0%;
-  width: 14px;
-  height: 16px;
-  image-rendering: pixelated;
-  image-rendering: crisp-edges;
-  transform: translateX(-50%);
-  filter: drop-shadow(0 1px 2px rgba(0,0,0,0.8));
-}
 
 /* ── SELEÇÃO DE PERSONAGEM / ACESSÓRIO (MENU) ───────────── */
 /* O menu pode crescer com as grades — rola no celular. */
@@ -611,42 +579,17 @@ html, body {
 }
 
 /* ============================================================
-   RETRÔ SNES (2026-12-07) — pixel art, scanlines, fonte 16-bit
+   PIXEL ART 16-BIT — fonte e bordas arcade, sem overlay CRT
    ============================================================ */
 
 :root {
   --font-pixel: 'Press Start 2P', monospace;
 }
 
-/* Canvas 3D ampliado com nearest-neighbor: o pixel grande aparece. */
+/* O passe WebGL já amplia 240×426 com nearest; isto é só uma trava extra. */
 #gameCanvas {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
-}
-
-/* Scanlines + vinheta CRT sobre o jogo (não clicáveis, só visual).
-   Suaves (0.08): na 1ª captura as linhas estavam pesadas demais e
-   brigavam com o pixel ampliado. */
-#crt-scanlines {
-  position: fixed;
-  inset: 0;
-  z-index: 5;
-  pointer-events: none;
-  background: repeating-linear-gradient(
-    to bottom,
-    rgba(0, 0, 0, 0) 0px,
-    rgba(0, 0, 0, 0) 2px,
-    rgba(0, 0, 0, 0.08) 3px,
-    rgba(0, 0, 0, 0.08) 4px
-  );
-}
-
-#crt-vignette {
-  position: fixed;
-  inset: 0;
-  z-index: 5;
-  pointer-events: none;
-  background: radial-gradient(ellipse at center, rgba(0,0,0,0) 55%, rgba(0,0,0,0.35) 100%);
 }
 
 /* Títulos, HUD e botões em fonte pixel 16-bit. */
@@ -673,20 +616,13 @@ html, body {
   line-height: 1.6;
 }
 
-#phase-badge {
-  font-size: 0.6rem;
-  padding: 6px 12px;
-  border-radius: 0;
-  border: 3px solid var(--col-accent);
-  box-shadow: 0 3px 0 rgba(0,0,0,0.6);
-}
-
-#hud-coins { font-size: 0.85rem; }
-#hud-distance { font-family: var(--font-pixel); font-size: 0.55rem; }
-#hud-score { font-size: 0.55rem; }
-#hud-score span { font-size: 0.8rem; }
-#journey-label { font-family: var(--font-pixel); font-size: 0.45rem; }
-#phase-desc { font-family: var(--font-pixel); font-size: 0.5rem; line-height: 1.6; }
+#phase-badge { font-size: 0.64rem; }
+#hud-coins { font-size: 0.9rem; }
+#hud-distance { font-family: var(--font-pixel); font-size: 0.62rem; }
+#hud-score { font-size: 0.52rem; }
+#hud-score span { font-size: 0.82rem; }
+#journey-label { font-family: var(--font-pixel); font-size: 0.42rem; line-height: 1.4; }
+#phase-desc { font-family: var(--font-pixel); font-size: 0.46rem; line-height: 1.45; }
 
 /* Botões com borda grossa e sombra dura estilo 16-bit. */
 .btn-primary {
