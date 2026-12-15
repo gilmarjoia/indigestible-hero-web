@@ -60,6 +60,9 @@ export class SceneManager {
         this.camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 300);
         this.camera.position.set(0, 3, -6);
         this.camera.lookAt(0, 1, 10);
+        // A câmera entra na cena: a moldura da mandíbula da Boca
+        // (dentes superiores em primeiro plano) é filha dela.
+        this.scene.add(this.camera);
         this._targetCamPos = new THREE.Vector3(0, 3, -6);
 
         // ─── Luzes ───
@@ -93,7 +96,7 @@ export class SceneManager {
         // Módulo independente do bioma Boca (língua ondulante,
         // mandíbula que mastiga, saliva). Ativado só na Boca — os
         // outros biomas usam o cenário genérico acima.
-        this.bocaModule = new BocaModule(this.scene);
+        this.bocaModule = new BocaModule(this.scene, this.camera);
 
         this.setBiome('boca');
 
@@ -519,12 +522,13 @@ export class SceneManager {
 
         this.scene.fog.color.setHex(colors.fog);
         // Fundo = fog escurecido: o túnel some num vermelho profundo.
-        // Boca cartoon: fundo ainda mais escuro (a garganta some no
-        // escuro no centro, como na imagem de referência) e fog um
-        // pouco mais leve para as cores saturadas aparecerem.
+        // Boca (correção visual 2026-12-15): fundo quase preto (a
+        // garganta desenhada cuida da profundidade) e fog BEM leve —
+        // o fog forte lavava a paleta pixel art num gradiente suave,
+        // que a direção de arte proíbe. Os outros biomas não mudam.
         this.scene.background.setHex(colors.fog);
-        this.scene.background.multiplyScalar(biome === 'boca' ? 0.28 : 0.55);
-        this.scene.fog.density = biome === 'boca' ? 0.0125 : 0.01;
+        this.scene.background.multiplyScalar(biome === 'boca' ? 0.18 : 0.55);
+        this.scene.fog.density = biome === 'boca' ? 0.0055 : 0.01;
         this.hemiLight.color.setHex(colors.ambient);
         this.ambientLight.intensity = cfg.lightLevel ? cfg.lightLevel * 0.22 : 0.3;
         this.dirLight.intensity = 1.2;
@@ -557,6 +561,9 @@ export class SceneManager {
         // e a antiga decoração de molares soltos. Nos outros biomas,
         // o cenário genérico volta exatamente como era.
         const isBoca = biome === 'boca';
+        // Na Boca o túnel genérico some: paredes, céu da boca e
+        // garganta são do BocaModule (composição da referência).
+        if (this.tunnel) this.tunnel.visible = !isBoca;
         if (this.track) this.track.visible = !isBoca;
         if (this.rings) this.rings.visible = !isBoca;
         if (this.papillae) this.papillae.visible = !isBoca;

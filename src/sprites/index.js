@@ -18,6 +18,7 @@ import { composeCorn, CORN_FRAMES } from './cornComposer.js';
 import { CORN_W, CORN_H } from './corn.js';
 import { OBSTACLES, OBSTACLE_PALETTE, COIN_MAP } from './obstacles.js';
 import { FLOOR_TILE, WALL_TILE, BOCA_FLOOR_TILE, BOCA_WALL_TILE, BIOME_TILE_PALETTES, TILE_W, TILE_H } from './tiles.js';
+import { BOCA_SCENE_MAPS, BOCA_SCENE_REPEAT } from './bocaScene.js';
 
 export const PIXEL_W = CORN_W;
 export const PIXEL_H = CORN_H;
@@ -111,6 +112,24 @@ export function getTileTexture(biome, kind) {
         }, { repeat: true }));
     }
     return _tileTexCache.get(key);
+}
+
+// ─── Cenário da Boca (correção visual 2026-12-15) ───────────
+const _bocaSceneTexCache = new Map();
+
+/**
+ * Textura de um elemento do cenário da Boca (língua, molar, dente
+ * superior, parede, céu da boca, garganta, arco — ver bocaScene.js).
+ * Mapas gerados em dados de texto, NearestFilter como todo o resto.
+ */
+export function getBocaSceneTexture(name) {
+    if (!_bocaSceneTexCache.has(name)) {
+        const def = BOCA_SCENE_MAPS[name];
+        _bocaSceneTexCache.set(name, _textureFromMap(def, {
+            repeat: !!BOCA_SCENE_REPEAT[name],
+        }));
+    }
+    return _bocaSceneTexCache.get(name);
 }
 
 // ─── Sprites THREE ──────────────────────────────────────────

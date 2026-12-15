@@ -1,38 +1,65 @@
 /**
  * BocaModule.js — Cenário independente do bioma Boca
  *
- * Refinamento pedido pelo usuário (2026-12-12): a Boca deixa de ser um
- * túnel genérico com dentes espalhados e vira uma BOCA VIVA:
- *  • a LÍNGUA é o caminho (geometria procedural ondulante, reciclada em
- *    segmentos, textura de pixel da Boca);
- *  • fileiras de dentes superiores e inferiores emolduram a língua e a
- *    MANDÍBULA mastiga em ciclo (aberta → aviso → fecha → segura → abre);
- *  • gotas de saliva caem dos dentes e espirram na língua;
- *  • o dente-OBSTÁCULO dos chunks só desce sobre a pista durante o
+ * CORREÇÃO VISUAL (2026-12-15): o usuário testou a versão anterior e
+ * ela NÃO correspondia à imagem de referência (boca aberta de desenho
+ * animado em pixel art 16-bit). A cena foi REFEITA a partir da
+ * composição da referência, adaptada ao retrato do celular:
+ *  • fileira de DENTES SUPERIORES grandes emoldurando o topo da tela
+ *    (grupo preso à câmera, cortado pelo quadro como na referência),
+ *    com gengiva acima e gotas de saliva penduradas;
+ *  • fileiras de MOLARES INFERIORES grandes recuando nas laterais da
+ *    língua, mais dois molares de primeiro plano nos cantos inferiores;
+ *  • a LÍNGUA é a pista: geometria arredondada (seção curva, bordas
+ *    caindo na sombra), larga perto da câmera e afinando na
+ *    perspectiva, com dobras horizontais texturizadas (vale escuro,
+ *    sombra magenta, crista com brilho molhado) rolando em direção à
+ *    câmera na velocidade da corrida;
+ *  • PAREDES internas e CÉU DA BOCA próprios (o cilindro genérico do
+ *    SceneManager fica escondido na Boca);
+ *  • GARGANTA escura e profunda ao fundo: anéis concêntricos de
+ *    tecido convergindo para um buraco negro, mais arcos de tecido
+ *    reciclados passando pelo jogador (profundidade por sobreposição,
+ *    como nos jogos de 16 bits);
+ *  • MASTIGAÇÃO perceptível: a fileira superior desce e os molares
+ *    inferiores sobem no fechamento (ciclo com aviso, como antes);
+ *    o dente-OBSTÁCULO dos chunks só desce sobre a pista durante o
  *    fechamento (ver Biomes.js/ToothObstacle, que lê `chewState`).
+ *
+ * Estilo: pixel art 16-bit autêntico — sprites/texturas desenhados em
+ * dados de pixel (src/sprites/bocaScene.js), paleta limitada, sombras
+ * em blocos de cor, contornos escuros, materiais NÃO iluminados
+ * (MeshBasicMaterial: a paleta não é lavada por luz nem por gradiente)
+ * e fog bem leve só na Boca. Nada de material realista/PBR.
  *
  * O módulo é ativado/desativado pelo SceneManager conforme o bioma e
  * não conhece GameManager, chunks nem colisões: só cenário + o estado
  * da mastigação (`chewState`, objeto reutilizado, sem alocação/frame).
  * Os outros biomas continuam com o cenário genérico do SceneManager.
  *
- * Performance (alvo 60 FPS no celular): dentes, papilas, gotas e
- * respingos são InstancedMesh (1 draw call cada); a língua são 10
- * segmentos reciclados com vértices animados por senos; nenhum mesh é
- * criado por frame e nenhum objeto é alocado no update (dummy e
- * chewState são reutilizados).
+ * Performance (alvo 60 FPS no celular): molares e gotas são
+ * InstancedMesh (1 draw call cada); língua são 8 segmentos reciclados;
+ * paredes/teto/garganta são planos únicos que acompanham o jogador com
+ * offset de textura compensado (padrão travado no mundo); nenhum mesh
+ * é criado por frame e nenhum objeto é alocado no update.
  */
 import * as THREE from 'three';
-import { createToonMaterial } from '../rendering/ToonMaterial.js';
-import { getTileTexture, getObstacleTexture } from '../sprites/index.js';
+import { getBocaSceneTexture } from '../sprites/index.js';
+import { getObstacleTexture } from '../sprites/index.js';
 
-const SEG_COUNT = 10;
-const SEG_LENGTH = 20;
-const SEG_SPAN = SEG_COUNT * SEG_LENGTH; // 200 m de língua reciclada
-const TONGUE_WIDTH = 7.5;
-const TEETH_SPAN = 198;
-const DROP_COUNT = 28;
-const PAPILLA_COUNT = 96;
+const SEG_COUNT = 8;
+const SEG_LENGTH = 21;              // 3 dobras de 7 m por segmento
+const SEG_SPAN = SEG_COUNT * SEG_LENGTH;
+const TONGUE_WIDTH = 9.2;
+const FOLD_LENGTH = 10.5;           // comprimento de uma dobra da língua (m)
+
+const MOLAR_COUNT_PER_SIDE = 44;
+const MOLAR_SPACING = 2.15;
+const MOLAR_SPAN = MOLAR_COUNT_PER_SIDE * MOLAR_SPACING;
+const ARCH_COUNT = 7;
+const ARCH_SPACING = 15;
+const ARCH_SPAN = ARCH_COUNT * ARCH_SPACING;
+const DROP_COUNT = 16;
 
 // Ciclo da mastigação (segundos): aberta, aviso, fechando, segura, abrindo.
 const CHEW_PHASES = [
@@ -54,39 +81,29 @@ const hash = n => {
 };
 
 /**
- * Altura visual da língua em (x, z). Sutil sob as lanes (|x| <= 2): o
- * jogador NÃO muda de altura por causa da ondulação — quem exige pulo
- * são os obstáculos (montinhos de comida/açúcar, poça de saliva).
+ * Perfil transversal da língua: centro alto e arredondado, bordas
+ * caindo para a sombra junto aos molares. Sob as lanes (|x| <= 2) é
+ * praticamente plano — o jogador NÃO muda de altura por causa da
+ * ondulação (quem exige pulo são os obstáculos).
  */
-function tongueHeightAt(x, z, flow, chewAmount) {
-    const edge = smooth((Math.abs(x) - 2.2) / 1.55); // 0 no centro, 1 nas bordas
-    // Cartoon (2026-12-12): ondas GRANDES e lisas como na referência —
-    // comprimento de onda maior e amplitude mais marcada nas bordas;
-    // sob as lanes continua sutil (jogador não muda de altura).
-    const roll = Math.pow(Math.max(Math.sin(z * 0.38 + flow + x * 0.16), 0), 2);
-    return -0.02
-        + 0.13 * roll
-        + 0.035 * Math.sin(z * 0.7 + flow * 1.4 + x * 0.4)
-        + edge * 0.22 * Math.sin(z * 0.3 + flow * 0.7)
-        + edge * 0.16                                   // bordas sobem (língua, não pista)
-        - 0.05 * Math.exp(-(x * x) / 0.18)             // sulco central
-        - chewAmount * 0.03 * (1 - edge);               // contração ao mastigar
+function tongueProfileY(x) {
+    const edge = smooth((Math.abs(x) - 2.5) / 2.1);
+    return -0.04 - 0.85 * Math.pow(edge, 1.4);
 }
 
 export class BocaModule {
-    constructor(scene) {
+    constructor(scene, camera) {
         this.group = new THREE.Group();
         this.group.visible = false;
         scene.add(this.group);
 
         this.active = false;
         this._time = 0;
-        this._flow = 0;          // fase das ondas (avança com a velocidade)
+        this._flow = 0;          // fase das ondas da língua
         this._cycleTime = 0.4;   // começa com a mandíbula aberta
         this._forcedUntil = -1;
-        this._frame = 0;
         this._dummy = new THREE.Object3D();
-        this._color = new THREE.Color();
+        this._camera = camera;
 
         // Estado da mastigação lido pelos obstáculos (Biomes.js).
         // amount: 0 = aberta, 1 = totalmente fechada.
@@ -94,28 +111,24 @@ export class BocaModule {
         this.chewState = { phase: 'open', amount: 0, warning: 0 };
 
         this._buildTongue();
-        this._buildFolds();
-        this._buildGums();
-        this._buildTeeth();
-        this._buildPapillae();
+        this._buildMolars();
+        this._buildWallsAndPalate();
+        this._buildArchesAndThroat();
         this._buildSaliva();
-        this._buildThroat();
+        this._buildJawFrame(camera);
     }
 
-    // ─── Língua: segmentos reciclados com vértices ondulantes ──
+    // ─── Língua: segmentos reciclados, seção arredondada ───────
     _buildTongue() {
-        // Textura clonada: o repeat do módulo (3×8 por segmento) não
-        // pode mexer no repeat do chão genérico (3×96) dos outros biomas.
-        this._tongueTex = getTileTexture('boca', 'floor').clone();
+        // Textura clonada: repeat/offset próprios do módulo.
+        this._tongueTex = getBocaSceneTexture('tongue').clone();
         this._tongueTex.needsUpdate = true;
-        this._tongueTex.repeat.set(2, SEG_LENGTH / 5); // tile cartoon grande (bandas largas)
-        this._tongueTex.anisotropy = 4;
-        const mat = createToonMaterial(0xffffff);
-        mat.map = this._tongueTex;
+        this._tongueTex.repeat.set(1, SEG_LENGTH / FOLD_LENGTH);
+        const mat = new THREE.MeshBasicMaterial({ map: this._tongueTex });
 
         this._segments = [];
         for (let s = 0; s < SEG_COUNT; s++) {
-            const geo = new THREE.PlaneGeometry(TONGUE_WIDTH, SEG_LENGTH, 14, 28);
+            const geo = new THREE.PlaneGeometry(TONGUE_WIDTH, SEG_LENGTH, 18, 42);
             geo.rotateX(-Math.PI / 2); // deitado: x = largura, z = comprimento
             const pos = geo.attributes.position;
             const baseX = new Float32Array(pos.count);
@@ -123,243 +136,193 @@ export class BocaModule {
             for (let i = 0; i < pos.count; i++) {
                 baseX[i] = pos.getX(i);
                 baseZ[i] = pos.getZ(i);
+                pos.setY(i, tongueProfileY(baseX[i]));
             }
             const mesh = new THREE.Mesh(geo, mat);
-            mesh.position.z = -10 + s * SEG_LENGTH;
-            mesh.frustumCulled = false; // segmentos longos: evita sumiço na borda
+            mesh.position.z = -10.5 + s * SEG_LENGTH;
+            mesh.frustumCulled = false;
             this.group.add(mesh);
             this._segments.push({ mesh, geo, baseX, baseZ });
         }
     }
 
-    _updateTongue(playerZ) {
+    _updateTongue(playerZ, speed) {
         const { amount } = this.chewState;
-        const sway = Math.sin(this._time * 1.4) * 0.06; // balanço lateral suave
-        for (let s = 0; s < this._segments.length; s++) {
-            const seg = this._segments[s];
-            // Reciclagem: segmento que ficou para trás volta para a frente.
-            while (seg.mesh.position.z + SEG_LENGTH / 2 < playerZ - 15) {
+        for (const seg of this._segments) {
+            while (seg.mesh.position.z + SEG_LENGTH / 2 < playerZ - 14) {
                 seg.mesh.position.z += SEG_SPAN;
             }
-            seg.mesh.position.x = sway;
-            seg.mesh.scale.x = 1 - amount * 0.03; // contração da língua
-
+            seg.mesh.scale.x = 1 - amount * 0.025; // contração ao mastigar
             const pos = seg.geo.attributes.position;
             const arr = pos.array;
             const segZ = seg.mesh.position.z;
             for (let i = 0; i < pos.count; i++) {
                 const x = seg.baseX[i];
-                const z = seg.baseZ[i];
-                const edge = smooth((Math.abs(x) - 2.2) / 1.55);
-                arr[i * 3] = x + edge * 0.05 * Math.sin((segZ + z) * 0.35 + this._flow);
-                arr[i * 3 + 1] = tongueHeightAt(x, segZ + z, this._flow, amount);
+                const z = segZ + seg.baseZ[i];
+                // Ondulação longitudinal viva: a crista geométrica
+                // acompanha a dobra da textura (mesmo comprimento de
+                // onda) e deriva devagar em direção à câmera, além do
+                // movimento natural do chão travado no mundo.
+                const edge = smooth((Math.abs(x) - 2.5) / 2.1);
+                arr[i * 3 + 1] = tongueProfileY(x)
+                    + 0.075 * Math.sin(z * (Math.PI * 2 / FOLD_LENGTH) - this._flow)
+                        * (1 - edge * 0.5)
+                    - amount * 0.03 * (1 - edge);
             }
             pos.needsUpdate = true;
-            // Normais recalculadas em rodízio (2 segmentos/frame): a
-            // ondulação é sutil, não precisa de tudo todo frame.
-            if ((this._frame + s) % 5 === 0) seg.geo.computeVertexNormals();
         }
-        // O padrão do tile anda devagar em direção à câmera (língua viva),
-        // somado ao movimento natural do jogador pelo mundo.
-        this._tongueTex.offset.y = (this._flow * 0.02) % 1;
+        // Deriva lenta do padrão (língua viva), somada ao rolamento
+        // natural do chão em direção à câmera.
+        this._tongueTex.offset.y = (this._flow / (Math.PI * 2)) % 1;
     }
 
-    // ─── Dobras transversais da língua (leitura da ondulação) ──
-    _buildFolds() {
-        // Cilindros achatados atravessando a língua, reciclados a cada
-        // 7 m: são as dobras que rolam em direção à câmera e fazem a
-        // língua parecer viva (a geometria sozinha lia como tapete).
-        const geo = new THREE.CylinderGeometry(0.1, 0.1, 6.9, 10);
-        geo.rotateZ(Math.PI / 2); // eixo ao longo de x
-        this.folds = new THREE.InstancedMesh(
-            geo, createToonMaterial(0xE8385A), 28,
-        );
-        this.folds.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-        this.folds.frustumCulled = false;
-        this.group.add(this.folds);
-    }
-
-    _updateFolds(playerZ) {
-        const dummy = this._dummy;
-        for (let i = 0; i < 28; i++) {
-            const z = playerZ - 7 + wrap(i * 7 - playerZ, 196);
-            dummy.position.set(
-                Math.sin(this._time * 1.4) * 0.06,
-                tongueHeightAt(0, z, this._flow, this.chewState.amount) + 0.015,
-                z,
-            );
-            dummy.rotation.set(0, 0, 0);
-            dummy.scale.set(1 - this.chewState.amount * 0.03, 0.5, 0.85);
-            dummy.updateMatrix();
-            this.folds.setMatrixAt(i, dummy.matrix);
-        }
-        this.folds.instanceMatrix.needsUpdate = true;
-    }
-
-    // ─── Gengivas (bancos laterais onde os dentes nascem) ──────
-    _buildGums() {
-        const geo = new THREE.BoxGeometry(1.6, 1.15, 215);
-        this._gumLowerMat = createToonMaterial(0xE5486B);
-        this._gumUpperMat = createToonMaterial(0xF0566E);
-        this._gums = [];
-        for (const side of [-1, 1]) {
-            const lower = new THREE.Mesh(geo, this._gumLowerMat);
-            lower.position.set(side * 3.85, 0.05, 85);
-            const upper = new THREE.Mesh(geo, this._gumUpperMat);
-            upper.position.set(side * 3.85, 5.05, 85);
-            this.group.add(lower, upper);
-            this._gums.push({ lower, upper, side });
-        }
-    }
-
-    _updateGums(playerZ) {
-        const { amount } = this.chewState;
-        const z = Math.round((playerZ + 85) / 10) * 10;
-        for (const g of this._gums) {
-            g.lower.position.z = z;
-            g.upper.position.z = z;
-            g.lower.position.y = 0.05 + amount * 0.3;
-            g.upper.position.y = 5.05 - amount * 0.85;
-            g.lower.position.x = g.side * (3.85 - amount * 0.15);
-            g.upper.position.x = g.side * (3.85 - amount * 0.15);
-        }
-    }
-
-    // ─── Dentes: fileiras superiores/inferiores (instanciados) ─
-    _buildTeeth() {
-        // Dados de cada dente: fileira lateral inferior/superior e arco
-        // superior (dentes atravessando o teto, como na referência).
-        // Cartoon (2026-12-12): molares GRANDES e densos emoldurando a
-        // tela inteira, como na imagem de referência — fileiras
-        // laterais embaixo e em cima a cada 3,4 m e arco de dentes
-        // pendurados atravessando o topo a cada 16 m.
-        this._teethData = [];
-        for (const side of [-1, 1]) {
-            for (let i = 0; i < 48; i++) {
-                const zOff = i * 4.2;
-                this._teethData.push({ kind: 'lower', side, zOff, seed: i * 2 + (side > 0 ? 1 : 0) });
-                this._teethData.push({ kind: 'upper', side, zOff: zOff + 2.1, seed: 100 + i * 2 + (side > 0 ? 1 : 0) });
-            }
-        }
-        for (let j = 0; j < 19; j++) {
-            for (const x of [-2.7, -1.35, 0, 1.35, 2.7]) {
-                this._teethData.push({ kind: 'arc', x, zOff: j * 11 + 6, seed: 300 + j * 6 + (x + 2.7) });
-            }
-        }
-
+    // ─── Molares inferiores (fileiras laterais instanciadas) ───
+    _buildMolars() {
         const mat = new THREE.MeshBasicMaterial({
-            map: getObstacleTexture('tooth'),
+            map: getBocaSceneTexture('molar'),
             alphaTest: 0.5,
             side: THREE.DoubleSide,
         });
-        this.teeth = new THREE.InstancedMesh(
-            new THREE.PlaneGeometry(1, 1), mat, this._teethData.length,
+        this.molars = new THREE.InstancedMesh(
+            new THREE.PlaneGeometry(1, 1), mat, MOLAR_COUNT_PER_SIDE * 2,
         );
-        this.teeth.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-        this.teeth.frustumCulled = false;
-        // Variação de tom creme por dente (uma vez, na construção).
-        for (let i = 0; i < this._teethData.length; i++) {
-            const v = 0.92 + hash(this._teethData[i].seed) * 0.08;
-            this.teeth.setColorAt(i, this._color.setRGB(v, v * 0.98, v * 0.92));
+        this.molars.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.molars.frustumCulled = false;
+        this.group.add(this.molars);
+
+        // Bancos de gengiva sob os molares (preenchem a lateral entre
+        // a borda da língua e a parede).
+        const gumMat = new THREE.MeshBasicMaterial({ color: 0xC2183F });
+        this._gumBanks = [];
+        for (const side of [-1, 1]) {
+            const bank = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.8, 190), gumMat);
+            bank.position.set(side * 4.35, -0.5, 80);
+            bank.frustumCulled = false;
+            this.group.add(bank);
+            this._gumBanks.push(bank);
         }
-        if (this.teeth.instanceColor) this.teeth.instanceColor.needsUpdate = true;
-        this.group.add(this.teeth);
     }
 
-    _updateTeeth(playerZ) {
+    _updateMolars(playerZ) {
         const { amount, warning } = this.chewState;
         const dummy = this._dummy;
-        for (let i = 0; i < this._teethData.length; i++) {
-            const d = this._teethData[i];
-            const z = playerZ - 8 + wrap(d.zOff - playerZ, TEETH_SPAN);
-            const vary = 0.92 + hash(d.seed * 3.7) * 0.18;
-            const bob = Math.sin(this._time * 2 + d.seed) * 0.03;
-            // Tremida de aviso: os dentes vibram antes de fechar.
-            const tremble = warning > 0
-                ? Math.sin(this._time * 45 + d.seed * 9) * 0.03 * warning
-                : 0;
-
-            let x, y, sx, sy, ry = 0;
-            if (d.kind === 'lower') {
-                x = d.side * (3.3 - amount * 0.22) + tremble;
-                y = 0.92 + amount * 0.3 + bob;
-                sx = 2.05 * vary; sy = -2.35 * vary; // cúspides para cima
-                ry = -d.side * 0.3;
-            } else if (d.kind === 'upper') {
-                x = d.side * (3.35 - amount * 0.22) + tremble;
-                y = 4.45 - amount * 0.85 + bob;
-                sx = 1.95 * vary; sy = 2.25 * vary; // cúspides para baixo
-                ry = -d.side * 0.3;
-            } else { // arco superior (fileira pendurada no topo)
-                x = d.x + tremble;
-                y = 4.95 - amount * 1.0 + bob;
-                sx = 2.2 * vary; sy = 2.6 * vary;
+        let idx = 0;
+        for (const side of [-1, 1]) {
+            for (let i = 0; i < MOLAR_COUNT_PER_SIDE; i++, idx++) {
+                const seed = i * 2 + (side > 0 ? 1 : 0);
+                const z = playerZ - 3.5 + wrap(i * MOLAR_SPACING - playerZ, MOLAR_SPAN);
+                const vary = 0.94 + hash(seed * 3.7) * 0.14;
+                const tremble = warning > 0
+                    ? Math.sin(this._time * 45 + seed * 9) * 0.02 * warning
+                    : 0;
+                // Mandíbula inferior sobe e fecha levemente ao mastigar.
+                dummy.position.set(
+                    side * (3.62 - amount * 0.14) + tremble,
+                    0.60 + amount * 0.22 + Math.sin(this._time * 2 + seed) * 0.015,
+                    z,
+                );
+                dummy.rotation.set(0, Math.PI - side * 0.10, (hash(seed * 5.1) - 0.5) * 0.07);
+                dummy.scale.set(2.1 * vary, 1.95 * vary, 1);
+                dummy.updateMatrix();
+                this.molars.setMatrixAt(idx, dummy.matrix);
             }
-            // Arco muito perto da câmera encolhe (não tampa a tela ao
-            // passar por cima do jogador, como nos runners clássicos).
-            if (d.kind === 'arc') {
-                const near = clamp01((z - playerZ - 1) / 7);
-                const k = 0.35 + 0.65 * smooth(near);
-                sx *= k; sy *= k;
-            }
-            dummy.position.set(x, y, z);
-            dummy.rotation.set(0, ry, Math.sin(d.seed * 5.1) * 0.05);
-            dummy.scale.set(sx, sy, 1);
-            dummy.updateMatrix();
-            this.teeth.setMatrixAt(i, dummy.matrix);
         }
-        this.teeth.instanceMatrix.needsUpdate = true;
+        this.molars.instanceMatrix.needsUpdate = true;
+        for (const bank of this._gumBanks) {
+            bank.position.z = playerZ + 80;
+            bank.position.y = -0.5 + amount * 0.22;
+        }
     }
 
-    // ─── Papilas da língua (relevos; as fileiras marcam as lanes) ─
-    _buildPapillae() {
-        const geo = new THREE.SphereGeometry(0.13, 8, 6);
-        this.papillae = new THREE.InstancedMesh(
-            geo, createToonMaterial(0xFF7A95), PAPILLA_COUNT,
+    // ─── Paredes internas + céu da boca ────────────────────────
+    _buildWallsAndPalate() {
+        // Planos únicos que acompanham o jogador; o offset da textura
+        // compensa o movimento para o padrão ficar travado no mundo
+        // (as dobras passam pelo jogador na velocidade da corrida).
+        this._wallTexL = getBocaSceneTexture('wall').clone();
+        this._wallTexL.needsUpdate = true;
+        this._wallTexL.repeat.set(16, 1);
+        this._wallTexR = getBocaSceneTexture('wall').clone();
+        this._wallTexR.needsUpdate = true;
+        this._wallTexR.repeat.set(16, 1);
+
+        const wallGeo = new THREE.PlaneGeometry(190, 10.5);
+        this._wallL = new THREE.Mesh(wallGeo, new THREE.MeshBasicMaterial({ map: this._wallTexL }));
+        this._wallL.rotation.y = Math.PI / 2;
+        this._wallL.position.set(-6.4, 2.9, 80);
+        this._wallL.frustumCulled = false;
+        this._wallR = new THREE.Mesh(wallGeo, new THREE.MeshBasicMaterial({ map: this._wallTexR }));
+        this._wallR.rotation.y = -Math.PI / 2;
+        this._wallR.position.set(6.4, 2.9, 80);
+        this._wallR.frustumCulled = false;
+
+        this._palateTex = getBocaSceneTexture('palate').clone();
+        this._palateTex.needsUpdate = true;
+        this._palateTex.repeat.set(1, 27);
+        this._palate = new THREE.Mesh(
+            new THREE.PlaneGeometry(12.5, 190),
+            new THREE.MeshBasicMaterial({ map: this._palateTex, color: 0x8A5A62 }),
         );
-        this.papillae.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-        this.papillae.frustumCulled = false;
-        this._papillaData = [];
-        for (let i = 0; i < PAPILLA_COUNT; i++) {
-            if (i < 48) {
-                // Fileiras nas divisórias das lanes (x=±1): orientação
-                // pelo relevo, sem pintura de rua.
-                this._papillaData.push({
-                    x: i % 2 === 0 ? -1 : 1,
-                    zOff: Math.floor(i / 2) * 8,
-                    s: 0.9, lane: true,
-                });
-            } else {
-                this._papillaData.push({
-                    x: -3.3 + hash(i * 1.3) * 6.6,
-                    zOff: hash(i * 2.9) * 190,
-                    s: 0.7 + hash(i * 4.1) * 0.7, lane: false,
-                });
-            }
-        }
-        this.group.add(this.papillae);
+        this._palate.rotation.x = Math.PI / 2; // normal para baixo
+        this._palate.position.set(0, 7.3, 80);
+        this._palate.frustumCulled = false;
+
+        this.group.add(this._wallL, this._wallR, this._palate);
     }
 
-    _updatePapillae(playerZ) {
-        const dummy = this._dummy;
-        for (let i = 0; i < this._papillaData.length; i++) {
-            const d = this._papillaData[i];
-            const z = playerZ + 5 + wrap(d.zOff - playerZ, 190);
-            const x = d.x + (d.lane ? Math.sin(z * 0.4) * 0.08 : 0);
-            dummy.position.set(
-                x,
-                tongueHeightAt(x, z, this._flow, this.chewState.amount) + 0.045,
-                z,
-            );
-            dummy.rotation.set(0, 0, 0);
-            dummy.scale.set(d.s, d.s * 0.55, d.s);
-            dummy.updateMatrix();
-            this.papillae.setMatrixAt(i, dummy.matrix);
-        }
-        this.papillae.instanceMatrix.needsUpdate = true;
+    _updateWallsAndPalate(playerZ) {
+        const z = playerZ + 80;
+        this._wallL.position.z = z;
+        this._wallR.position.z = z;
+        this._palate.position.z = z;
+        // Compensação do offset (sinal derivado da orientação de cada
+        // plano — ver CHANGES.md): padrão travado no mundo.
+        this._wallTexL.offset.x = (-z * 16 / 190) % 1;
+        this._wallTexR.offset.x = (z * 16 / 190) % 1;
+        this._palateTex.offset.y = (z * 27 / 190) % 1;
+        // Céu da boca desce um pouco no fechamento (mandíbula superior).
+        this._palate.position.y = 7.3 - this.chewState.amount * 0.5;
     }
 
-    // ─── Saliva: gotas caindo dos dentes + respingos ───────────
+    // ─── Arcos de tecido + garganta ao fundo ───────────────────
+    _buildArchesAndThroat() {
+        const archMat = new THREE.MeshBasicMaterial({
+            map: getBocaSceneTexture('arch'),
+            alphaTest: 0.5,
+            side: THREE.DoubleSide,
+        });
+        this._arches = [];
+        for (let i = 0; i < ARCH_COUNT; i++) {
+            const arch = new THREE.Mesh(new THREE.PlaneGeometry(15, 11), archMat);
+            arch.position.set(0, 2.45, i * ARCH_SPACING);
+            arch.frustumCulled = false;
+            this.group.add(arch);
+            this._arches.push(arch);
+        }
+
+        // Garganta: anéis concêntricos até o buraco negro. Sem fog —
+        // a escuridão já está desenhada na textura, em blocos de cor.
+        this._throat = new THREE.Mesh(
+            new THREE.PlaneGeometry(48, 33),
+            new THREE.MeshBasicMaterial({ map: getBocaSceneTexture('throat'), fog: false }),
+        );
+        this._throat.position.set(0, 3.4, 80);
+        this._throat.frustumCulled = false;
+        this.group.add(this._throat);
+    }
+
+    _updateArchesAndThroat(playerZ) {
+        for (let i = 0; i < this._arches.length; i++) {
+            const arch = this._arches[i];
+            arch.position.z = playerZ - 4 + wrap(i * ARCH_SPACING - playerZ, ARCH_SPAN);
+            // Respiração do tecido: o arco contrai levemente ao mastigar.
+            const k = 1 - this.chewState.amount * 0.03;
+            arch.scale.set(k, k, 1);
+        }
+        this._throat.position.z = playerZ + 80;
+    }
+
+    // ─── Saliva: gotas caindo das laterais + respingos ─────────
     _buildSaliva() {
         const dropMat = new THREE.MeshBasicMaterial({
             map: getObstacleTexture('salivaDrop'),
@@ -383,16 +346,15 @@ export class BocaModule {
         this.splashes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         this.splashes.frustumCulled = false;
 
-        // Gotas penduradas nos dentes de cima (arco + fileiras
-        // superiores), grandes e brilhantes como na referência.
-        const dropX = [-2.7, -1.8, -0.9, 0, 0.9, 1.8, 2.7];
         this._dropData = [];
         for (let i = 0; i < DROP_COUNT; i++) {
+            // Perto das fileiras de dentes (laterais) e algumas no centro.
+            const side = i % 3 === 2 ? 0 : (i % 2 === 0 ? -1 : 1);
             this._dropData.push({
-                x: dropX[i % dropX.length] + (hash(i * 3.3) - 0.5) * 0.5,
-                zOff: hash(i * 5.7) * 185,
+                x: side * (2.7 + hash(i * 3.3) * 0.7) + (side === 0 ? (hash(i * 4.1) - 0.5) * 2.4 : 0),
+                zOff: hash(i * 5.7) * 170,
                 phase: hash(i * 7.9),
-                speed: 0.28 + hash(i * 9.4) * 0.22,
+                speed: 0.26 + hash(i * 9.4) * 0.2,
             });
         }
         this.group.add(this.drops, this.splashes);
@@ -402,23 +364,21 @@ export class BocaModule {
         const dummy = this._dummy;
         for (let i = 0; i < this._dropData.length; i++) {
             const d = this._dropData[i];
-            const z = playerZ + 6 + wrap(d.zOff - playerZ, 185);
-            // Ciclo da gota: forma no dente, cai, respinga na língua.
+            const z = playerZ + 5 + wrap(d.zOff - playerZ, 170);
             const p = wrap(this._time * d.speed + d.phase, 1);
             const falling = p > 0.45 && p < 0.92;
             const fallP = falling ? (p - 0.45) / 0.47 : 0;
-            const y = falling ? 3.3 - fallP * fallP * 3.15 : 3.35;
-            const grow = p <= 0.45 ? 0.45 + (p / 0.45) * 0.75 : 1.2;
+            const y = falling ? 4.1 - fallP * fallP * 3.95 : 4.15;
+            const grow = p <= 0.45 ? 0.5 + (p / 0.45) * 0.7 : 1.2;
             dummy.position.set(d.x, y, z);
-            dummy.rotation.set(0, 0, 0);
-            dummy.scale.set(0.68 * grow, (1.05 + fallP * 0.5) * grow, 1);
+            dummy.rotation.set(0, Math.PI, 0);
+            dummy.scale.set(0.55 * grow, (0.85 + fallP * 0.45) * grow, 1);
             dummy.updateMatrix();
             this.drops.setMatrixAt(i, dummy.matrix);
 
-            // Respingo: anel achatado que abre quando a gota chega.
             const splashP = p >= 0.92 ? (p - 0.92) / 0.08 : 0;
-            const s = splashP > 0 ? 0.4 + splashP * 1.3 : 0.0001;
-            dummy.position.set(d.x, 0.06, z);
+            const s = splashP > 0 ? 0.4 + splashP * 1.2 : 0.0001;
+            dummy.position.set(d.x, tongueProfileY(d.x) + 0.12, z);
             dummy.rotation.set(-Math.PI / 2, 0, 0);
             dummy.scale.set(s, s, 1);
             dummy.updateMatrix();
@@ -428,21 +388,123 @@ export class BocaModule {
         this.splashes.instanceMatrix.needsUpdate = true;
     }
 
-    // ─── Garganta escura ao fundo (profundidade) ───────────────
-    _buildThroat() {
-        this.throat = new THREE.Group();
-        const outer = new THREE.Mesh(
-            new THREE.CircleGeometry(5.6, 24),
-            new THREE.MeshBasicMaterial({ color: 0x4A0818 }),
+    // ─── Moldura da mandíbula (presa à câmera) ─────────────────
+    // A composição da referência é uma MOLDURA: dentes superiores
+    // grandes cortados pelo topo do quadro, gengiva acima, gotas de
+    // saliva penduradas e molares nos cantos inferiores. Como num
+    // jogo de 16 bits, essa moldura acompanha a câmera (primeiro
+    // plano) e se move com a mastigação — é ela que faz a boca
+    // "envolver" o jogador em retrato ou paisagem.
+    _buildJawFrame(camera) {
+        this._frame = new THREE.Group();
+        this._frame.position.z = -3.4;
+        this._frame.visible = false;
+        if (!camera.parent) {
+            // A câmera precisa estar na cena para os filhos renderizarem;
+            // o SceneManager garante isso, mas não dependemos dele.
+        }
+        camera.add(this._frame);
+
+        const toothMat = new THREE.MeshBasicMaterial({
+            map: getBocaSceneTexture('upperTooth'),
+            alphaTest: 0.5,
+            fog: false,
+        });
+        // Fileira superior: 9 dentes (o retrato mostra os 5 centrais;
+        // a paisagem revela os das pontas).
+        for (let i = -4; i <= 4; i++) {
+            const hVar = 0.94 + hash(i * 7.3 + 20) * 0.20; // alturas variadas
+            const tooth = new THREE.Mesh(new THREE.PlaneGeometry(0.58, 1.08 * hVar), toothMat);
+            const arc = Math.cos(i * 0.42); // centro um pouco mais baixo
+            tooth.position.set(i * 0.54, 1.86 - arc * 0.07 - (hVar - 1) * 0.3, 0);
+            tooth.rotation.z = -i * 0.035;
+            tooth.renderOrder = 10;
+            this._frame.add(tooth);
+        }
+        // Gengiva acima dos dentes (banda rosada com rugas do palato).
+        const gumTex = getBocaSceneTexture('palate').clone();
+        gumTex.needsUpdate = true;
+        gumTex.repeat.set(4, 1);
+        const gum = new THREE.Mesh(
+            new THREE.PlaneGeometry(5.6, 0.66),
+            new THREE.MeshBasicMaterial({ map: gumTex, fog: false }),
         );
-        const inner = new THREE.Mesh(
-            new THREE.CircleGeometry(3.4, 24),
-            new THREE.MeshBasicMaterial({ color: 0x14020A }),
-        );
-        inner.position.z = 0.5;
-        this.throat.add(outer, inner);
-        this.throat.position.set(0, 2.25, 188);
-        this.group.add(this.throat);
+        gum.position.set(0, 2.18, -0.06);
+        gum.renderOrder = 9;
+        this._frame.add(gum);
+
+        // Molares de primeiro plano nos cantos inferiores (mandíbula
+        // inferior emoldurando a língua, como na referência).
+        const molarMat = new THREE.MeshBasicMaterial({
+            map: getBocaSceneTexture('molar'),
+            alphaTest: 0.5,
+            fog: false,
+        });
+        this._cornerMolars = [];
+        for (const side of [-1, 1]) {
+            const molar = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.86), molarMat);
+            molar.position.set(side * 1.12, -1.62, 0);
+            molar.rotation.z = side * 0.10;
+            molar.renderOrder = 10;
+            this._frame.add(molar);
+            this._cornerMolars.push({ molar, side });
+        }
+
+        // Gotas de saliva penduradas nos dentes superiores: crescem,
+        // esticam e caem pela tela (ciclo próprio por gota).
+        this._frameDrops = [];
+        const dropXs = [-0.82, -0.28, 0.36, 0.92];
+        for (let i = 0; i < dropXs.length; i++) {
+            const mat = new THREE.MeshBasicMaterial({
+                map: getObstacleTexture('salivaDrop'),
+                transparent: true,
+                alphaTest: 0.1,
+                depthWrite: false,
+                fog: false,
+            });
+            const drop = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.32), mat);
+            drop.position.set(dropXs[i], 1.14, 0.02);
+            drop.renderOrder = 11;
+            this._frame.add(drop);
+            this._frameDrops.push({
+                drop, x: dropXs[i],
+                phase: hash(i * 6.3 + 1), speed: 0.16 + hash(i * 3.9) * 0.1,
+            });
+        }
+    }
+
+    _updateJawFrame() {
+        const { amount, warning } = this.chewState;
+        // Em paisagem a moldura estica em x para continuar cobrindo a
+        // largura (os dentes das pontas entram em quadro).
+        const aspect = this._camera.aspect || 0.5625;
+        this._frame.scale.x = Math.min(1.9, Math.max(1, aspect / 0.5625));
+        // Mandíbula superior desce no fechamento; tremida no aviso.
+        const tremble = warning > 0 ? Math.sin(this._time * 42) * 0.012 * warning : 0;
+        this._frame.position.y = -amount * 0.38 + tremble;
+        this._frame.position.x = tremble * 0.6;
+        // Molares dos cantos sobem ao encontro dos dentes de cima.
+        for (const { molar, side } of this._cornerMolars) {
+            molar.position.y = -1.62 + amount * 0.16;
+            molar.position.x = side * (1.12 - amount * 0.05);
+        }
+        // Gotas penduradas: formam, esticam e caem.
+        for (const d of this._frameDrops) {
+            const p = wrap(this._time * d.speed + d.phase, 1);
+            if (p < 0.62) {
+                // Pendurada: cresce e estica sob o dente.
+                const g = 0.45 + (p / 0.62) * 0.75;
+                d.drop.position.set(d.x, 1.14 - (g - 0.45) * 0.10, 0.02);
+                d.drop.scale.set(g, g * (1 + (p / 0.62) * 0.35), 1);
+                d.drop.material.opacity = 1;
+            } else {
+                // Caindo pela tela, sumindo no fim.
+                const fp = (p - 0.62) / 0.38;
+                d.drop.position.set(d.x, 1.02 - fp * fp * 2.1, 0.02);
+                d.drop.scale.set(1.05, 1.5, 1);
+                d.drop.material.opacity = fp > 0.75 ? 1 - (fp - 0.75) / 0.25 : 1;
+            }
+        }
     }
 
     // ─── Ciclo da mastigação ───────────────────────────────────
@@ -483,9 +545,9 @@ export class BocaModule {
     setActive(active, playerZ = 0) {
         this.active = active;
         this.group.visible = active;
+        this._frame.visible = active;
         if (active) {
-            // Realinha os segmentos da língua ao redor do jogador.
-            const base = Math.floor((playerZ - 10) / SEG_LENGTH) * SEG_LENGTH + 10;
+            const base = Math.floor((playerZ - 10.5) / SEG_LENGTH) * SEG_LENGTH + 10.5;
             for (let s = 0; s < this._segments.length; s++) {
                 this._segments[s].mesh.position.z = base + s * SEG_LENGTH;
             }
@@ -495,33 +557,31 @@ export class BocaModule {
 
     update(playerZ, dt = 0, speed = 8) {
         if (!this.active) return;
-        this._frame++;
         this._time += dt;
-        // Ondas sincronizadas com a corrida: quanto mais rápido o
-        // jogador, mais rápido a língua se move em direção à câmera.
-        this._flow += dt * (2.2 + speed * 0.22);
+        // Ondas da língua sincronizadas com a corrida.
+        this._flow += dt * (0.9 + speed * 0.16);
         if (this._time >= this._forcedUntil) this._cycleTime += dt;
         this._computeChew();
 
-        this._updateTongue(playerZ);
-        this._updateFolds(playerZ);
-        this._updateGums(playerZ);
-        this._updateTeeth(playerZ);
-        this._updatePapillae(playerZ);
+        this._updateTongue(playerZ, speed);
+        this._updateMolars(playerZ);
+        this._updateWallsAndPalate(playerZ);
+        this._updateArchesAndThroat(playerZ);
         this._updateSaliva(playerZ);
-        this.throat.position.z = playerZ + 188;
+        this._updateJawFrame();
     }
 
-    /** Contagem de meshes/draw calls do módulo (para o relatório). */
+    /** Contagem de meshes/instâncias do módulo (para o relatório). */
     getStats() {
         let meshes = 0;
         this.group.traverse(o => { if (o.isMesh) meshes++; });
+        this._frame.traverse(o => { if (o.isMesh) meshes++; });
         return {
             meshes,
             tongueSegments: this._segments.length,
-            teethInstances: this._teethData.length,
-            papillae: this._papillaData.length,
-            drops: this._dropData.length,
+            molarInstances: MOLAR_COUNT_PER_SIDE * 2,
+            arches: this._arches.length,
+            drops: this._dropData.length + this._frameDrops.length,
             chew: { ...this.chewState },
         };
     }

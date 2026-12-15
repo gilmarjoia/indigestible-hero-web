@@ -462,7 +462,7 @@ const COIN = [
 ];
 
 export const OBSTACLES = {
-    tooth: { w: 32, h: 36, rows: TOOTH, spriteW: 1.28, spriteH: 1.46, centerY: 1.3 },
+    tooth: { w: 32, h: 36, rows: TOOTH, spriteW: 1.52, spriteH: 1.72, centerY: 1.3 },
     tongue: { w: 32, h: 14, rows: TONGUE, spriteW: 1.75, spriteH: 0.77, centerY: 0.3 },
     muscleWave: { w: 48, h: 16, rows: WAVE, spriteW: 3.4, spriteH: 1.15, centerY: 1.5 },
     acidJet: { w: 16, h: 32, rows: ACID_JET, spriteW: 0.8, spriteH: 1.9, centerY: 1.0 },

@@ -21,6 +21,7 @@ import { composeCorn, CORN_FRAMES } from '../src/sprites/cornComposer.js';
 import { ACCESSORIES, ACCESSORY_PALETTE } from '../src/sprites/accessories.js';
 import { OBSTACLES, OBSTACLE_PALETTE, COIN_MAP } from '../src/sprites/obstacles.js';
 import { FLOOR_TILE, WALL_TILE, BIOME_TILE_PALETTES } from '../src/sprites/tiles.js';
+import { BOCA_SCENE_MAPS } from '../src/sprites/bocaScene.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'public', 'sprites');
@@ -138,6 +139,12 @@ for (const [biome, pals] of Object.entries(BIOME_TILE_PALETTES)) {
         track(`biomes/${biome}_${kind}.png`, mapDef);
         track(`biomes/${biome}_${kind}_preview.png`, tileRepeat(mapDef, 4));
     }
+}
+
+// Cenário da Boca (correção visual 2026-12-15): língua, dentes,
+// parede, céu da boca, garganta e arco.
+for (const [name, def] of Object.entries(BOCA_SCENE_MAPS)) {
+    track(`biomes/boca_scene_${name}.png`, def);
 }
 
 // UI: moeda + rosto/costas do milho padrão (ícones do HUD/menu).

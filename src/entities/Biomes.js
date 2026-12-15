@@ -105,6 +105,8 @@ class ToothObstacle {
         // já acontecia com a onda peristáltica. Fora da Boca (não há
         // 'tooth' em outros chunks), comportamento original.
         this.mesh = _makeSprite('tooth');
+        this._baseScaleX = this.mesh.scale.x;
+        this._baseScaleY = this.mesh.scale.y;
         this.aabb = { x: 0, y: 0, z: 0, hw: 0.4, hh: 0.7, hd: 0.4 };
         this._biome = null;
         this._baseX = 0;
@@ -124,7 +126,7 @@ class ToothObstacle {
         this._biome = ctx.biome ?? null;
         this._baseX = pos.x;
         this.mesh.position.copy(pos);
-        this.mesh.position.y = this._biome === 'boca' ? 3.65 : 1.3;
+        this.mesh.position.y = this._biome === 'boca' ? 4.35 : 1.3;
         this.mesh.visible = true;
         this.mesh.material.color.setHex(0xffffff);
         this._shadow.visible = this._biome === 'boca';
@@ -137,9 +139,13 @@ class ToothObstacle {
     update(ctx = {}) {
         if (this._biome === 'boca' && ctx.chew) {
             const { amount, warning } = ctx.chew;
-            // Recolhido (y=3,65: fundo do AABB acima do topo do pulo)
-            // → avançado sobre a pista (y=1,3, o original).
-            this.mesh.position.y = 3.65 + (1.3 - 3.65) * amount;
+            // Recolhido (y=4,35: junto ao céu da boca, fundo do AABB
+            // acima do topo do pulo) → avançado sobre a pista (y=1,3).
+            this.mesh.position.y = 4.35 + (1.3 - 4.35) * amount;
+            // Recolhido ele é menor (longe, junto ao céu da boca) e
+            // cresce ao descer sobre a pista — só visual, AABB igual.
+            const vs = 0.7 + 0.3 * amount;
+            this.mesh.scale.set(this._baseScaleX * vs, this._baseScaleY * vs, 1);
             this.mesh.position.x = this._baseX
                 + (warning > 0 ? Math.sin((ctx.time ?? 0) * 55 + this.mesh.position.z) * 0.035 * warning : 0);
             // Aviso: sombra cresce/escurece e o dente pisca em amarelo
