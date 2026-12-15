@@ -116,9 +116,9 @@ export class PlayerController {
             alphaTest: 0.5,
         });
         const sprite = new THREE.Sprite(mat);
-        // Proporção do grid 48×56. Altura visual de 1,42 m: o milho
-        // fica proeminente no alvo 240×426 sem mudar posição/AABB.
-        sprite.scale.set(1.42 * (PIXEL_W / PIXEL_H), 1.42, 1);
+        // Proporção do grid 48×56. Altura visual de 0,98 m: pequeno herói pixel-art,
+        // legível sem dominar a língua; posição/AABB não mudam.
+        sprite.scale.set(0.98 * (PIXEL_W / PIXEL_H), 0.98, 1);
         sprite.position.y = 0.16;
         sprite.center.set(0.5, 0.5);
         group.add(sprite);

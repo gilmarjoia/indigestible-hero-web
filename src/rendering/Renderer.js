@@ -1,29 +1,18 @@
 /**
- * Renderer.js — pipeline visual 2.5D em pixel art 16-bit
+ * Renderer.js — apresentação em tela cheia para a arte 2.5D da Boca
  *
- * Reconstrução do pipeline (2026-12-15):
- *  1. A cena do jogo é renderizada num THREE.WebGLRenderTarget fixo
- *     de 240×426 px (retrato), independente do tamanho da tela e da
- *     simulação de gameplay.
- *  2. Um passe de apresentação em tela cheia amostra esse alvo com
- *     NearestFilter e amplia a imagem sem interpolação bilinear.
- *  3. A ampliação usa escala inteira sempre que o viewport permite;
- *     se não permitir, preserva a proporção com letterboxing.
- *  4. Não há scanlines, vinheta, blur, bloom ou antialiasing. O HUD
- *     continua sendo HTML/DOM em resolução nativa, fora deste buffer.
+ * A arte vem dos assets pixel-art em camadas (fundos, língua e dentes
+ * desenhados em src/sprites/bocaScene.js), não de reduzir a cena 3D.
+ * Por isso o canvas usa todo o viewport do aparelho, na proporção real
+ * dele, sem letterbox e sem margens pretas. As texturas continuam com
+ * NearestFilter e sem mipmaps para preservar os clusters de pixel.
  */
 import * as THREE from 'three';
-
-export const INTERNAL_WIDTH = 240;
-export const INTERNAL_HEIGHT = 426;
 
 export class Renderer {
     constructor(canvas) {
         this.canvas = canvas;
-        this.internalWidth = INTERNAL_WIDTH;
-        this.internalHeight = INTERNAL_HEIGHT;
-        this.displayRect = { x: 0, y: 0, width: INTERNAL_WIDTH, height: INTERNAL_HEIGHT, scale: 1 };
-
+        this.displayRect = { x: 0, y: 0, width: 1, height: 1, scale: 1 };
         this.renderer = new THREE.WebGLRenderer({
             canvas,
             antialias: false,
@@ -38,141 +27,77 @@ export class Renderer {
         this.renderer.shadowMap.enabled = false;
         this.renderer.autoClear = true;
 
-        // Alvo interno fixo. samples: 0 desliga MSAA no render target;
-        // NearestFilter nos dois sentidos impede suavização na leitura.
-        this.renderTarget = new THREE.WebGLRenderTarget(
-            INTERNAL_WIDTH,
-            INTERNAL_HEIGHT,
-            {
-                minFilter: THREE.NearestFilter,
-                magFilter: THREE.NearestFilter,
-                generateMipmaps: false,
-                depthBuffer: true,
-                stencilBuffer: false,
-                samples: 0,
-            },
-        );
-        this.renderTarget.texture.name = 'IndigestibleHeroPixelArt240x426';
-        this.renderTarget.texture.generateMipmaps = false;
-
-        // Passe de apresentação: um quad em clip-space. O shader só
-        // copia o texel mais próximo; a conversão final de cor é a do
-        // próprio Three.js. Nenhum efeito CRT é aplicado aqui.
-        this._presentScene = new THREE.Scene();
-        this._presentCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
-        this._presentMaterial = new THREE.ShaderMaterial({
-            uniforms: {
-                tDiffuse: { value: this.renderTarget.texture },
-            },
-            vertexShader: /* glsl */`
-                varying vec2 vUv;
-                void main() {
-                    vUv = uv;
-                    gl_Position = vec4(position.xy, 0.0, 1.0);
-                }
-            `,
-            fragmentShader: /* glsl */`
-                uniform sampler2D tDiffuse;
-                varying vec2 vUv;
-                void main() {
-                    gl_FragColor = texture2D(tDiffuse, vUv);
-                    #include <colorspace_fragment>
-                }
-            `,
-            depthTest: false,
-            depthWrite: false,
-        });
-        const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this._presentMaterial);
-        quad.frustumCulled = false;
-        this._presentScene.add(quad);
-
         this._onResize = () => this.resize();
         window.addEventListener('resize', this._onResize);
         window.addEventListener('orientationchange', this._onResize);
+        window.visualViewport?.addEventListener('resize', this._onResize);
         this.resize();
     }
 
-    /** Liga o SceneManager depois que ele é criado. */
     attach(sceneManager) {
         this._sceneManager = sceneManager;
+        this.resize();
     }
 
     /**
-     * Ajusta apenas o canvas de apresentação. A cena continua sempre
-     * em 240×426; o retângulo visível é centralizado e, quando cabe,
-     * ampliado por um fator inteiro em pixels físicos do canvas.
+     * Canvas = viewport inteiro. O backing store acompanha o DPR (com
+     * teto 2 para performance no celular); CSS e HUD usam 100dvw/100dvh
+     * e safe areas. Não há retângulo centralizado nem escala inteira
+     * forçando barras pretas num aparelho estreito e alto.
      */
     resize() {
-        const cssW = Math.max(1, window.innerWidth || INTERNAL_WIDTH);
-        const cssH = Math.max(1, window.innerHeight || INTERNAL_HEIGHT);
+        const viewport = window.visualViewport;
+        const cssW = Math.max(1, Math.round(viewport?.width || window.innerWidth || 360));
+        const cssH = Math.max(1, Math.round(viewport?.height || window.innerHeight || 740));
         const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
         const backingW = Math.max(1, Math.round(cssW * dpr));
         const backingH = Math.max(1, Math.round(cssH * dpr));
 
         this.renderer.setPixelRatio(1);
         this.renderer.setSize(backingW, backingH, false);
+        this.canvas.style.width = '100dvw';
+        this.canvas.style.height = '100dvh';
 
-        const fitScale = Math.min(backingW / INTERNAL_WIDTH, backingH / INTERNAL_HEIGHT);
-        const integerScale = Math.floor(fitScale);
-        const scale = integerScale >= 1 ? integerScale : fitScale;
-        const width = Math.max(1, Math.floor(INTERNAL_WIDTH * scale));
-        const height = Math.max(1, Math.floor(INTERNAL_HEIGHT * scale));
-        const x = Math.floor((backingW - width) / 2);
-        const y = Math.floor((backingH - height) / 2); // origem inferior do WebGL
+        this.displayRect = {
+            x: 0,
+            y: 0,
+            width: cssW,
+            height: cssH,
+            backingW,
+            backingH,
+            dpr,
+            aspect: cssW / cssH,
+            scale: dpr,
+        };
 
-        this.displayRect = { x, y, width, height, scale, backingW, backingH, dpr };
-        // O HUD DOM acompanha o retângulo do jogo (em px CSS), mas
-        // continua renderizado na resolução nativa da interface.
         const rootStyle = document.documentElement.style;
-        rootStyle.setProperty('--game-left', `${x / dpr}px`);
-        rootStyle.setProperty('--game-top', `${(backingH - y - height) / dpr}px`);
-        rootStyle.setProperty('--game-width', `${width / dpr}px`);
-        rootStyle.setProperty('--game-height', `${height / dpr}px`);
+        rootStyle.setProperty('--game-left', '0px');
+        rootStyle.setProperty('--game-top', '0px');
+        rootStyle.setProperty('--game-width', '100dvw');
+        rootStyle.setProperty('--game-height', '100dvh');
+
+        // A câmera e as camadas 2.5D se adaptam à proporção real.
+        this._sceneManager?.handleResize?.(cssW, cssH);
         return this.displayRect;
     }
 
-    /** Compatibilidade com chamadas antigas; dimensões são ignoradas. */
     setSize() {
         return this.resize();
     }
 
     render() {
         if (!this._sceneManager) return;
-        const gl = this.renderer;
-
-        // 1) Cena do jogo no alvo interno fixo.
-        gl.setRenderTarget(this.renderTarget);
-        gl.setScissorTest(false);
-        gl.setViewport(0, 0, INTERNAL_WIDTH, INTERNAL_HEIGHT);
-        gl.render(this._sceneManager.scene, this._sceneManager.camera);
-
-        // 2) Apresentação nearest no retângulo centralizado. Primeiro
-        // limpa o canvas inteiro (letterbox), depois desenha só o jogo.
-        gl.setRenderTarget(null);
-        gl.setScissorTest(false);
-        gl.setViewport(0, 0, this.displayRect.backingW, this.displayRect.backingH);
-        gl.setClearColor(0x12030a, 1);
-        gl.clear(true, true, true);
-
-        const { x, y, width, height } = this.displayRect;
-        gl.setViewport(x, y, width, height);
-        gl.setScissor(x, y, width, height);
-        gl.setScissorTest(true);
-        gl.render(this._presentScene, this._presentCamera);
-        gl.setScissorTest(false);
+        const { backingW, backingH } = this.displayRect;
+        this.renderer.setRenderTarget(null);
+        this.renderer.setScissorTest(false);
+        this.renderer.setViewport(0, 0, backingW, backingH);
+        this.renderer.render(this._sceneManager.scene, this._sceneManager.camera);
     }
 
-    /** Informações de verificação (capturas/testes), sem efeito no jogo. */
     getPipelineInfo() {
         return {
-            internalWidth: this.internalWidth,
-            internalHeight: this.internalHeight,
-            renderTargetWidth: this.renderTarget.width,
-            renderTargetHeight: this.renderTarget.height,
-            minFilter: this.renderTarget.texture.minFilter,
-            magFilter: this.renderTarget.texture.magFilter,
-            generateMipmaps: this.renderTarget.texture.generateMipmaps,
-            samples: this.renderTarget.samples,
+            mode: 'full-viewport-2.5d-assets',
+            renderTarget: null,
             displayRect: { ...this.displayRect },
         };
     }

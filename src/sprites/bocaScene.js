@@ -1,366 +1,389 @@
 /**
- * bocaScene.js — assets do cenário da Boca em pixel art 16-bit
+ * bocaScene.js — assets ilustrados da Boca em pixel art 16-bit
  *
- * Reconstrução visual (2026-12-15): os mapas são maiores e desenhados
- * por forma + clusters de cor, não por primitivas chapadas. A língua
- * tem dobras largas com vale/sombra/crista/brilho; os dentes têm
- * silhueta arredondada, esmalte creme, sombra lavanda/rosa e contorno
- * escuro; paredes e garganta usam vermelho/roxo em blocos. Tudo passa
- * pela fábrica de texturas com NearestFilter e sem mipmaps.
+ * Reconstrução 2.5D (2026-12-15): a arte vem destes assets em camadas,
+ * não de reduzir a resolução de uma cena 3D. Fundo da garganta, céu da
+ * boca/gengivas, bochechas assimétricas, língua, dentes superiores e
+ * inferiores são mapas de pixel separados, com paleta controlada,
+ * clusters visíveis, contornos escuros e sombras/highlights em blocos.
  *
- * Formato igual ao restante do projeto: { w, h, rows, palette },
- * 1 caractere = 1 pixel, '.' = transparente.
+ * Formato do projeto: { w, h, rows, palette }, 1 caractere = 1 pixel,
+ * '.' = transparente. As formas são desenhadas por silhueta e clusters
+ * de cor; a quantização em células evita ruído de 1 px e gradiente suave.
  */
 
 const OUTLINE = 'K';
+const clamp01 = v => Math.min(1, Math.max(0, v));
+const smooth = v => { const t = clamp01(v); return t * t * (3 - 2 * t); };
 
 function hash(x, y) {
     const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
     return n - Math.floor(n);
 }
 
+function makeGrid(w, h, fn) {
+    const grid = [];
+    for (let y = 0; y < h; y++) {
+        const row = [];
+        for (let x = 0; x < w; x++) row.push(fn(x, y));
+        grid.push(row);
+    }
+    return grid;
+}
+
 function toRows(grid) {
     return grid.map(row => row.join(''));
 }
 
-/** Contorno escuro de 1 px ao redor da silhueta. */
-function addOutline(grid) {
-    const h = grid.length;
-    const w = grid[0].length;
-    const out = grid.map(row => row.slice());
-    for (let y = 0; y < h; y++) {
-        for (let x = 0; x < w; x++) {
-            if (grid[y][x] === '.') continue;
-            const edge = x === 0 || y === 0 || x === w - 1 || y === h - 1
-                || grid[y - 1][x] === '.' || grid[y + 1][x] === '.'
-                || grid[y][x - 1] === '.' || grid[y][x + 1] === '.';
-            if (edge) out[y][x] = OUTLINE;
+function addOutline(grid, thickness = 1) {
+    let out = grid.map(row => row.slice());
+    for (let pass = 0; pass < thickness; pass++) {
+        const src = out.map(row => row.slice());
+        const h = src.length;
+        const w = src[0].length;
+        for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+                if (src[y][x] === '.') continue;
+                const edge = x === 0 || y === 0 || x === w - 1 || y === h - 1
+                    || src[y - 1][x] === '.' || src[y + 1][x] === '.'
+                    || src[y][x - 1] === '.' || src[y][x + 1] === '.';
+                if (edge) out[y][x] = OUTLINE;
+            }
         }
     }
     return out;
 }
 
-// ─── Língua: uma dobra completa, larga e orgânica ─────────────
-// 128×64. O desenho é quantizado em células 2×2 para formar clusters
-// visíveis no alvo 240×426, sem virar ruído de 1 px.
-function buildTongueMap() {
-    const W = 128;
-    const H = 64;
-    const grid = [];
-    for (let y = 0; y < H; y++) {
-        const row = [];
-        for (let x = 0; x < W; x++) {
-            const cx = Math.floor(x / 2) * 2;
-            const cy = Math.floor(y / 2) * 2;
-            const nx = (cx - (W - 1) / 2) / (W / 2);
-            const wave = Math.sin(cx * 0.075) * 3.2
-                + Math.sin(cx * 0.031 + 1.4) * 2.1
-                + Math.sin(Math.abs(nx) * 2.2) * 1.2;
-            const d = (((cy + wave) % H) + H) % H / H;
-            let ch;
-            if (d < 0.055) ch = 'V';       // vale escuro da dobra
-            else if (d < 0.18) ch = 'S';   // sombra magenta
-            else if (d < 0.45) ch = 'M';   // vermelho principal
-            else if (d < 0.54) ch = 'L';   // subida rosada
-            else if (d < 0.60) {
-                // Brilho molhado só em traços curtos da crista.
-                const dash = hash(Math.floor(cx / 10), Math.floor(cy / 4));
-                ch = dash > 0.42 && (cx % 18) < 11 ? 'H' : 'L';
-            } else if (d < 0.80) ch = 'M';
-            else if (d < 0.94) ch = 'S';
-            else ch = 'V';
+// ─── Camada 1: garganta profunda e cavidade da boca ───────────
+// Fundo retrato 256×512. A abertura fica um pouco acima do centro,
+// atrás do horizonte da língua, com anéis orgânicos irregulares e
+// assimetria entre os lados — não é um túnel de anéis repetidos.
+function buildThroatBackgroundMap() {
+    const W = 256;
+    const H = 512;
+    const grid = makeGrid(W, H, (x, y) => {
+        const cx = Math.floor(x / 2) * 2;
+        const cy = Math.floor(y / 2) * 2;
+        const nx = (cx - (W - 1) / 2) / (W / 2);
+        const ny = cy / (H - 1);
 
-            // Sulco central discreto, sem virar linha de pista.
-            const center = Math.abs(cx - (W - 1) / 2);
-            if (center < 1 && ch !== 'V') ch = 'S';
+        // Cavidade muscular escura, mais roxa nas bordas inferiores.
+        const fold = Math.sin(nx * 4.4 + ny * 8.0 + Math.sin(ny * 7.0) * 0.8);
+        let ch = ny < 0.16 ? 'a' : ny < 0.58 ? 'b' : ny < 0.82 ? 'c' : 'd';
+        if (Math.abs(nx) > 0.72 && fold > 0.45) ch = 'e';
+        if (Math.abs(nx) > 0.86 && fold < -0.35) ch = 'd';
+        if (ny > 0.68 && Math.abs(nx) < 0.72) ch = 'd';
 
-            // Bordas arredondadas caem em sombra junto aos molares.
-            const edge = Math.min(cx, W - 1 - cx);
-            if (edge < 4) ch = 'E';
-            else if (edge < 10 && ch !== 'V') ch = 'S';
-            else if (edge < 16 && ch === 'H') ch = 'L';
-
-            // Papilas em clusters raros, não chuvisco.
-            const n = hash(cx >> 2, cy >> 2);
-            if (n > 0.972 && (ch === 'M' || ch === 'S')) ch = 'L';
-            else if (n < 0.035 && ch === 'M') ch = 'S';
-            row.push(ch);
-        }
-        grid.push(row);
-    }
-    return {
-        w: W, h: H, rows: toRows(grid),
-        palette: {
-            H: '#FFD1DC',
-            L: '#FF7D9C',
-            M: '#E02647',
-            S: '#B31235',
-            V: '#6E0A24',
-            E: '#4A0616',
-        },
-    };
-}
-
-// ─── Molares inferiores: duas variantes para não repetir o mesmo carimbo ──
-function buildMolarMap(variant = 0) {
-    const W = 48;
-    const H = 44;
-    const grid = [];
-    const mirror = variant === 1 ? -1 : 1;
-    for (let y = 0; y < H; y++) {
-        const row = [];
-        for (let x = 0; x < W; x++) {
-            const nx = ((x - (W - 1) / 2) / (W / 2)) * mirror;
-            const ny = y / (H - 1);
-            const cuspL = Math.exp(-Math.pow((nx + 0.48) / 0.30, 2));
-            const cuspR = Math.exp(-Math.pow((nx - 0.42) / 0.34, 2));
-            const top = 0.17 - Math.max(cuspL, cuspR) * 0.13
-                + Math.exp(-Math.pow(nx / 0.15, 2)) * 0.055;
-            const belly = 0.96 - 0.16 * Math.pow(Math.max(0, ny - 0.68) / 0.32, 2);
-            let ch = '.';
-            if (ny >= top && ny <= 0.985 && Math.abs(nx) <= belly) {
-                if (ny > 0.875) ch = nx > 0.25 ? 'g' : 'G';
-                else if (nx > 0.58) ch = 'P';
-                else if (nx > 0.24) ch = 'C';
-                else if (ny > 0.66 && nx > -0.08) ch = 'R';
-                else ch = 'W';
-                // Luz em bloco na cúspide esquerda e sombra sob o sulco.
-                if (nx > -0.74 && nx < -0.34 && ny > top + 0.05 && ny < 0.40) ch = 'H';
-                if (Math.abs(nx + 0.02) < 0.055 && ny < 0.36) ch = 'P';
-                if (ny > 0.78 && ny <= 0.875 && nx > 0.42) ch = 'P';
-            }
-            row.push(ch);
-        }
-        grid.push(row);
-    }
-    return {
-        w: W, h: H, rows: toRows(addOutline(grid)),
-        palette: {
-            K: '#2B0714',
-            H: '#FFFFFF',
-            W: '#FFF6E8',
-            C: '#F3DDBB',
-            P: '#B794D6',
-            R: '#E8A0A8',
-            G: '#E83A5C',
-            g: '#B31235',
-        },
-    };
-}
-
-// ─── Dente superior: incisivo arredondado, não painel retangular ──
-function buildUpperToothMap() {
-    const W = 40;
-    const H = 44;
-    const grid = [];
-    for (let y = 0; y < H; y++) {
-        const row = [];
-        for (let x = 0; x < W; x++) {
-            const nx = (x - (W - 1) / 2) / (W / 2);
-            const ny = y / (H - 1);
-            const bottom = 0.995 - 0.20 * Math.pow(Math.abs(nx), 2.7);
-            const halfW = 0.97 - 0.13 * Math.pow(Math.max(0, ny - 0.48) / 0.52, 2);
-            let ch = '.';
-            if (ny <= bottom && Math.abs(nx) <= halfW) {
-                if (ny < 0.13) ch = nx > 0.25 ? 'g' : 'G';
-                else if (nx > 0.62) ch = 'P';
-                else if (nx > 0.25) ch = 'C';
-                else if (ny > 0.80) ch = 'R';
-                else ch = 'W';
-                if (nx > -0.70 && nx < -0.32 && ny > 0.22 && ny < 0.58) ch = 'H';
-                if (ny >= 0.13 && ny < 0.175) ch = 'R';
-                if (ny > 0.68 && nx > 0.45) ch = 'P';
-            }
-            row.push(ch);
-        }
-        grid.push(row);
-    }
-    return {
-        w: W, h: H, rows: toRows(addOutline(grid)),
-        palette: {
-            K: '#2B0714',
-            H: '#FFFFFF',
-            W: '#FFF6E8',
-            C: '#F3DDBB',
-            P: '#B794D6',
-            R: '#E8A0A8',
-            G: '#E83A5C',
-            g: '#B31235',
-        },
-    };
-}
-
-// ─── Parede interna: dobras musculares largas e curvas ─────────
-function buildWallMap() {
-    const W = 96;
-    const H = 96;
-    const grid = [];
-    for (let y = 0; y < H; y++) {
-        const row = [];
-        for (let x = 0; x < W; x++) {
-            const cx = Math.floor(x / 2) * 2;
-            const cy = Math.floor(y / 2) * 2;
-            const fold = Math.sin(cx * 0.115 + Math.sin(cy * 0.045) * 1.8 + Math.sin((cx + cy) * 0.018));
-            let ch;
-            if (fold > 0.78) ch = 'L';
-            else if (fold > 0.22) ch = 'M';
-            else if (fold > -0.38) ch = 'S';
-            else ch = 'D';
-            // Saliva escorrendo em fios curtos e raros.
-            if (hash(cx, 11) > 0.925 && fold > 0.35 && hash(cx, cy >> 3) > 0.42) ch = 'H';
-            if (cy < 10 && ch !== 'D') ch = 'S';
-            if (cy > H - 14 && ch !== 'D') ch = 'S';
-            if (cy > H - 6) ch = 'D';
-            row.push(ch);
-        }
-        grid.push(row);
-    }
-    return {
-        w: W, h: H, rows: toRows(grid),
-        palette: {
-            H: '#F2A0B5',
-            L: '#C12747',
-            M: '#8E0E2A',
-            S: '#5E081C',
-            D: '#30030F',
-        },
-    };
-}
-
-// ─── Céu da boca: rugas transversais do palato ─────────────────
-function buildPalateMap() {
-    const W = 96;
-    const H = 48;
-    const grid = [];
-    for (let y = 0; y < H; y++) {
-        const row = [];
-        for (let x = 0; x < W; x++) {
-            const wave = Math.sin(x * 0.075) * 2.2 + Math.sin(x * 0.031 + 0.9) * 1.5;
-            const d = (((y + wave) % H) + H) % H / H;
-            let ch;
-            if (d < 0.09) ch = 'D';
-            else if (d < 0.34) ch = 'S';
-            else if (d < 0.63) ch = 'M';
-            else if (d < 0.75) ch = 'L';
-            else ch = 'S';
-            const cx = Math.abs(x - (W - 1) / 2);
-            if (cx < 2) ch = 'D';
-            const edge = Math.min(x, W - 1 - x);
-            if (edge < 6) ch = 'D';
-            else if (edge < 12 && ch === 'L') ch = 'M';
-            row.push(ch);
-        }
-        grid.push(row);
-    }
-    return {
-        w: W, h: H, rows: toRows(grid),
-        palette: {
-            L: '#FF8FA3',
-            M: '#C2183F',
-            S: '#8E0E2E',
-            D: '#4A0616',
-        },
-    };
-}
-
-// ─── Garganta: anéis roxo/vermelhos até o buraco negro ─────────
-function buildThroatMap() {
-    const W = 128;
-    const H = 96;
-    const grid = [];
-    for (let y = 0; y < H; y++) {
-        const row = [];
-        for (let x = 0; x < W; x++) {
-            const dx = (x - W / 2) / (W / 2);
-            const dy = (y - H * 0.53) / (H / 2);
-            const ang = Math.atan2(dy, dx);
-            const r = Math.sqrt(dx * dx * 0.82 + dy * dy)
-                + Math.sin(ang * 5 + 1.3) * 0.020
-                + Math.sin(ang * 9) * 0.011;
-            let ch;
-            if (r < 0.17) ch = '0';
-            else if (r < 0.27) ch = '1';
-            else if (r < 0.39) ch = '2';
-            else if (r < 0.52) ch = '3';
-            else if (r < 0.67) ch = '4';
-            else if (r < 0.84) ch = '5';
+        // Garganta: elipse orgânica deslocada, com bordas onduladas.
+        const dx = (nx - 0.025) / 0.42;
+        const dy = (ny - 0.315) / 0.115;
+        const ang = Math.atan2(dy, dx);
+        const r = Math.sqrt(dx * dx + dy * dy)
+            + Math.sin(ang * 5 + 0.8) * 0.028
+            + Math.sin(ang * 9 - 1.2) * 0.014
+            + Math.sin(ang * 3 + 2.0) * 0.018;
+        if (r < 1.22) {
+            if (r < 0.16) ch = '0';
+            else if (r < 0.32) ch = '1';
+            else if (r < 0.50) ch = '2';
+            else if (r < 0.68) ch = '3';
+            else if (r < 0.84) ch = '4';
+            else if (r < 1.00) ch = '5';
             else ch = '6';
-            const ringPhase = (r * 7.2) % 1;
-            if (dy > 0.10 && ringPhase > 0.84 && r >= 0.27 && r < 0.96) {
+
+            // Luz molhada só em arcos curtos da parte inferior/lateral.
+            const phase = (r * 6.4) % 1;
+            if (dy > 0.18 && phase > 0.82 && r > 0.45 && r < 1.08) {
                 ch = ch === '6' ? '5' : String(Math.min(6, Number(ch) + 1));
             }
-            if (dy < -0.24 && r >= 0.27 && r < 0.70 && ringPhase < 0.24) {
+            if (dx < -0.35 && dy < -0.1 && phase < 0.18 && r > 0.55) {
                 ch = String(Math.max(1, Number(ch) - 1));
             }
-            row.push(ch);
         }
-        grid.push(row);
-    }
+
+        return ch;
+    });
     return {
         w: W, h: H, rows: toRows(grid),
         palette: {
-            '0': '#030006',
-            '1': '#16020E',
-            '2': '#32041B',
-            '3': '#56081F',
-            '4': '#820E2A',
-            '5': '#A81634',
-            '6': '#5E081C',
+            '0': '#020006', '1': '#14020E', '2': '#30041B', '3': '#56081F',
+            '4': '#820E2A', '5': '#A81634', '6': '#C12747',
+            a: '#6E0A24', b: '#4A0616', c: '#32030F', d: '#1D0109',
+            e: '#8E0E2A', s: '#7FB6D9',
         },
     };
 }
 
-// ─── Arco de tecido irregular (profundidade por sobreposição) ──
-function buildArchMap() {
-    const W = 128;
-    const H = 96;
-    const grid = [];
-    for (let y = 0; y < H; y++) {
-        const row = [];
-        for (let x = 0; x < W; x++) {
-            const dx = (x - W / 2) / (W / 2);
-            const dy = (y - H / 2) / (H / 2);
-            const ang = Math.atan2(dy, dx);
-            const r = Math.sqrt(dx * dx * 0.86 + dy * dy)
-                + Math.sin(ang * 6 + 0.7) * 0.018
-                + Math.sin(ang * 11) * 0.008;
-            const inner = 0.80 + Math.sin(ang * 4 - 0.4) * 0.025;
-            let ch = '.';
-            if (r >= inner && r <= 1.03) {
-                if (r < inner + 0.045) ch = 'D';
-                else if (dy > 0.38 && r < 0.94) ch = 'L';
-                else if (dy < -0.38) ch = 'S';
-                else ch = 'M';
-                if (r > 0.985) ch = 'D';
-            }
-            row.push(ch);
+// ─── Camada 2: céu da boca e gengivas ─────────────────────────
+// Recorte com transparência: arco do palato, rugas transversais,
+// crista central e gengiva recortada onde nascem os dentes superiores.
+function buildPalateMap() {
+    const W = 256;
+    const H = 160;
+    const grid = makeGrid(W, H, (x, y) => {
+        const cx = Math.floor(x / 2) * 2;
+        const cy = Math.floor(y / 2) * 2;
+        const nx = (cx - (W - 1) / 2) / (W / 2);
+        const ny = cy / (H - 1);
+        const bottom = 0.66 - 0.30 * Math.pow(Math.abs(nx), 1.7)
+            + Math.sin(nx * 13.0) * 0.018;
+        if (ny > bottom) return '.';
+
+        const wave = Math.sin(cx * 0.055) * 3.0 + Math.sin(cx * 0.021 + 1.1) * 2.0;
+        const d = (((cy + wave) % 34) + 34) % 34 / 34;
+        let ch;
+        if (d < 0.10) ch = 'D';
+        else if (d < 0.36) ch = 'S';
+        else if (d < 0.68) ch = 'M';
+        else if (d < 0.82) ch = 'L';
+        else ch = 'S';
+
+        // Crista central e sombra junto às bochechas.
+        if (Math.abs(cx - (W - 1) / 2) < 3) ch = 'D';
+        if (Math.abs(nx) > 0.82) ch = 'S';
+        if (Math.abs(nx) > 0.94) ch = 'D';
+
+        // Gengiva: banda rosada recortada na borda inferior.
+        const gum = bottom - ny;
+        if (gum < 0.13) {
+            const scallop = Math.sin(cx * 0.24 + Math.sin(cx * 0.05) * 1.4);
+            ch = scallop > 0.45 ? 'G' : 'g';
+            if (gum < 0.035) ch = 'D';
         }
-        grid.push(row);
-    }
+        // Brilho molhado em traços curtos.
+        if (hash(Math.floor(cx / 12), Math.floor(cy / 8)) > 0.86 && ch === 'L') ch = 'H';
+        return ch;
+    });
     return {
-        w: W, h: H, rows: toRows(grid),
+        w: W, h: H, rows: toRows(addOutline(grid)),
         palette: {
-            L: '#D12A4E',
-            M: '#8E0E2A',
-            S: '#5E081C',
-            D: '#30030F',
+            K: '#2B0714', H: '#FFC2D1', L: '#FF8FA3', M: '#C2183F',
+            S: '#8E0E2E', D: '#4A0616', G: '#F0567A', g: '#B31235',
         },
     };
 }
+
+// ─── Camada 3: bochechas internas assimétricas ────────────────
+// Cada lado tem silhueta e dobras próprias. A borda interna tem uma
+// crista clara e um contorno escuro, como uma ilustração de arcade.
+function buildCheekMap(side = -1) {
+    const W = 144;
+    const H = 384;
+    const grid = makeGrid(W, H, (x, y) => {
+        const cx = Math.floor(x / 2) * 2;
+        const cy = Math.floor(y / 2) * 2;
+        const u = side < 0 ? cx / (W - 1) : 1 - cx / (W - 1); // 0 fora, 1 centro
+        const ny = cy / (H - 1);
+        const taper = smooth(ny / 0.10) * smooth((1 - ny) / 0.16);
+        const boundary = (side < 0 ? 0.72 : 0.67)
+            - 0.22 * Math.sin(ny * Math.PI)
+            + (side < 0 ? 0.045 * Math.sin(ny * 11.0) : 0.06 * Math.sin(ny * 8.0 + 1.7));
+        if (u > boundary * (0.35 + 0.65 * taper)) return '.';
+
+        const foldPhase = u * (side < 0 ? 5.2 : 4.5)
+            + ny * (side < 0 ? 7.5 : 6.4)
+            + Math.sin(ny * 6.0 + (side < 0 ? 0 : 1.4)) * 0.55;
+        const fold = Math.sin(foldPhase * Math.PI);
+        let ch;
+        if (fold > 0.72) ch = 'L';
+        else if (fold > 0.18) ch = 'M';
+        else if (fold > -0.42) ch = 'S';
+        else ch = 'D';
+
+        // Crista interna brilhante e sombra profunda junto à garganta.
+        const edgeDist = boundary - u;
+        if (edgeDist < 0.030) ch = 'H';
+        else if (edgeDist < 0.09 && fold > -0.2) ch = 'L';
+        if (ny > 0.78 && ch === 'L') ch = 'M';
+        if (ny > 0.90) ch = 'D';
+
+        // Papilas/veias em clusters raros.
+        const n = hash(Math.floor(cx / 4), Math.floor(cy / 4) + (side < 0 ? 0 : 90));
+        if (n > 0.978 && (ch === 'M' || ch === 'S')) ch = 'P';
+        return ch;
+    });
+    return {
+        w: W, h: H, rows: toRows(addOutline(grid)),
+        palette: {
+            K: '#2B0714', H: '#FF9EB5', L: '#D12A4E', M: '#9E1230',
+            S: '#5E081C', D: '#30030F', P: '#C94F7C', s: '#9FD8F2',
+        },
+    };
+}
+
+// ─── Camada 5: textura da língua ──────────────────────────────
+// Uma dobra completa em 256×256: vale escuro, sombra magenta, corpo
+// vermelho, crista rosa e brilho molhado em traços. A silhueta curva
+// vem da geometria em fita do BocaModule; aqui ficam as dobras e a
+// superfície orgânica, sem segmentos retangulares de estrada.
+function buildTongueMap() {
+    const W = 256;
+    const H = 256;
+    const grid = makeGrid(W, H, (x, y) => {
+        const cx = Math.floor(x / 2) * 2;
+        const cy = Math.floor(y / 2) * 2;
+        const nx = (cx - (W - 1) / 2) / (W / 2);
+        const wave = Math.sin(cx * 0.040) * 7.0
+            + Math.sin(cx * 0.017 + 1.5) * 5.0
+            + Math.sin(Math.abs(nx) * 3.1) * 2.5;
+        const d = (((cy + wave) % H) + H) % H / H;
+        let ch;
+        if (d < 0.030) ch = 'V';
+        else if (d < 0.11) ch = 'S';
+        else if (d < 0.43) ch = 'M';
+        else if (d < 0.55) ch = 'L';
+        else if (d < 0.62) {
+            const dash = hash(Math.floor(cx / 18), Math.floor(cy / 10));
+            ch = dash > 0.68 && (cx % 48) < 14 ? 'H' : 'L';
+        } else if (d < 0.82) ch = 'M';
+        else if (d < 0.97) ch = 'S';
+        else ch = 'V';
+
+        // Sulco central discreto e bordas caindo para a sombra.
+        if (Math.abs(cx - (W - 1) / 2) < 1 && ch === 'M') ch = 'S';
+        const edge = Math.min(cx, W - 1 - cx);
+        if (edge < 7) ch = 'E';
+        else if (edge < 18 && ch !== 'V') ch = 'S';
+        else if (edge < 30 && ch === 'H') ch = 'L';
+
+        // Papilas em clusters: pontos rosados e sombras curtas.
+        const n = hash(Math.floor(cx / 4), Math.floor(cy / 4));
+        if (n > 0.978 && (ch === 'M' || ch === 'L')) ch = 'P';
+        else if (n < 0.032 && ch === 'M') ch = 'S';
+        if (hash(Math.floor(cx / 8), Math.floor(cy / 8)) > 0.985 && ch === 'M') ch = 'H';
+        return ch;
+    });
+    return {
+        w: W, h: H, rows: toRows(grid),
+        palette: {
+            H: '#FFD1DC', P: '#FF9EB5', L: '#FF5C7D', M: '#E02647',
+            S: '#A80F31', V: '#5E081C', E: '#38040F',
+        },
+    };
+}
+
+// ─── Camadas 4/6: dentes com silhuetas próprias ───────────────
+const TOOTH_PALETTE = {
+    K: '#2B0714', H: '#FFFFFF', W: '#FFF6E8', C: '#F3DDBB',
+    P: '#B794D6', R: '#E8A0A8', G: '#F0567A', g: '#B31235',
+};
+
+function buildLowerToothMap(variant = 0) {
+    const W = 64;
+    const H = 72;
+    const mirror = variant % 2 === 1 ? -1 : 1;
+    const cuspShift = [0, 0.08, -0.06, 0.13][variant];
+    const grid = makeGrid(W, H, (x, y) => {
+        const nx = ((x - (W - 1) / 2) / (W / 2)) * mirror;
+        const ny = y / (H - 1);
+        const cuspA = Math.exp(-Math.pow((nx + 0.48 + cuspShift) / 0.29, 2));
+        const cuspB = Math.exp(-Math.pow((nx - 0.40 - cuspShift * 0.6) / 0.33, 2));
+        const cuspC = variant >= 2
+            ? Math.exp(-Math.pow((nx - 0.02) / 0.20, 2)) * 0.55 : 0;
+        const top = 0.28 - Math.max(cuspA, cuspB, cuspC) * 0.09
+            + Math.exp(-Math.pow((nx + cuspShift) / 0.14, 2)) * 0.045;
+        const belly = 0.97 - 0.22 * Math.pow(Math.max(0, ny - 0.52) / 0.48, 2)
+            - (variant === 3 ? 0.05 * smooth((ny - 0.35) / 0.4) : 0);
+        if (ny < top || ny > 0.99 || Math.abs(nx) > belly) return '.';
+
+        let ch;
+        if (ny > 0.84) ch = nx > 0.22 ? 'g' : 'G';          // gengiva
+        else if (nx > 0.58) ch = 'P';                        // sombra roxa
+        else if (nx > 0.24) ch = 'C';                        // marfim sombreado
+        else if (ny > 0.64 && nx > -0.10) ch = 'R';          // reflexo rosa
+        else ch = 'W';
+        if (nx > -0.76 && nx < -0.34 && ny > top + 0.05 && ny < 0.42) ch = 'H';
+        if (Math.abs(nx + cuspShift) < 0.045 && ny < 0.38) ch = 'P';
+        if (ny > 0.76 && ny <= 0.84 && nx > 0.38) ch = 'P';
+        // Sulcos e uma rachadura curta, diferentes por variante.
+        if (Math.abs(nx - (0.12 + variant * 0.07)) < 0.025 && ny > 0.34 && ny < 0.62) ch = 'C';
+        if (variant === 2 && Math.abs(nx + 0.28 + (ny - 0.4) * 0.25) < 0.025 && ny > 0.4 && ny < 0.66) ch = 'P';
+        return ch;
+    });
+    return { w: W, h: H, rows: toRows(addOutline(grid)), palette: TOOTH_PALETTE };
+}
+
+function buildUpperToothMap(variant = 0) {
+    const W = 56;
+    const H = 72;
+    const mirror = variant === 1 ? -1 : 1;
+    const grid = makeGrid(W, H, (x, y) => {
+        const nx = ((x - (W - 1) / 2) / (W / 2)) * mirror;
+        const ny = y / (H - 1);
+        const mamelon = variant === 2
+            ? 0.035 * Math.cos(nx * 9.0) : 0.02 * Math.cos(nx * 6.0 + variant);
+        const bottom = 0.99 - (0.24 + variant * 0.03) * Math.pow(Math.abs(nx), 1.7) + mamelon;
+        const halfW = 0.97 - 0.30 * Math.pow(Math.max(0, ny - 0.32) / 0.68, 1.6)
+            - (variant === 1 ? 0.04 * smooth((ny - 0.2) / 0.5) : 0);
+        if (ny > bottom || Math.abs(nx) > halfW) return '.';
+
+        let ch;
+        if (ny < 0.09) ch = nx > 0.22 ? 'g' : 'G';           // gengiva
+        else if (nx > 0.60) ch = 'P';
+        else if (nx > 0.24) ch = 'C';
+        else if (ny > 0.78) ch = 'R';
+        else ch = 'W';
+        if (nx > -0.72 && nx < -0.30 && ny > 0.24 && ny < 0.60) ch = 'H';
+        if (ny >= 0.09 && ny < 0.14) ch = 'R';
+        if (ny > 0.66 && nx > 0.42) ch = 'P';
+        if (Math.abs(nx - (0.05 + variant * 0.09)) < 0.028 && ny > 0.38 && ny < 0.72) ch = 'C';
+        return ch;
+    });
+    return { w: W, h: H, rows: toRows(addOutline(grid)), palette: TOOTH_PALETTE };
+}
+
+// ─── Saliva desenhada (gota longa com brilho) ─────────────────
+function buildSalivaMap() {
+    const W = 32;
+    const H = 48;
+    const grid = makeGrid(W, H, (x, y) => {
+        const nx = (x - (W - 1) / 2) / (W / 2);
+        const ny = y / (H - 1);
+        const halfW = ny < 0.42
+            ? 0.10 + ny * 0.42
+            : 0.28 + Math.sin((ny - 0.42) / 0.58 * Math.PI) * 0.42;
+        if (Math.abs(nx) > halfW || ny > 0.985) return '.';
+        let ch = nx > 0.22 ? 'c' : 'C';
+        if (nx < -0.12 && ny > 0.48 && ny < 0.86) ch = 'H';
+        if (ny > 0.88) ch = 'c';
+        return ch;
+    });
+    return {
+        w: W, h: H, rows: toRows(addOutline(grid)),
+        palette: { K: '#173A5E', H: '#FFFFFF', C: '#BDEFFF', c: '#69B7E8' },
+    };
+}
+
+const lower0 = buildLowerToothMap(0);
+const lower1 = buildLowerToothMap(1);
+const lower2 = buildLowerToothMap(2);
+const lower3 = buildLowerToothMap(3);
+const upper0 = buildUpperToothMap(0);
+const upper1 = buildUpperToothMap(1);
+const upper2 = buildUpperToothMap(2);
 
 export const BOCA_SCENE_MAPS = {
-    tongue: buildTongueMap(),
-    molar: buildMolarMap(0),
-    molarAlt: buildMolarMap(1),
-    upperTooth: buildUpperToothMap(),
-    wall: buildWallMap(),
+    throat: buildThroatBackgroundMap(),
     palate: buildPalateMap(),
-    throat: buildThroatMap(),
-    arch: buildArchMap(),
+    cheekLeft: buildCheekMap(-1),
+    cheekRight: buildCheekMap(1),
+    tongue: buildTongueMap(),
+    lowerTooth0: lower0,
+    lowerTooth1: lower1,
+    lowerTooth2: lower2,
+    lowerTooth3: lower3,
+    upperTooth0: upper0,
+    upperTooth1: upper1,
+    upperTooth2: upper2,
+    saliva: buildSalivaMap(),
+    // Compatibilidade com exportador/ferramentas das rodadas anteriores.
+    molar: lower0,
+    molarAlt: lower1,
+    upperTooth: upper0,
+    wall: buildCheekMap(-1),
+    arch: buildThroatBackgroundMap(),
 };
 
 export const BOCA_SCENE_REPEAT = {
     tongue: true,
-    wall: true,
-    palate: true,
 };

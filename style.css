@@ -21,8 +21,9 @@
 }
 
 html, body {
-  width: 100%; height: 100%;
+  width: 100dvw; height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
   background: var(--col-bg);
   font-family: var(--font-main);
   color: var(--col-text);
@@ -32,25 +33,29 @@ html, body {
 
 #gameCanvas {
   position: fixed;
-  top: 0; left: 0;
-  width: 100%; height: 100%;
+  inset: 0;
+  width: 100dvw; height: 100dvh;
   display: block;
+  touch-action: none;
 }
 
 /* ── HUD ──────────────────────────────────────────────────
-   Camada DOM em resolução nativa, separada da cena 240×426.
+   Camada DOM em resolução nativa, dentro do viewport inteiro do aparelho.
    Painéis escuros, bordas retas e sombras duras: leitura arcade
    sem blur, sem brilho difuso e sem cobrir o centro da pista. */
 #hud {
   position: fixed;
-  top: var(--game-top, 0px);
-  left: var(--game-left, 0px);
-  width: var(--game-width, 100vw);
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
+  inset: 0 0 auto 0;
+  width: 100dvw;
+  display: grid;
+  grid-template-columns: minmax(62px, auto) minmax(0, 1fr) minmax(62px, auto);
+  align-items: start;
   gap: 5px;
-  padding: max(7px, env(safe-area-inset-top)) 7px 0;
+  padding:
+    max(6px, env(safe-area-inset-top))
+    max(6px, env(safe-area-inset-right))
+    0
+    max(6px, env(safe-area-inset-left));
   pointer-events: none;
   z-index: 10;
 }
@@ -132,7 +137,9 @@ html, body {
   flex-direction: column;
   align-items: center;
   gap: 3px;
-  max-width: min(42vw, 176px);
+  justify-self: center;
+  width: min(36vw, 136px);
+  max-width: 136px;
   padding: 5px 6px 6px;
 }
 #phase-badge {
@@ -141,7 +148,16 @@ html, body {
   text-align: center;
   text-shadow: 2px 2px 0 #000;
 }
+#hud-center { position: relative; }
 #phase-desc {
+  position: absolute;
+  top: calc(100% + 5px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(52vw, 196px);
+  padding: 5px 7px;
+  background: rgba(24, 2, 12, 0.82);
+  border: 2px solid #2b0714;
   color: #fff6e8;
   text-shadow: 2px 2px 0 #000;
   text-align: center;
@@ -166,7 +182,7 @@ html, body {
 #journey-bar {
   position: relative;
   width: 100%;
-  min-width: 82px;
+  min-width: 68px;
   height: 8px;
   background: #38040f;
   border: 2px solid #12030a;
@@ -189,14 +205,14 @@ html, body {
   color: #fff6e8;
   text-shadow: 2px 2px 0 #000;
   text-align: center;
-  white-space: nowrap;
+  white-space: normal; overflow-wrap: anywhere;
 }
 
 @media (max-width: 480px) {
   #hud { padding-left: 7px; padding-right: 7px; gap: 5px; }
   #hud-left, #hud-right { min-width: 66px; }
   #hud-center { max-width: 43vw; padding: 6px 6px 7px; }
-  #journey-bar { min-width: 82px; }
+  #journey-bar { min-width: 68px; }
 }
 
 /* ── MAIN MENU ──────────────────────────────────────────── */
@@ -490,6 +506,8 @@ html, body {
 /* O menu pode crescer com as grades — rola no celular. */
 .menu-content {
   max-height: 100dvh;
+  padding-top: max(24px, env(safe-area-inset-top));
+  padding-bottom: max(24px, env(safe-area-inset-bottom));
   overflow-y: auto;
   padding: 24px 12px;
   scrollbar-width: thin;
@@ -586,7 +604,7 @@ html, body {
   --font-pixel: 'Press Start 2P', monospace;
 }
 
-/* O passe WebGL já amplia 240×426 com nearest; isto é só uma trava extra. */
+/* Canvas em tela cheia; a arte pixel usa NearestFilter nas texturas. */
 #gameCanvas {
   image-rendering: pixelated;
   image-rendering: crisp-edges;

@@ -77,8 +77,8 @@ export class HUD {
         }
         if (this._journeyLabel) {
             this._journeyLabel.textContent = nextLabel
-                ? `Fase ${index + 1} de ${total} • Próxima: ${nextLabel}`
-                : `Fase ${index + 1} de ${total} • Última fase!`;
+                ? `Fase ${index + 1}/${total} • ${nextLabel}`
+                : `Fase ${index + 1}/${total} • Última!`;
         }
     }
 

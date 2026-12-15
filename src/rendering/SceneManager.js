@@ -57,16 +57,19 @@ export class SceneManager {
 
         // Chase camera (atrás do jogador, olhando para +Z — a direção
         // da corrida; o milho corre de costas para a câmera). A
-        // proporção é a do alvo interno fixo 240×426, não a da janela:
-        // mudar o viewport só muda a ampliação/letterbox, nunca a
-        // composição nem a simulação.
-        this.camera = new THREE.PerspectiveCamera(56, 240 / 426, 0.1, 300);
-        this.camera.position.set(0, 2.35, -5.2);
-        this.camera.lookAt(0, 1.35, 9);
+        // proporção acompanha o viewport real do celular; o FOV
+        // vertical compensa aparelhos estreitos para as três lanes e
+        // as fileiras de dentes continuarem legíveis sem letterbox.
+        const aspect = Math.max(0.35, Math.min(2.2,
+            (window.innerWidth || 360) / (window.innerHeight || 740)));
+        this.camera = new THREE.PerspectiveCamera(60, aspect, 0.1, 300);
+        this.camera.position.set(0, 2.05, -5.75);
+        this.camera.lookAt(0, 1.18, 10);
+        this._applyCameraAspect(aspect);
         // A câmera entra na cena: a moldura da mandíbula da Boca
         // (dentes superiores em primeiro plano) é filha dela.
         this.scene.add(this.camera);
-        this._targetCamPos = new THREE.Vector3(0, 2.35, -5.2);
+        this._targetCamPos = new THREE.Vector3(0, 2.05, -5.75);
 
         // ─── Luzes ───
         this.hemiLight = new THREE.HemisphereLight(0xff9e9e, 0x553333, 0.65);
@@ -100,6 +103,7 @@ export class SceneManager {
         // mandíbula que mastiga, saliva). Ativado só na Boca — os
         // outros biomas usam o cenário genérico acima.
         this.bocaModule = new BocaModule(this.scene, this.camera);
+        this._applyCameraAspect(this.camera.aspect);
 
         this.setBiome('boca');
 
@@ -460,11 +464,11 @@ export class SceneManager {
     updateCamera(playerPos, dt) {
         const desiredPos = new THREE.Vector3(
             playerPos.x * 0.3,
-            playerPos.y + 2.35,
-            playerPos.z - 5.2,
+            playerPos.y + 1.45,
+            playerPos.z - 5.75,
         );
         this.camera.position.lerp(desiredPos, Math.min(dt * 8, 1));
-        const lookAt = new THREE.Vector3(playerPos.x * 0.3, playerPos.y + 1.35, playerPos.z + 9);
+        const lookAt = new THREE.Vector3(playerPos.x * 0.3, playerPos.y + 0.58, playerPos.z + 10);
         this.camera.lookAt(lookAt);
 
         // Luz quente acompanha o jogador (logo acima/atrás dele).
@@ -588,11 +592,26 @@ export class SceneManager {
         this.exitLight.intensity = biome === 'saida' ? 60 : 0;
     }
 
-    _onResize() {
-        // A câmera mantém 240/426. O Renderer recalcula somente o
-        // retângulo de apresentação (escala inteira/letterbox).
-        this.camera.aspect = 240 / 426;
+    _applyCameraAspect(aspect) {
+        // Mantém aproximadamente o mesmo campo horizontal em retrato
+        // estreito e em telas mais largas. É só enquadramento visual:
+        // lanes, AABBs e simulação não dependem da câmera.
+        this.camera.aspect = aspect;
+        const halfHorizontalTan = 0.34;
+        const fov = THREE.MathUtils.radToDeg(
+            2 * Math.atan(halfHorizontalTan / Math.max(0.3, aspect)),
+        );
+        this.camera.fov = THREE.MathUtils.clamp(fov, 46, 72);
         this.camera.updateProjectionMatrix();
-        this.renderer?.setSize?.();
+        this.bocaModule?.handleResize?.(aspect, this.camera.fov);
+    }
+
+    handleResize(width, height) {
+        if (!width || !height) return;
+        this._applyCameraAspect(Math.max(0.35, Math.min(2.2, width / height)));
+    }
+
+    _onResize() {
+        this.handleResize(window.innerWidth, window.innerHeight);
     }
 }

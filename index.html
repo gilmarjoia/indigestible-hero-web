@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="description" content="The Indigestible Hero — survive the gut! A 3D endless runner inside the human digestive system." />
   <title>The Indigestible Hero</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -13,7 +13,7 @@
 <body>
   <canvas id="gameCanvas"></canvas>
 
-  <!-- HUD Overlay: DOM em resolução nativa, separado da cena 240×426. -->
+  <!-- HUD Overlay: DOM em resolução nativa, dentro do viewport inteiro. -->
   <div id="hud" class="hidden">
     <div id="hud-left">
       <div id="hud-coins"><canvas id="hud-coin-icon" width="16" height="16"></canvas> <span id="coin-count">0</span></div>
@@ -25,7 +25,7 @@
       <div id="journey">
         <div id="journey-dots"></div>
         <div id="journey-bar"><div id="journey-fill"></div><canvas id="journey-corn" width="14" height="16"></canvas></div>
-        <div id="journey-label">Fase 1 de 6 • Próxima: ESÔFAGO</div>
+        <div id="journey-label">Fase 1/6 • ESÔFAGO</div>
       </div>
     </div>
     <div id="hud-right">
