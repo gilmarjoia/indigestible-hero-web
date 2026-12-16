@@ -13,6 +13,7 @@ import { HUD } from './ui/HUD.js';
 import { MainMenu } from './ui/MainMenu.js';
 import { GameOverScreen } from './ui/GameOverScreen.js';
 import { AudioManager } from './audio/AudioManager.js';
+import { Effects } from './effects/Effects.js';
 
 async function init() {
     // 1. Core Systems
@@ -28,6 +29,8 @@ async function init() {
 
     // 3. Player & World
     const player = new PlayerController(scn.scene, gm);
+    // Efeitos cartoon (pool de sprites; só visual).
+    const effects = new Effects(scn.scene);
 
     const loader = new ChunkLoader();
     // Quantidade de chunks por fase: 5 nas fases novas (boca/saida) e
@@ -41,7 +44,7 @@ async function init() {
         saida: 5,
     });
 
-    const chunks = new ChunkManager(scn.scene, loader, gm);
+    const chunks = new ChunkManager(scn.scene, loader, gm, effects);
 
     // 4. UI
     const hud = new HUD(gm);
@@ -112,9 +115,21 @@ async function init() {
         audio.playSFX('biome');
     });
 
-    player.on('jump', () => audio.playSFX('jump'));
+    player.on('jump', () => { audio.playSFX('jump'); effects.jump(player.position); });
     player.on('coin', () => audio.playSFX('coin'));
     player.on('hit', () => audio.playSFX('hit'));
+    // Efeitos cartoon por evento do jogador (só visual).
+    player.on('land', () => effects.land(player.position, gm.biome));
+    player.on('step', () => effects.step(player.position));
+    player.on('slide', () => effects.slide(player.position));
+    let lastLaneIdx = 1;
+    player.on('laneChange', (idx) => {
+        // Poeira empurrada para o lado oposto ao do movimento na
+        // tela (direita da tela = -X de mundo; ver PlayerController).
+        effects.laneChange(player.position, idx < lastLaneIdx ? -1 : 1);
+        lastLaneIdx = idx;
+    });
+    gm.on('playerDead', () => effects.deathBurst(player.position));
 
     // Contexto reutilizado dos obstáculos dinâmicos (sem alocação/frame).
     const obstacleContext = { dt: 0, time: 0, biome: 'boca', chew: null };
@@ -137,6 +152,10 @@ async function init() {
             obstacleContext.chew = scn.bocaModule.chewState;
             chunks.update(player.position.z, player, obstacleContext);
             hud.tick();
+            // Efeitos atualizam também fora do PLAYING (a explosão
+            // de estrelas da morte precisa terminar de tocar); no
+            // PAUSED o update inteiro já retornou acima.
+            effects.update(dt, player.position.z);
         },
         render: () => {
             rend.render();
@@ -146,7 +165,7 @@ async function init() {
     loop.start();
 
     // Debug access
-    window.game = { gm, player, chunks, rend, scn };
+    window.game = { gm, player, chunks, rend, scn, effects };
 }
 
 init().catch(console.error);

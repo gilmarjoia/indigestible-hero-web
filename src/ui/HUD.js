@@ -24,7 +24,12 @@ export class HUD {
         this._journeyLabel = document.getElementById('journey-label');
         this._journeyFill = document.getElementById('journey-fill');
         this._journeyCorn = document.getElementById('journey-corn');
+        this._banner = document.getElementById('phase-banner');
+        this._bannerText = document.getElementById('phase-banner-text');
+        this._coinsPill = document.getElementById('hud-coins');
         this._descTimer = null;
+        this._bannerTimer = null;
+        this._lastCoins = 0;
 
         // Ícone da moeda no HUD: sprite pixel da moeda (não emoji).
         const coinIcon = document.getElementById('hud-coin-icon');
@@ -45,6 +50,7 @@ export class HUD {
             this._updateJourney(index, total, nextLabel);
             this._updateJourneyBar();
             this._showPhaseDescription(description);
+            this._showPhaseBanner(label);
         });
     }
 
@@ -97,8 +103,30 @@ export class HUD {
         }, 4000);
     }
 
+    /**
+     * Faixa cartoon com o nome do bioma a cada troca de fase:
+     * entra quicando, fica ~1,4 s e sai, sem travar o jogo
+     * (pointer-events: none no CSS).
+     */
+    _showPhaseBanner(label) {
+        if (!this._banner || !label) return;
+        clearTimeout(this._bannerTimer);
+        this._bannerText.textContent = `${label}!`;
+        this._banner.classList.remove('hidden', 'banner-out');
+        this._banner.classList.remove('banner-in');
+        void this._banner.offsetWidth; // reinicia a animação
+        this._banner.classList.add('banner-in');
+        this._bannerTimer = setTimeout(() => {
+            this._banner.classList.add('banner-out');
+            this._bannerTimer = setTimeout(() => {
+                this._banner.classList.add('hidden');
+            }, 320);
+        }, 1400);
+    }
+
     show() {
         this._hud.classList.remove('hidden');
+        this._lastCoins = this.gm.vars.coinsCollected;
         // O milho da barra da jornada é o personagem selecionado
         // (sprite pixel, não emoji).
         if (this._journeyCorn) {
@@ -113,6 +141,16 @@ export class HUD {
         if (this.gm.state !== GameState.PLAYING) return;
         const v = this.gm.vars;
         this._coins.textContent = v.coinsCollected;
+        // Contador de moedas pula a cada coleta (micro-animação).
+        if (v.coinsCollected !== this._lastCoins) {
+            const gained = v.coinsCollected > this._lastCoins;
+            this._lastCoins = v.coinsCollected;
+            if (gained && this._coinsPill) {
+                this._coinsPill.classList.remove('coin-pop');
+                void this._coinsPill.offsetWidth; // reinicia a animação
+                this._coinsPill.classList.add('coin-pop');
+            }
+        }
         this._distance.textContent = Math.floor(v.distanceTravelled);
         this._score.textContent = v.score;
         this._updateJourneyBar();

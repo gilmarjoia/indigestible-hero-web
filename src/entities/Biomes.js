@@ -186,11 +186,14 @@ class MuscleWaveObstacle {
         this._phase = Math.random() * Math.PI * 2;
         scene.add(this.mesh);
     }
+    /** Variante visual atual (waterWave na Boca / muscleWave fora). */
+    get variant() { return this._variant; }
     activate(pos, ctx = {}) {
         // Na Boca, o slot 'muscleWave' vira ONDA DE ÁGUA/SALIVA
         // (espuma branca, mesmo AABB e mesmo balanço); no Esôfago
         // continua sendo a onda peristáltica azul.
         const variant = ctx.biome === 'boca' ? 'waterWave' : 'muscleWave';
+        this._variant = variant;
         const def = getObstacleDef(variant);
         this.mesh.material.map = getObstacleTexture(variant);
         this.mesh.scale.set(def.spriteW, def.spriteH, 1);
@@ -309,6 +312,8 @@ class TongueObstacle {
         this._phase = Math.random() * Math.PI * 2;
         scene.add(this.mesh);
     }
+    /** Variante visual atual (foodPile/sugarPile/salivaPuddle). */
+    get variant() { return this._variant; }
     activate(pos, ctx = {}) {
         const variants = ['foodPile', 'sugarPile', 'salivaPuddle'];
         this._variant = ctx.biome === 'boca'

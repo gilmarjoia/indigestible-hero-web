@@ -86,6 +86,7 @@ export class PlayerController {
 
         // Estado da animação retrô (ciclo de corrida, squash, giro).
         this._stepPhase = 0;      // fase do ciclo de corrida (rad)
+        this._lastStepIdx = 0;    // último frame de corrida (poeira de passo)
         this._squashTimer = 0;    // squash ao aterrissar / pulo
         this._squashKind = null;  // 'land' | 'jump'
         this._faceFront = false;  // qual textura o sprite mostra
@@ -98,6 +99,8 @@ export class PlayerController {
     }
 
     get position() { return this.mesh.position; }
+    get isGrounded() { return this._onGround; }
+    get isSliding() { return this._sliding; }
 
     on(event, fn) {
         (this._listeners[event] = this._listeners[event] || []).push(fn);
@@ -304,10 +307,12 @@ export class PlayerController {
                 this._onGround = true;
             }
         }
-        // Aterrissou: squash achatado por 0,14 s.
+        // Aterrissou: squash achatado por 0,14 s + evento visual
+        // (anel/respingo de pouso nos efeitos cartoon).
         if (wasAirborne && this._onGround) {
             this._squashTimer = 0.14;
             this._squashKind = 'land';
+            this._emit('land', null);
         }
 
         // Slide timeout
@@ -336,6 +341,13 @@ export class PlayerController {
         // Ciclo de corrida: a fase avança com a distância; o balanço
         // (bob) sobe e desce em 3 degraus, não de forma suave.
         this._stepPhase += speed * dt * 1.6;
+        // Poeirinha de passo: um evento a cada troca de frame do
+        // ciclo de corrida, só com o pé no chão (efeito visual).
+        const stepIdx = Math.floor(this._stepPhase / 1.2);
+        if (stepIdx !== this._lastStepIdx) {
+            this._lastStepIdx = stepIdx;
+            if (this._onGround && !this._sliding) this._emit('step', null);
+        }
         const stepQ = quantize12(this._stepPhase);
         const bob = Math.abs(Math.sin(stepQ));
         const bobQ = Math.round(bob * 3) / 3; // 0, 1/3, 2/3, 1
