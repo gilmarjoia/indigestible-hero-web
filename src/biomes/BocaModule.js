@@ -38,8 +38,8 @@ const TONGUE_LENGTH = 190;
 const LOWER_PER_SIDE = 32;
 const LOWER_SPACING = 3.45;
 const LOWER_SPAN = LOWER_PER_SIDE * LOWER_SPACING;
-const UPPER_PER_SIDE = 38;
-const UPPER_SPACING = 3.6;
+const UPPER_PER_SIDE = 64;
+const UPPER_SPACING = 2.10;
 const UPPER_SPAN = UPPER_PER_SIDE * UPPER_SPACING;
 const DROP_COUNT = 18;
 const TAU_WAVE = Math.PI * 2;
@@ -98,6 +98,7 @@ export class BocaModule {
         this.chewState = { phase: 'open', amount: 0, warning: 0 };
 
         this._buildCavity();
+        this._buildGumRidges();
         this._buildThroat();
         this._buildTongue();
         this._buildLowerTeeth();
@@ -218,6 +219,123 @@ export class BocaModule {
         }
         this.cavity.geometry.attributes.position.needsUpdate = true;
         this.cavity.geometry.attributes.uv.needsUpdate = true;
+    }
+
+    // ─── Crista de gengiva contínua da fileira superior ───────
+    // Faixa longitudinal de tecido de onde os dentes superiores
+    // nascem: fita do mundo ao longo do traçado (mesma técnica da
+    // cavidade/língua), perfil transversal do declive interno
+    // junto ao palato, passando pela parte inferior da crista
+    // (onde as raízes dos dentes entram) e fundindo na bochecha.
+    // As extremidades do perfil ficam DENTRO da cavidade (acima do
+    // teto / atrás da parede), então a transição crista→teto é
+    // contínua em reta, curva, descida e mastigação — entre um
+    // dente e outro aparece gengiva, nunca vão de cavidade
+    // vermelha separando o dente do teto (dente-ilha da auditoria
+    // de 2026-12-16). Textura fixa no mundo (uv.v = distância).
+    static GUM_RIDGE_PROFILE = [
+        [1.60, 6.55], [2.60, 6.22], [3.35, 5.80], [3.80, 5.46],
+        [4.18, 5.22], [4.60, 4.96], [5.05, 4.58], [5.38, 4.05],
+    ];
+    static GUM_RIDGE_TILE = 9;    // comprimento de um tile (m)
+    static GUM_RIDGE_NEAR = -14;  // começa atrás da câmera
+    static GUM_RIDGE_LENGTH = 154;
+
+    _buildGumRidges() {
+        const profile = BocaModule.GUM_RIDGE_PROFILE;
+        const cols = 14;
+        const rows = 120;
+        this._ridgeCols = cols;
+        this._ridgeRows = rows;
+        // Amostra o perfil com Catmull-Rom (silhueta orgânica).
+        this._ridgeProfileX = new Float32Array(cols + 1);
+        this._ridgeProfileY = new Float32Array(cols + 1);
+        const pt = i => profile[Math.max(0, Math.min(profile.length - 1, i))];
+        for (let c = 0; c <= cols; c++) {
+            const t = (c / cols) * (profile.length - 1);
+            const i = Math.min(profile.length - 2, Math.floor(t));
+            const f = t - i;
+            const [p0, p1, p2, p3] = [pt(i - 1), pt(i), pt(i + 1), pt(i + 2)];
+            for (let axis = 0; axis < 2; axis++) {
+                const v = 0.5 * ((2 * p1[axis])
+                    + (-p0[axis] + p2[axis]) * f
+                    + (2 * p0[axis] - 5 * p1[axis] + 4 * p2[axis] - p3[axis]) * f * f
+                    + (-p0[axis] + 3 * p1[axis] - 3 * p2[axis] + p3[axis]) * f * f * f);
+                if (axis === 0) this._ridgeProfileX[c] = v;
+                else this._ridgeProfileY[c] = v;
+            }
+        }
+        this._gumRidgeTex = getBocaSceneTexture('gumRidge');
+        this.gumRidges = [];
+        for (const side of [-1, 1]) {
+            const positions = new Float32Array((rows + 1) * (cols + 1) * 3);
+            const uvs = new Float32Array((rows + 1) * (cols + 1) * 2);
+            const indices = [];
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const a = r * (cols + 1) + c;
+                    const b = a + cols + 1;
+                    indices.push(a, a + 1, b, b, a + 1, b + 1);
+                }
+            }
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position',
+                new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
+            geo.setAttribute('uv',
+                new THREE.BufferAttribute(uvs, 2).setUsage(THREE.DynamicDrawUsage));
+            geo.setIndex(indices);
+            const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+                map: this._gumRidgeTex,
+                fog: false,
+                side: THREE.DoubleSide,
+            }));
+            mesh.name = side < 0 ? 'boca-upper-gum-ridge-left' : 'boca-upper-gum-ridge-right';
+            mesh.frustumCulled = false;
+            this.group.add(mesh);
+            this.gumRidges.push({ side, mesh });
+        }
+    }
+
+    _updateGumRidges(playerZ) {
+        const { amount } = this.chewState;
+        const cols = this._ridgeCols;
+        const rows = this._ridgeRows;
+        const tile = BocaModule.GUM_RIDGE_TILE;
+        for (const { side, mesh } of this.gumRidges) {
+            const pos = mesh.geometry.attributes.position.array;
+            const uv = mesh.geometry.attributes.uv.array;
+            for (let r = 0; r <= rows; r++) {
+                const localZ = BocaModule.GUM_RIDGE_NEAR
+                    + (r / rows) * BocaModule.GUM_RIDGE_LENGTH;
+                const wz = playerZ + localZ;
+                const cx = trackCenterX(wz);
+                const ey = trackElevationY(wz);
+                // Mesma convergência/respiração/mastigação da
+                // cavidade: a crista acompanha o teto em curva,
+                // morro e fechamento, sem descolar dele.
+                const taper = 1 - 0.16 * smooth((localZ - 25) / 95);
+                const widthPulse = 1 + Math.sin(wz * 0.23) * 0.022
+                    + Math.sin(wz * 0.071 + 2.0) * 0.016;
+                const ceilPulse = 1 + Math.sin(wz * 0.19 + 1.1) * 0.018;
+                for (let c = 0; c <= cols; c++) {
+                    const i = r * (cols + 1) + c;
+                    const px = side * this._ridgeProfileX[c];
+                    const py = this._ridgeProfileY[c];
+                    const topness = smooth((py - 3.2) / 3.2);
+                    const bulge = Math.sign(px)
+                        * Math.sin(wz * 0.45 + py * 0.8) * 0.07 * (1 - topness);
+                    pos[i * 3] = cx + px * taper * widthPulse
+                        * (1 - amount * 0.035) + bulge;
+                    pos[i * 3 + 1] = ey + py * taper * ceilPulse
+                        - amount * 0.55 * topness;
+                    pos[i * 3 + 2] = wz;
+                    uv[i * 2] = c / cols;
+                    uv[i * 2 + 1] = wz / tile;
+                }
+            }
+            mesh.geometry.attributes.position.needsUpdate = true;
+            mesh.geometry.attributes.uv.needsUpdate = true;
+        }
     }
 
     // ─── Garganta: destino escuro ao fundo do traçado ──────────
@@ -446,20 +564,32 @@ export class BocaModule {
             for (let i = 0; i < UPPER_PER_SIDE; i++) {
                 const seed = 100 + i * 2 + (side > 0 ? 1 : 0);
                 const variant = (i + (side > 0 ? 1 : 0)) % 3;
-                const z = playerZ - 3 + wrap(i * UPPER_SPACING + (hash(seed * 6.1) - 0.5) * 0.9 - playerZ, UPPER_SPAN);
-                const vary = 0.88 + hash(seed * 2.9) * 0.28;
+                // Recicla a partir de +1 m: o dente colado na câmera
+                // mostrava o topo do trapézio contra o palato.
+                const z = playerZ + 1 + wrap(i * UPPER_SPACING + (hash(seed * 6.1) - 0.5) * 0.7 - playerZ, UPPER_SPAN);
+                // Variação estreita: mesmo o menor dente precisa
+                // manter a raiz embutida na crista de gengiva.
+                const vary = 0.95 + hash(seed * 2.9) * 0.13;
                 const tremble = warning > 0
                     ? Math.sin(this._time * 43 + seed * 7) * 0.016 * warning : 0;
+                // Fileira densa (espaçamento 2,10 m, dente 2,08 m de
+                // largura) com a faixa de gengiva do sprite em
+                // largura total: as gengivas vizinhas se encostam e
+                // o topo do sprite (centro y=5,42 + metade de
+                // 2,90 m ≈ 6,87) fica dentro da crista/teto. A
+                // coroa nasce da gengiva contínua em qualquer
+                // ângulo — sem ilha flutuante. Desce com o teto na
+                // mastigação, igual à crista e à cavidade.
                 dummy.position.set(
                     trackCenterX(z)
-                        + side * (3.55 - amount * 0.10 + (hash(seed * 1.7) - 0.5) * 0.14) + tremble,
-                    trackElevationY(z) + 5.12 - amount * 0.55
-                        + (hash(seed * 4.3) - 0.5) * 0.14,
+                        + side * (3.78 - amount * 0.10 + (hash(seed * 1.7) - 0.5) * 0.10) + tremble,
+                    trackElevationY(z) + 5.14 - amount * 0.55
+                        + (hash(seed * 4.3) - 0.5) * 0.10,
                     z,
                 );
                 dummy.rotation.set(0, Math.PI + trackHeading(z) - side * 0.18,
-                    side * (0.04 + hash(seed) * 0.05));
-                dummy.scale.set(1.72 * vary, 2.05 * vary, 1);
+                    side * (0.02 + hash(seed) * 0.03));
+                dummy.scale.set(2.08 * vary, 2.50 * vary, 1);
                 dummy.updateMatrix();
                 this.upperTeeth[variant].setMatrixAt(counts[variant]++, dummy.matrix);
             }
@@ -710,10 +840,13 @@ export class BocaModule {
         const toothW = f.width / 4.65;
         for (const tooth of this._frameTeeth) {
             const i = tooth.userData.index;
-            const h = toothW * 1.34 * tooth.userData.heightVar;
+            // Sprite superior novo é 64×96 com faixa de gengiva no
+            // topo: altura maior e centro mais alto para a gengiva
+            // sair da tela e só a coroa emoldurar, como antes.
+            const h = toothW * 1.46 * tooth.userData.heightVar;
             tooth.scale.set(toothW, h, 1);
             tooth.position.x = i * toothW * 0.94;
-            tooth.position.y = f.height / 2 - h * 0.30
+            tooth.position.y = f.height / 2 - h * 0.35
                 - Math.cos(i * 0.42) * f.height * 0.012;
             tooth.position.z = 0;
             tooth.rotation.z = -i * 0.035;
@@ -822,6 +955,7 @@ export class BocaModule {
         this._computeChew();
 
         this._updateCavity(playerZ);
+        this._updateGumRidges(playerZ);
         this._updateThroat(playerZ);
         this._updateTongue(playerZ);
         this._updateLowerTeeth(playerZ);
@@ -837,9 +971,10 @@ export class BocaModule {
         this._frame.traverse(o => { if (o.isMesh) meshes++; });
         return {
             meshes,
-            layers: ['cavityWallsCeiling', 'throat',
+            layers: ['cavityWallsCeiling', 'upperGumRidges', 'throat',
                 'upperTeeth', 'tongue', 'lowerTeeth', 'foregroundJaw'],
             cavityTexOffset: [this._cavityTex.offset.x, this._cavityTex.offset.y],
+            gumRidgeTexOffset: [this._gumRidgeTex.offset.x, this._gumRidgeTex.offset.y],
             lowerToothInstances: LOWER_PER_SIDE * 2,
             upperToothInstances: UPPER_PER_SIDE * 2,
             drops: this._dropData.length + this._frameDrops.length,

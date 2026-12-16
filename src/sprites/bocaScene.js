@@ -497,49 +497,142 @@ function buildLowerToothMap(variant = 0) {
     return { w: W, h: H, rows: toRows(addOutline(grid)), palette: TOOTH_PALETTE };
 }
 
-function buildUpperToothMap(variant = 0) {
+function buildUpperToothMap(variant = 0, { obstacle = false } = {}) {
     const W = 64;
-    const H = 80;
+    const H = 96;
     const mirror = variant === 1 ? -1 : 1;
     const grid = makeGrid(W, H, (x, y) => {
         const nx = ((x - (W - 1) / 2) / (W / 2)) * mirror;
         const ny = y / (H - 1);
+        // Topo irregular de tecido: a margem de gengiva sobe até
+        // encostar/sobrepor o teto e a crista de gengiva contínua
+        // da fileira — nenhum vão de cavidade acima do dente.
+        const top = 0.012 + 0.034 * (0.5 + 0.5 * Math.sin(nx * 6.0 + variant * 2.1));
+        if (ny < top) return '.';
         const mamelon = variant === 2
-            ? 0.035 * Math.cos(nx * 9.0) : 0.02 * Math.cos(nx * 6.0 + variant);
-        const bottom = 0.995 - (0.10 + variant * 0.02) * Math.pow(Math.abs(nx), 2.2) + mamelon;
-        // Raiz estreita em cima (dentro da gengiva), coroa larga
-        // embaixo: silhueta de dente nascendo do teto, não copinho.
-        const halfW = 0.72 + 0.28 * smooth((ny - 0.10) / 0.42)
-            - 0.05 * Math.pow(Math.max(0, ny - 0.78) / 0.22, 2)
-            - (variant === 1 ? 0.03 * smooth((ny - 0.2) / 0.5) : 0);
-        if (ny > bottom || Math.abs(nx) > halfW) return '.';
+            ? 0.030 * Math.cos(nx * 9.0) : 0.017 * Math.cos(nx * 6.0 + variant);
+        const bottom = 0.995 - (0.085 + variant * 0.017) * Math.pow(Math.abs(nx), 2.2) + mamelon;
+        if (ny > bottom) return '.';
 
-        // Gengiva envolvendo a raiz: margem em festão descendo
-        // nas laterais e subindo no centro do pescoço, com sombra
-        // de contato logo abaixo da margem.
-        const gumEdge = 0.16 + 0.18 * Math.pow(Math.abs(nx), 1.4)
-            + Math.sin(nx * 6.5 + variant * 2.1) * 0.018;
+        // Gengiva envolvendo a raiz: faixa de tecido de LARGURA
+        // TOTAL do sprite (não só um pescoço estreito), com margem
+        // em festão descendo nas laterais e subindo no centro.
+        // Com a fileira densa, as faixas dos dentes vizinhos se
+        // encostam e formam a gengiva contínua de onde as coroas
+        // nascem — sem ilha flutuante separada do teto.
+        // Dente-obstáculo: faixa de gengiva mais curta e raiz
+        // estreita, para descer sobre a pista sem ler como bloco
+        // de gengiva flutuando (a fileira usa a faixa larga que
+        // se encosta na crista contínua).
+        const gumEdge = (obstacle ? 0.17 : 0.30)
+            + (obstacle ? 0.13 : 0.15) * Math.pow(Math.abs(nx), 1.4)
+            + Math.sin(nx * 6.5 + variant * 2.1) * 0.016;
+        // Faixa de gengiva afunilando para o topo (trapézio de
+        // tecido entrando na crista), nunca um bloco retangular
+        // com contorno fechado flutuando sobre a coroa.
+        const taperTop = obstacle ? 0.58 : 0.70;
+        if (ny < gumEdge && Math.abs(nx) > taperTop + (1 - taperTop) * smooth(ny / gumEdge)) return '.';
         if (ny < gumEdge) {
             const tone = Math.sin(nx * 4.2 + variant * 1.7)
                 + (hash(Math.floor(x / 7), Math.floor(y / 7) + variant * 17) - 0.5);
-            let g = tone > 0.55 ? 'G' : 'g';
-            if (ny < 0.05) g = 'd';
-            else if (ny > gumEdge - 0.035) g = 'G';
+            // Rosa vivo dominante: a faixa precisa ler como
+            // gengiva, não como cavidade escura atrás da coroa.
+            let g = tone > -0.25 ? 'G' : 'g';
+            if (ny < 0.04) g = 'd';                       // sombra junto ao teto
+            else if (ny > gumEdge - 0.032) g = 'G';       // luz da margem
+            // Sombra entre dentes vizinhos: separa as coroas sem
+            // abrir vão na faixa de gengiva.
+            if (Math.abs(nx) > 0.93 && ny > 0.10) g = 'd';
+            else if (Math.abs(nx) > 0.82 && ny > gumEdge - 0.10) g = 'g';
+            // Sulco de sombra no centro, onde a raiz entra.
+            if (Math.abs(nx) < 0.16 && ny > gumEdge - 0.13) g = 'g';
             return g;
         }
+        // Coroa de molar abaixo da gengiva: pescoço estreitando
+        // logo sob a margem e barriga larga, base chata.
+        const halfW = 0.80 + 0.16 * smooth((ny - gumEdge) / 0.22)
+            - 0.05 * Math.pow(Math.max(0, ny - 0.84) / 0.16, 2)
+            - (variant === 1 ? 0.03 * smooth((ny - 0.35) / 0.5) : 0);
+        if (Math.abs(nx) > halfW) return '.';
         let ch;
         if (nx > 0.58) ch = 'P';
         else if (nx > 0.24) ch = 'C';
-        else if (ny > 0.80) ch = 'R';
+        else if (ny > 0.86) ch = 'R';
         else ch = 'W';
-        if (nx > -0.74 && nx < -0.30 && ny > 0.34 && ny < 0.64) ch = 'H';
+        if (nx > -0.74 && nx < -0.30 && ny > 0.48 && ny < 0.74) ch = 'H';
         // Sombra de contato sob a gengiva.
-        if (ny < gumEdge + 0.055) ch = nx > 0.2 ? 'P' : 'R';
-        if (ny > 0.68 && nx > 0.42) ch = 'P';
-        if (Math.abs(nx - (0.05 + variant * 0.09)) < 0.028 && ny > 0.42 && ny < 0.74) ch = 'C';
+        if (ny < gumEdge + 0.05) ch = nx > 0.2 ? 'P' : 'R';
+        if (ny > 0.76 && nx > 0.42) ch = 'P';
+        if (Math.abs(nx - (0.05 + variant * 0.09)) < 0.028 && ny > 0.54 && ny < 0.80) ch = 'C';
         return ch;
     });
     return { w: W, h: H, rows: toRows(addOutline(grid)), palette: TOOTH_PALETTE };
+}
+
+// ─── Crista de gengiva contínua da fileira superior ───────────
+// Textura da faixa de tecido longitudinal de onde os dentes
+// superiores nascem: u atravessa o perfil da crista (declive
+// interno junto ao palato → parte inferior da crista, onde as
+// raízes entram → declive externo fundindo na bochecha) e v corre
+// ao longo do traçado, periódica. A geometria (BocaModule) é uma
+// fita do mundo seguindo curva/morro, com uv.v = distância do
+// traçado — textura fixa no mundo, sem offset animado. É ela que
+// fecha qualquer vão entre o topo dos dentes e o teto: entre um
+// dente e outro aparece gengiva, não cavidade vermelha.
+function buildGumRidgeMap() {
+    const W = 256;
+    const H = 128;
+    const grid = makeGrid(W, H, (x, y) => {
+        const cx = Math.floor(x / 2) * 2;
+        const cy = Math.floor(y / 2) * 2;
+        const u = cx / (W - 1);   // 0 declive interno … 1 bochecha
+        const v = cy / H;         // ao longo do traçado (tile)
+        const cellY = Math.floor(cy / 8) % (H / 8);
+
+        // Festões ao longo do percurso (periódicos em v): a parte
+        // inferior da crista ondula onde cada dente nasce, sem
+        // ritmo de listra — fases quebradas por clusters.
+        const scallop = Math.sin(v * Math.PI * 2 * 4 + Math.sin(u * 7.0) * 0.9)
+            + Math.sin(v * Math.PI * 2 * 9 + 1.7) * 0.35;
+        const tone = Math.sin(v * Math.PI * 2 * 2 + u * 5.0
+                + Math.sin(v * Math.PI * 2 * 5 + u * 3.0) * 0.8)
+            + (hash(Math.floor(cx / 10), cellY + 5) - 0.5) * 1.1;
+
+        let ch;
+        if (u < 0.22) {
+            // Declive interno junto ao palato, ainda gengiva.
+            ch = tone > 0.10 ? 'G' : 'g';
+            if (u < 0.07) ch = 'S';
+        } else if (u < 0.64) {
+            // Parte inferior da crista: gengiva rosa viva contínua
+            // (dominante, para ler como tecido e não cavidade),
+            // sulco de sombra estreito onde as raízes entram.
+            ch = tone > -0.55 ? 'G' : 'g';
+            const groove = Math.abs(u - 0.44
+                + Math.sin(v * Math.PI * 2 * 4 + 0.6) * 0.035);
+            if (groove < 0.038) ch = 'S';
+            else if (groove < 0.075 && ch === 'G') ch = 'g';
+            // Luz do festão na borda inferior, quebrada.
+            if (scallop > 0.95 && u > 0.30 && u < 0.60
+                && hash(Math.floor(cx / 12), cellY + 13) > 0.35) ch = 'G';
+            if (hash(Math.floor(cx / 8), cellY + 29) > 0.94
+                && groove >= 0.10) ch = 'H';
+        } else {
+            // Declive externo fundindo na bochecha.
+            ch = tone > 0.35 ? 'g' : tone < -0.75 ? 'D' : 'S';
+            if (u > 0.90) ch = 'D';
+        }
+        // Brilho úmido pontual, raro e assimétrico.
+        if (hash(Math.floor(cx / 14), cellY + 41) > 0.965 && ch === 'G') ch = 'H';
+        return ch;
+    });
+    return {
+        w: W, h: H, rows: toRows(grid),
+        palette: {
+            H: '#FFC2D1', G: '#F0567A', g: '#B31235',
+            S: '#7E0E2A', D: '#4A0616',
+        },
+    };
 }
 
 // ─── Saliva desenhada (gota longa com brilho) ─────────────────
@@ -579,6 +672,7 @@ export const BOCA_SCENE_MAPS = {
     cheekRight: buildCheekMap(1),
     tongue: buildTongueMap(),
     cavity: buildCavityMap(),
+    gumRidge: buildGumRidgeMap(),
     lowerTooth0: lower0,
     lowerTooth1: lower1,
     lowerTooth2: lower2,
@@ -586,6 +680,7 @@ export const BOCA_SCENE_MAPS = {
     upperTooth0: upper0,
     upperTooth1: upper1,
     upperTooth2: upper2,
+    obstacleTooth: buildUpperToothMap(0, { obstacle: true }),
     saliva: buildSalivaMap(),
     // Compatibilidade com exportador/ferramentas das rodadas anteriores.
     molar: lower0,
@@ -598,4 +693,5 @@ export const BOCA_SCENE_MAPS = {
 export const BOCA_SCENE_REPEAT = {
     tongue: true,
     cavity: true,
+    gumRidge: true,
 };

@@ -84,9 +84,10 @@ export function createMolarMesh({ roots = true } = {}) {
 function _makeSprite(type) {
     const def = getObstacleDef(type);
     const mat = new THREE.SpriteMaterial({
-        // O dente-obstáculo usa o mesmo incisivo desenhado da fileira
-        // superior da Boca (silhueta reconhecível); AABB inalterado.
-        map: type === 'tooth' ? getBocaSceneTexture('upperTooth') : getObstacleTexture(type),
+        // O dente-obstáculo usa a variante de raiz estreita do
+        // dente superior da Boca (silhueta reconhecível, sem bloco
+        // de gengiva flutuando ao descer); AABB inalterado.
+        map: type === 'tooth' ? getBocaSceneTexture('obstacleTooth') : getObstacleTexture(type),
         transparent: true,
         alphaTest: 0.5,
     });
