@@ -499,8 +499,13 @@ export class SceneManager {
         const desiredPos = new THREE.Vector3(
             centerHere - (centerHere - trackCenterX(pz - 8)) * 0.30
                 + laneOffset * 0.35,
-            trackElevationY(pz) + 2.05
-                + (trackElevationY(pz - 6) - trackElevationY(pz)) * 0.3,
+trackElevationY(pz) + 2.05
+                + (trackElevationY(pz - 6) - trackElevationY(pz)) * 0.3
+                // Bob de passo preso à distância (não ao relógio):
+                // sobe/desce com as passadas, reforçando que é o
+                // jogador quem corre. Amplitude pequena, sem enjoar.
+                + Math.sin(pz * (Math.PI * 2 / 2.3)) * 0.028
+                    * Math.min(1, speed / 8),
             camZ,
         );
         this.camera.position.lerp(desiredPos, Math.min(dt * 6.5, 1));
@@ -554,7 +559,10 @@ export class SceneManager {
             this.track.position.z = playerZ + 100;
             this._deformTrack(playerZ);
             this.tongueGroove.position.z = playerZ + 100;
-            this._floorTex.offset.y = ((playerZ + 100) / FLOOR_TILE_WORLD) % 1;
+            // Sinal negativo: com o plano em playerZ+100 e uv.y
+            // invertido pela rotação, é ele que trava o padrão no
+            // mundo; o sinal positivo rolava o chão a ~2× a corrida.
+            this._floorTex.offset.y = (-(playerZ + 100) / FLOOR_TILE_WORLD) % 1;
 
             this._updateRings(playerZ);
             this._updatePapillae(playerZ);

@@ -36,8 +36,8 @@ const TONGUE_LENGTH = 190;
 const LOWER_PER_SIDE = 30;
 const LOWER_SPACING = 3.65;
 const LOWER_SPAN = LOWER_PER_SIDE * LOWER_SPACING;
-const UPPER_PER_SIDE = 13;
-const UPPER_SPACING = 10.5;
+const UPPER_PER_SIDE = 19;
+const UPPER_SPACING = 7.2;
 const UPPER_SPAN = UPPER_PER_SIDE * UPPER_SPACING;
 const DROP_COUNT = 18;
 const TAU_WAVE = Math.PI * 2;
@@ -65,9 +65,15 @@ function tongueProfileY(x) {
     return -0.07 - 0.92 * Math.pow(edge, 1.35);
 }
 
-function layerMaterial(name, { foreground = false } = {}) {
+function layerMaterial(name, { foreground = false, scroll = false } = {}) {
+    const map = scroll ? getBocaSceneTexture(name).clone() : getBocaSceneTexture(name);
+    if (scroll) {
+        map.wrapS = THREE.RepeatWrapping;
+        map.wrapT = THREE.RepeatWrapping;
+        map.needsUpdate = true;
+    }
     return new THREE.MeshBasicMaterial({
-        map: getBocaSceneTexture(name),
+        map,
         alphaTest: 0.5,
         transparent: foreground,
         depthTest: !foreground,
@@ -100,6 +106,7 @@ export class BocaModule {
         this._buildLowerTeeth();
         this._buildUpperTeeth();
         this._buildSaliva();
+        this._buildPassingWorld();
         this._buildForegroundJaw(camera);
         this.handleResize(this._aspect, this._fov);
     }
@@ -112,7 +119,7 @@ export class BocaModule {
 
         const unit = new THREE.PlaneGeometry(1, 1);
         const makeLayer = (name, distance, renderOrder) => {
-            const mesh = new THREE.Mesh(unit, layerMaterial(name));
+            const mesh = new THREE.Mesh(unit, layerMaterial(name, { scroll: true }));
             mesh.name = `boca-${name}`;
             mesh.position.z = -distance;
             mesh.renderOrder = renderOrder;
@@ -151,6 +158,7 @@ export class BocaModule {
             const mapAspect = 256 / 512;
             const h = Math.max(f.height, f.width / mapAspect) * 1.02;
             this._throat.scale.set(h * mapAspect, h, 1);
+            this._throat.userData.baseScale = { x: h * mapAspect, y: h };
             this._throat.position.x = 0;
             this._throat.position.y = 0;
         }
@@ -165,6 +173,7 @@ export class BocaModule {
             mesh.position.y = f.height * 0.075;
             mesh.userData.baseX = mesh.position.x;
             mesh.userData.baseY = mesh.position.y;
+            mesh.userData.baseScale = { x: w, y: h };
             mesh.userData.side = side;
         }
         // Palato/gengivas: faixa superior larga, descendo na mastigação.
@@ -177,6 +186,7 @@ export class BocaModule {
             this._palate.position.y = f.height / 2 - h * 0.34;
             this._palate.userData.baseY = this._palate.position.y;
             this._palate.userData.height = h;
+            this._palate.userData.baseScale = { x: w, y: h };
         }
         this._layoutForegroundJaw();
     }
@@ -204,6 +214,49 @@ export class BocaModule {
         this._palate.position.y = this._palate.userData.baseY
             - amount * this._palate.userData.height * 0.16 + tremble;
         this._palate.position.x = curveAhead * 0.4 + tremble * 0.7;
+
+        // ── Rolagem das camadas de fundo (sensação de movimento) ──
+        // Antes garganta/bochechas/palato eram planos presos à câmera
+        // e ficavam parados: só a língua rolava, como uma esteira sob
+        // o grão. Agora cada camada rola a textura em função da
+        // distância percorrida, com parallax: perto passa rápido,
+        // longe passa devagar, nada fica totalmente parado.
+        // offset = distância × parallax / período do padrão (m).
+        const dist = playerZ;
+        // Bochechas (parallax 0,55): dobras descendo e saindo pelas
+        // laterais, como paredes passando ao lado do jogador.
+        for (const mesh of [this._cheekLeft, this._cheekRight]) {
+            const bs = mesh.userData.baseScale;
+            if (!bs) continue;
+            const tex = mesh.material.map;
+tex.repeat.set(2, 1);
+            // Fluxo para fora (em direção às bordas da tela), como
+            // paredes passando ao lado; sem emenda horizontal.
+            tex.offset.x = (-mesh.userData.side * dist * 0.55 / (bs.x / 2)) % 1;
+            tex.offset.y = 0;
+        }
+        // Palato/gengivas (parallax 0,40): padrão fluindo por cima.
+        {
+            const bs = this._palate.userData.baseScale;
+            if (bs) {
+                const tex = this._palate.material.map;
+                tex.repeat.set(3, 1);
+                tex.offset.x = (dist * 0.40 / (bs.x / 3)) % 1;
+            }
+        }
+        // Garganta (parallax 0,12): anéis expandindo devagar com a
+        // distância (aproximação) + deriva da textura; os arcos de
+        // tecido do mundo (ver _buildArches) fazem o resto.
+        {
+            const bs = this._throat.userData.baseScale;
+            if (bs) {
+                const pulse = 1 + Math.sin(dist * (Math.PI * 2 / 36)) * 0.045;
+                this._throat.scale.set(bs.x * pulse, bs.y * pulse, 1);
+                const tex = this._throat.material.map;
+                tex.repeat.set(1, 1);
+                tex.offset.y = (dist * 0.12 / bs.y) % 1;
+            }
+        }
     }
 
     // ─── Camada 5: língua orgânica contínua ────────────────────
@@ -282,28 +335,36 @@ export class BocaModule {
         const pos = this._tongue.geometry.attributes.position;
         const arr = pos.array;
         const squeeze = 1 - amount * 0.022;
-        const wavePhase = this._time * 6.5 + this._flow * TAU_WAVE;
+        // Onda presa ao MUNDO (fase = distância), sem fase de
+        // relógio: as dobras passam pelo jogador exatamente na
+        // velocidade da corrida. Antes a fase avançava com o tempo
+        // e a língua parecia se mover sozinha para frente.
+        const breathe = 0.85 + 0.15 * Math.sin(this._time * 2.2);
         for (let r = 0; r <= this._tongueRows; r++) {
             const localZ = this._tongueBaseZ[r * (this._tongueCols + 1)];
             const wz = playerZ + localZ;
             const cx = trackCenterX(wz);
             const ey = trackElevationY(wz) - amount * 0.025;
-            const fold = Math.sin(wz * (Math.PI * 2 / FOLD_LENGTH) - wavePhase);
+            const fold = Math.sin(wz * (Math.PI * 2 / FOLD_LENGTH)) * breathe;
             for (let c = 0; c <= this._tongueCols; c++) {
                 const i = r * (this._tongueCols + 1) + c;
                 const lx = this._tongueBaseX[i];
                 const edge = smooth((Math.abs(lx) - 2.4) / 3.6);
                 const waveY = fold * (0.045 + edge * 0.085)
-                    + Math.sin(wz * 0.85 + lx * 0.7 - this._time * 4.6) * 0.028 * (0.4 + edge);
+                    + Math.sin(wz * 0.85 + lx * 0.7) * 0.028 * (0.4 + edge);
                 arr[i * 3] = cx + lx * squeeze;
                 arr[i * 3 + 1] = ey + tongueProfileY(lx) + waveY;
                 arr[i * 3 + 2] = wz;
             }
         }
         pos.needsUpdate = true;
-        // A textura rola com a distância percorrida (dobras vivas em
-        // direção à câmera) mais uma deriva lenta da própria língua.
-        this._tongueTex.offset.y = -((playerZ / FOLD_LENGTH) + this._flow) % 1;
+        // Textura travada no mundo: uv.y já é zLocal/FOLD_LENGTH e o
+        // vértice está em wz = playerZ + zLocal, então o offset que
+        // fixa o padrão no mundo é +playerZ/FOLD_LENGTH (amostragem =
+        // wz/FOLD_LENGTH). O sinal negativo anterior fazia o padrão
+        // rolar para frente a ~2× a velocidade da corrida — a
+        // sensação de esteira que o usuário relatou. Sem deriva extra.
+        this._tongueTex.offset.y = (playerZ / FOLD_LENGTH) % 1;
     }
 
     // ─── Camada 6: dentes inferiores com variantes próprias ────
@@ -388,13 +449,13 @@ export class BocaModule {
             for (let i = 0; i < UPPER_PER_SIDE; i++) {
                 const seed = 100 + i * 2 + (side > 0 ? 1 : 0);
                 const variant = (i + (side > 0 ? 1 : 0)) % 3;
-                const z = playerZ + 14 + wrap(i * UPPER_SPACING - playerZ, UPPER_SPAN);
+                const z = playerZ - 3 + wrap(i * UPPER_SPACING - playerZ, UPPER_SPAN);
                 const vary = 0.88 + hash(seed * 2.9) * 0.28;
                 const tremble = warning > 0
                     ? Math.sin(this._time * 43 + seed * 7) * 0.016 * warning : 0;
                 dummy.position.set(
                     trackCenterX(z)
-                        + side * (7.6 - amount * 0.12 + (hash(seed * 1.7) - 0.5) * 0.2) + tremble,
+                        + side * (6.1 - amount * 0.12 + (hash(seed * 1.7) - 0.5) * 0.2) + tremble,
                     trackElevationY(z) + 5.65 - amount * 0.52
                         + (hash(seed * 4.3) - 0.5) * 0.18,
                     z,
@@ -480,6 +541,85 @@ export class BocaModule {
         }
         this.drops.instanceMatrix.needsUpdate = true;
         this.splashes.instanceMatrix.needsUpdate = true;
+    }
+
+
+    // ─── Mundo passando: arcos de tecido + filetes nas paredes ──
+    // Elementos do MUNDO (não presos à câmera) reciclados ao longo
+    // do traçado: arcos da garganta se aproximando e passando por
+    // cima do jogador e filetes de saliva/papilas nas paredes
+    // laterais. É o que vende a sensação de correr PELO cenário,
+    // em vez de o cenário ser uma esteira sob o grão.
+    _buildPassingWorld() {
+        const ARCH_COUNT = 14;
+        this._archSpacing = 11;
+        this._archSpan = ARCH_COUNT * this._archSpacing;
+        this.arches = new THREE.InstancedMesh(
+            new THREE.TorusGeometry(5.4, 0.34, 6, 22),
+            new THREE.MeshBasicMaterial({
+                color: 0x9E2344, transparent: true, opacity: 0.45,
+                depthWrite: false, fog: false,
+            }),
+            ARCH_COUNT,
+        );
+        this.arches.name = 'boca-throat-arches';
+        this.arches.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.arches.frustumCulled = false;
+
+        const STREAK_COUNT = 44;
+        this._streakSpacing = 3.8;
+        this._streakSpan = STREAK_COUNT * this._streakSpacing;
+        this.wallStreaks = new THREE.InstancedMesh(
+            new THREE.PlaneGeometry(1, 1),
+            new THREE.MeshBasicMaterial({
+                map: getBocaSceneTexture('saliva'),
+                transparent: true, alphaTest: 0.1, depthWrite: false,
+                fog: false, side: THREE.DoubleSide, opacity: 0.85,
+            }),
+            STREAK_COUNT,
+        );
+        this.wallStreaks.name = 'boca-wall-streaks';
+        this.wallStreaks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.wallStreaks.frustumCulled = false;
+        this._streakData = [];
+        for (let i = 0; i < STREAK_COUNT; i++) {
+            this._streakData.push({
+                side: i % 2 === 0 ? -1 : 1,
+                y: 1.1 + hash(i * 3.1) * 3.6,
+                len: 0.9 + hash(i * 5.3) * 1.5,
+            });
+        }
+        this.group.add(this.arches, this.wallStreaks);
+    }
+
+    _updatePassingWorld(playerZ) {
+        const dummy = this._dummy;
+        const archCount = this.arches.count;
+        for (let i = 0; i < archCount; i++) {
+            const z = playerZ - 4 + wrap(i * this._archSpacing - playerZ, this._archSpan);
+            dummy.position.set(trackCenterX(z), trackElevationY(z) + 1.15, z);
+            dummy.rotation.set(0, trackHeading(z), 0);
+            const s = 0.96 + hash(i * 7.7) * 0.1;
+            dummy.scale.set(s, s, 1);
+            dummy.updateMatrix();
+            this.arches.setMatrixAt(i, dummy.matrix);
+        }
+        this.arches.instanceMatrix.needsUpdate = true;
+
+        for (let i = 0; i < this._streakData.length; i++) {
+            const d = this._streakData[i];
+            const z = playerZ - 3 + wrap(i * this._streakSpacing - playerZ, this._streakSpan);
+            dummy.position.set(
+                trackCenterX(z) + d.side * (5.15 + hash(i * 1.3) * 0.5),
+                trackElevationY(z) + d.y,
+                z,
+            );
+            dummy.rotation.set(0, Math.PI + trackHeading(z) - d.side * 0.5, 0);
+            dummy.scale.set(0.34, d.len, 1);
+            dummy.updateMatrix();
+            this.wallStreaks.setMatrixAt(i, dummy.matrix);
+        }
+        this.wallStreaks.instanceMatrix.needsUpdate = true;
     }
 
     // ─── Moldura de primeiro plano: mandíbulas envolvendo a tela ─
@@ -662,6 +802,7 @@ export class BocaModule {
         this._updateLowerTeeth(playerZ);
         this._updateUpperTeeth(playerZ);
         this._updateSaliva(playerZ);
+        this._updatePassingWorld(playerZ);
         this._updateForegroundJaw();
     }
 
