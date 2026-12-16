@@ -71,6 +71,40 @@ function layerMaterial(name, { foreground = false, scroll = false } = {}) {
         map.wrapS = THREE.RepeatWrapping;
         map.wrapT = THREE.RepeatWrapping;
         map.needsUpdate = true;
+        // Scroll LONGITUDINAL só da cor: o alfa (silhueta desenhada)
+        // fica fixo no plano e o padrão interno rola na direção da
+        // corrida. Rolar a textura inteira movia a silhueta junto e
+        // o fluxo para fora, espelhado dos dois lados, lia como
+        // caleidoscópio (feedback do usuário, 2026-12-16).
+        const uniforms = {
+            map: { value: map },
+            uScroll: { value: new THREE.Vector2(0, 0) },
+            uRepeat: { value: new THREE.Vector2(1, 1) },
+        };
+        const mat = new THREE.ShaderMaterial({
+            uniforms,
+            vertexShader: `
+                varying vec2 vUv;
+                void main() {
+                    vUv = uv;
+                    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+                }`,
+            fragmentShader: `
+                uniform sampler2D map;
+                uniform vec2 uScroll;
+                uniform vec2 uRepeat;
+                varying vec2 vUv;
+                void main() {
+                    float alpha = texture2D(map, vUv).a;
+                    if (alpha < 0.5) discard;
+                    vec3 rgb = texture2D(map, fract(vUv * uRepeat + uScroll)).rgb;
+                    gl_FragColor = vec4(rgb, alpha);
+                }`,
+            depthWrite: false,
+            side: THREE.DoubleSide,
+        });
+        mat.userData.uniforms = uniforms;
+        return mat;
     }
     return new THREE.MeshBasicMaterial({
         map,
@@ -202,12 +236,15 @@ export class BocaModule {
         const hillAhead = Math.max(-0.07, Math.min(0.07,
             (trackElevationY(playerZ + 42) - trackElevationY(playerZ)) * 0.022));
         this._curveAhead = curveAhead;
-        this._throat.position.x = curveAhead + Math.sin(this._time * 0.23) * 0.035;
-        this._throat.position.y = hillAhead + Math.cos(this._time * 0.31) * 0.025;
+        // Garganta: ponto de fuga estável na direção do traçado.
+        // Sem deriva de relógio e sem pulso de escala — expandir o
+        // fundo a partir do centro era o efeito caleidoscópio.
+        this._throat.position.x = curveAhead;
+        this._throat.position.y = hillAhead;
         for (const mesh of [this._cheekLeft, this._cheekRight]) {
             const side = mesh.userData.side;
             mesh.position.x = mesh.userData.baseX + curveAhead * 0.55
-                + side * (amount * 0.055 + Math.sin(this._time * 0.7 + side) * 0.018);
+                + side * amount * 0.055;
             mesh.position.y = mesh.userData.baseY + breathe - amount * 0.035;
         }
         const tremble = warning > 0 ? Math.sin(this._time * 42) * 0.012 * warning : 0;
@@ -215,46 +252,47 @@ export class BocaModule {
             - amount * this._palate.userData.height * 0.16 + tremble;
         this._palate.position.x = curveAhead * 0.4 + tremble * 0.7;
 
-        // ── Rolagem das camadas de fundo (sensação de movimento) ──
-        // Antes garganta/bochechas/palato eram planos presos à câmera
-        // e ficavam parados: só a língua rolava, como uma esteira sob
-        // o grão. Agora cada camada rola a textura em função da
-        // distância percorrida, com parallax: perto passa rápido,
-        // longe passa devagar, nada fica totalmente parado.
-        // offset = distância × parallax / período do padrão (m).
+        // ── Avanço em profundidade das camadas de fundo ─────────
+        // Correção do caleidoscópio (2026-12-16): nada expande a
+        // partir do centro nem flui para fora em espelho. O padrão
+        // interno de bochechas/palato rola LONGITUDINALMENTE (na
+        // direção da corrida, descendo pelas bordas da tela), com
+        // parallax e ritmos diferentes por lado; a garganta é a
+        // abertura escura estável ao fundo e quem vende a
+        // profundidade são os elementos do mundo passando pelas
+        // laterais/topo (dentes, arcos parciais, saliva).
         const dist = playerZ;
-        // Bochechas (parallax 0,55): dobras descendo e saindo pelas
-        // laterais, como paredes passando ao lado do jogador.
         for (const mesh of [this._cheekLeft, this._cheekRight]) {
             const bs = mesh.userData.baseScale;
             if (!bs) continue;
-            const tex = mesh.material.map;
-tex.repeat.set(2, 1);
-            // Fluxo para fora (em direção às bordas da tela), como
-            // paredes passando ao lado; sem emenda horizontal.
-            tex.offset.x = (-mesh.userData.side * dist * 0.55 / (bs.x / 2)) % 1;
-            tex.offset.y = 0;
+            const side = mesh.userData.side;
+            const repeatY = side < 0 ? 1.45 : 1.2;
+            const parallax = side < 0 ? 0.26 : 0.36;
+            const phase = side < 0 ? 0 : 0.37;
+            const u = mesh.material.userData.uniforms;
+            u.uRepeat.value.set(1, repeatY);
+            u.uScroll.value.set(0,
+                (dist * parallax / (bs.y / repeatY) + phase) % 1);
         }
-        // Palato/gengivas (parallax 0,40): padrão fluindo por cima.
         {
             const bs = this._palate.userData.baseScale;
             if (bs) {
-                const tex = this._palate.material.map;
-                tex.repeat.set(3, 1);
-                tex.offset.x = (dist * 0.40 / (bs.x / 3)) % 1;
+                const repeatY = 1.7;
+                const u = this._palate.material.userData.uniforms;
+                u.uRepeat.value.set(1, repeatY);
+                u.uScroll.value.set(0,
+                    (dist * 0.42 / (bs.y / repeatY)) % 1);
             }
         }
-        // Garganta (parallax 0,12): anéis expandindo devagar com a
-        // distância (aproximação) + deriva da textura; os arcos de
-        // tecido do mundo (ver _buildArches) fazem o resto.
         {
             const bs = this._throat.userData.baseScale;
             if (bs) {
-                const pulse = 1 + Math.sin(dist * (Math.PI * 2 / 36)) * 0.045;
-                this._throat.scale.set(bs.x * pulse, bs.y * pulse, 1);
-                const tex = this._throat.material.map;
-                tex.repeat.set(1, 1);
-                tex.offset.y = (dist * 0.12 / bs.y) % 1;
+                // Escala fixa: sem pulso, sem zoom, sem anéis
+                // expandindo. Só o ponto de fuga acompanha a curva.
+                this._throat.scale.set(bs.x, bs.y, 1);
+                const u = this._throat.material.userData.uniforms;
+                u.uRepeat.value.set(1, 1);
+                u.uScroll.value.set(0, 0);
             }
         }
     }
@@ -398,7 +436,7 @@ tex.repeat.set(2, 1);
             for (let i = 0; i < LOWER_PER_SIDE; i++) {
                 const seed = i * 2 + (side > 0 ? 1 : 0);
                 const variant = (i + (side > 0 ? 2 : 0)) % 4;
-                const z = playerZ - 5 + wrap(i * LOWER_SPACING - playerZ, LOWER_SPAN);
+                const z = playerZ - 5 + wrap(i * LOWER_SPACING + (hash(seed * 8.3) - 0.5) * 1.1 - playerZ, LOWER_SPAN);
                 const vary = 0.90 + hash(seed * 3.7) * 0.24;
                 const tremble = warning > 0
                     ? Math.sin(this._time * 45 + seed * 9) * 0.018 * warning : 0;
@@ -449,7 +487,7 @@ tex.repeat.set(2, 1);
             for (let i = 0; i < UPPER_PER_SIDE; i++) {
                 const seed = 100 + i * 2 + (side > 0 ? 1 : 0);
                 const variant = (i + (side > 0 ? 1 : 0)) % 3;
-                const z = playerZ - 3 + wrap(i * UPPER_SPACING - playerZ, UPPER_SPAN);
+                const z = playerZ - 3 + wrap(i * UPPER_SPACING + (hash(seed * 6.1) - 0.5) * 2.2 - playerZ, UPPER_SPAN);
                 const vary = 0.88 + hash(seed * 2.9) * 0.28;
                 const tremble = warning > 0
                     ? Math.sin(this._time * 43 + seed * 7) * 0.016 * warning : 0;
@@ -552,12 +590,31 @@ tex.repeat.set(2, 1);
     // em vez de o cenário ser uma esteira sob o grão.
     _buildPassingWorld() {
         const ARCH_COUNT = 14;
-        this._archSpacing = 11;
-        this._archSpan = ARCH_COUNT * this._archSpacing;
+        // Espaçamentos irregulares pré-computados (7,5–16 m): arco
+        // em ritmo regular e simétrico vira padrão de caleidoscópio.
+        this._archData = [];
+        {
+            let acc = 0;
+            for (let i = 0; i < ARCH_COUNT; i++) {
+                this._archData.push({
+                    offset: acc,
+                    xJitter: (hash(i * 4.7) - 0.5) * 1.1,
+                    yJitter: hash(i * 9.2) * 0.55,
+                    roll: (hash(i * 6.9) - 0.5) * 1.05,
+                    scaleX: 0.92 + hash(i * 3.3) * 0.24,
+                    scaleY: 0.86 + hash(i * 8.1) * 0.32,
+                });
+                acc += 7.5 + hash(i * 5.9) * 8.5;
+            }
+            this._archSpan = acc;
+        }
+        // Arco PARCIAL (só o topo, como dobra do palato passando por
+        // cima) — anel completo aproximando lia como alvo/caleidoscópio.
+        this._archArc = Math.PI * 0.60;
         this.arches = new THREE.InstancedMesh(
-            new THREE.TorusGeometry(5.4, 0.34, 6, 22),
+            new THREE.TorusGeometry(5.6, 0.22, 6, 20, this._archArc),
             new THREE.MeshBasicMaterial({
-                color: 0x9E2344, transparent: true, opacity: 0.45,
+                color: 0x9E2344, transparent: true, opacity: 0.24,
                 depthWrite: false, fog: false,
             }),
             ARCH_COUNT,
@@ -584,9 +641,13 @@ tex.repeat.set(2, 1);
         this._streakData = [];
         for (let i = 0; i < STREAK_COUNT; i++) {
             this._streakData.push({
-                side: i % 2 === 0 ? -1 : 1,
-                y: 1.1 + hash(i * 3.1) * 3.6,
-                len: 0.9 + hash(i * 5.3) * 1.5,
+                // Lado sorteado (não alternado): sem espelhamento.
+                side: hash(i * 11.7) > 0.44 ? 1 : -1,
+                zJitter: (hash(i * 7.3) - 0.5) * 3.4,
+                xDist: 4.7 + hash(i * 1.3) * 1.15,
+                y: 0.9 + hash(i * 3.1) * 3.9,
+                len: 0.8 + hash(i * 5.3) * 1.7,
+                wid: 0.24 + hash(i * 9.7) * 0.22,
             });
         }
         this.group.add(this.arches, this.wallStreaks);
@@ -595,27 +656,32 @@ tex.repeat.set(2, 1);
     _updatePassingWorld(playerZ) {
         const dummy = this._dummy;
         const archCount = this.arches.count;
+        const archBaseRoll = (Math.PI - this._archArc) / 2;
         for (let i = 0; i < archCount; i++) {
-            const z = playerZ - 4 + wrap(i * this._archSpacing - playerZ, this._archSpan);
-            dummy.position.set(trackCenterX(z), trackElevationY(z) + 1.15, z);
-            dummy.rotation.set(0, trackHeading(z), 0);
-            const s = 0.96 + hash(i * 7.7) * 0.1;
-            dummy.scale.set(s, s, 1);
+            const d = this._archData[i];
+            const z = playerZ - 4 + wrap(d.offset - playerZ, this._archSpan);
+            dummy.position.set(trackCenterX(z) + d.xJitter,
+                trackElevationY(z) + 1.05 + d.yJitter, z);
+            dummy.rotation.order = 'YXZ';
+            dummy.rotation.set(0, trackHeading(z), archBaseRoll + d.roll);
+            dummy.scale.set(d.scaleX, d.scaleY, 1);
             dummy.updateMatrix();
             this.arches.setMatrixAt(i, dummy.matrix);
         }
+        dummy.rotation.order = 'XYZ';
         this.arches.instanceMatrix.needsUpdate = true;
 
         for (let i = 0; i < this._streakData.length; i++) {
             const d = this._streakData[i];
-            const z = playerZ - 3 + wrap(i * this._streakSpacing - playerZ, this._streakSpan);
+            const z = playerZ - 3
+                + wrap(i * this._streakSpacing + d.zJitter - playerZ, this._streakSpan);
             dummy.position.set(
-                trackCenterX(z) + d.side * (5.15 + hash(i * 1.3) * 0.5),
+                trackCenterX(z) + d.side * d.xDist,
                 trackElevationY(z) + d.y,
                 z,
             );
             dummy.rotation.set(0, Math.PI + trackHeading(z) - d.side * 0.5, 0);
-            dummy.scale.set(0.34, d.len, 1);
+            dummy.scale.set(d.wid, d.len, 1);
             dummy.updateMatrix();
             this.wallStreaks.setMatrixAt(i, dummy.matrix);
         }

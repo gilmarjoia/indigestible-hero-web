@@ -42,6 +42,11 @@ const TUNNEL_TILE_WORLD = 400 / 100; // 4 m
 // do deslocamento da geometria do plano: as frequências em z são
 // múltiplas de 2π/20, então o padrão é travado no mundo quando o
 // plano fica em múltiplos de 20 m (ver _buildTrack).
+const decorHash = n => {
+    const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+    return x - Math.floor(x);
+};
+
 function floorHeightAt(x, z) {
     return -0.02
         - 0.04 * Math.sin(z * (Math.PI * 2 / FLOOR_TILE))
@@ -204,17 +209,42 @@ export class SceneManager {
         this.rings.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         this.scene.add(this.rings);
         this._ringDummy = new THREE.Object3D();
+        // Espaçamento/escala irregulares: anel completo em ritmo
+        // regular e simétrico lê como caleidoscópio expandindo
+        // (feedback do usuário na Boca, 2026-12-16) — o mesmo vale
+        // para as costelas dos outros biomas.
+        this._ringData = [];
+        let acc = 0;
+        for (let i = 0; i < RING_COUNT; i++) {
+            this._ringData.push({
+                offset: acc,
+                xJitter: (decorHash(i * 4.3) - 0.5) * 0.7,
+                yJitter: (decorHash(i * 8.9) - 0.5) * 0.5,
+                roll: (decorHash(i * 6.1) - 0.5) * 0.22,
+                scaleX: 0.94 + decorHash(i * 3.7) * 0.16,
+                scaleY: 0.90 + decorHash(i * 9.4) * 0.20,
+            });
+            acc += 10 + decorHash(i * 5.3) * 11;
+        }
+        this._ringSpan = acc;
     }
 
     _updateRings(playerZ) {
-        // Anéis distribuídos 8..200 m à frente, reciclados por wrap.
+        // Costelas distribuídas à frente, recicladas por wrap,
+        // passando pelo jogador em profundidade.
         for (let i = 0; i < RING_COUNT; i++) {
-            const z = playerZ + 8 + (((i * RING_SPACING - playerZ) % DECOR_SPAN) + DECOR_SPAN) % DECOR_SPAN;
-            this._ringDummy.position.set(trackCenterX(z), trackElevationY(z), z);
-            this._ringDummy.rotation.set(0, trackHeading(z), 0);
+            const d = this._ringData[i];
+            const z = playerZ + 8
+                + (((d.offset - playerZ) % this._ringSpan) + this._ringSpan) % this._ringSpan;
+            this._ringDummy.position.set(
+                trackCenterX(z) + d.xJitter, trackElevationY(z) + d.yJitter, z);
+            this._ringDummy.rotation.order = 'YXZ';
+            this._ringDummy.rotation.set(0, trackHeading(z), d.roll);
+            this._ringDummy.scale.set(d.scaleX, d.scaleY, 1);
             this._ringDummy.updateMatrix();
             this.rings.setMatrixAt(i, this._ringDummy.matrix);
         }
+        this._ringDummy.rotation.order = 'XYZ';
         this.rings.instanceMatrix.needsUpdate = true;
     }
 

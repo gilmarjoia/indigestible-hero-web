@@ -56,8 +56,8 @@ function addOutline(grid, thickness = 1) {
 
 // ─── Camada 1: garganta profunda e cavidade da boca ───────────
 // Fundo retrato 256×512. A abertura fica um pouco acima do centro,
-// atrás do horizonte da língua, com anéis orgânicos irregulares e
-// assimetria entre os lados — não é um túnel de anéis repetidos.
+// atrás do horizonte da língua, com abertura assimétrica e
+// úvula deslocada — sem anéis concêntricos nem padrão radial.
 function buildThroatBackgroundMap() {
     const W = 256;
     const H = 512;
@@ -74,32 +74,53 @@ function buildThroatBackgroundMap() {
         if (Math.abs(nx) > 0.86 && fold < -0.35) ch = 'd';
         if (ny > 0.68 && Math.abs(nx) < 0.72) ch = 'd';
 
-        // Garganta: elipse orgânica deslocada, com bordas onduladas.
-        const dx = (nx - 0.025) / 0.42;
-        const dy = (ny - 0.315) / 0.115;
+        // Garganta: abertura escura profunda e ASSIMÉTRICA. Sem
+        // anéis concêntricos: a profundidade é deformada por ângulo,
+        // lado e clusters, então as faixas de cor serpenteiam como
+        // dobras de tecido em vez de formar um alvo de círculos
+        // (que, expandindo, lia como caleidoscópio — feedback do
+        // usuário jogando em 2026-12-16).
+        const dx = (nx - 0.04) / 0.46;
+        const dy = (ny - 0.33) / 0.135;
         const ang = Math.atan2(dy, dx);
-        const r = Math.sqrt(dx * dx + dy * dy)
-            + Math.sin(ang * 5 + 0.8) * 0.028
-            + Math.sin(ang * 9 - 1.2) * 0.014
-            + Math.sin(ang * 3 + 2.0) * 0.018;
-        if (r < 1.22) {
-            if (r < 0.16) ch = '0';
-            else if (r < 0.32) ch = '1';
-            else if (r < 0.50) ch = '2';
-            else if (r < 0.68) ch = '3';
-            else if (r < 0.84) ch = '4';
-            else if (r < 1.00) ch = '5';
+        const r0 = Math.sqrt(dx * dx + dy * dy);
+        const warp = Math.sin(ang * 2 + 0.7) * 0.17
+            + Math.sin(ang * 5 - 1.1) * 0.07
+            + Math.sin(ny * 21 + nx * 3.1) * 0.035;
+        const r = r0 + warp * (0.35 + r0);
+        if (r < 1.28) {
+            // Profundidade aparente deformada: mesmo raio, cores
+            // diferentes conforme o lado/ângulo — nada de anel.
+            const depth = r
+                + Math.sin(ang * 3 + 2.0) * 0.20
+                + Math.sin(ang * 7 - 0.6) * 0.06
+                + (dx > 0 ? dx * 0.10 : -dx * 0.04)
+                + (hash(Math.floor(cx / 10), Math.floor(cy / 10)) - 0.5) * 0.10;
+            if (depth < 0.10) ch = '0';
+            else if (depth < 0.26) ch = '1';
+            else if (depth < 0.44) ch = '2';
+            else if (depth < 0.62) ch = '3';
+            else if (depth < 0.80) ch = '4';
+            else if (depth < 0.98) ch = '5';
             else ch = '6';
 
-            // Luz molhada só em arcos curtos da parte inferior/lateral.
-            const phase = (r * 6.4) % 1;
-            if (dy > 0.18 && phase > 0.82 && r > 0.45 && r < 1.08) {
-                ch = ch === '6' ? '5' : String(Math.min(6, Number(ch) + 1));
+            // Luz molhada em trechos curtos e assimétricos da borda
+            // inferior/esquerda — nunca um arco completo.
+            if (dy > 0.30 && dx < 0.25 && r > 0.55 && r < 1.15
+                && hash(Math.floor(cx / 14), Math.floor(cy / 6)) > 0.45) {
+                ch = String(Math.min(6, Number(ch) + 1));
             }
-            if (dx < -0.35 && dy < -0.1 && phase < 0.18 && r > 0.55) {
+            if (dx < -0.45 && dy < -0.05 && r > 0.6) {
                 ch = String(Math.max(1, Number(ch) - 1));
             }
         }
+
+        // Úvula pendurada, deslocada do centro, com filete de saliva:
+        // quebra qualquer leitura radial/simétrica do fundo.
+        const ux = (nx - 0.07) / 0.075;
+        const uy = (ny - 0.252) / 0.058;
+        if (ux * ux + uy * uy < 1) ch = ux > 0.25 ? '5' : '6';
+        if (Math.abs(nx - 0.085) < 0.009 && ny > 0.30 && ny < 0.385) ch = 's';
 
         return ch;
     });
