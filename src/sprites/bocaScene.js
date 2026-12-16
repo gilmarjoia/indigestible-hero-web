@@ -387,47 +387,113 @@ function buildCavityMap() {
 }
 
 // ─── Camada 5: textura da língua ──────────────────────────────
-// Uma dobra completa em 256×256: vale escuro, sombra magenta, corpo
-// vermelho, crista rosa e brilho molhado em traços. A silhueta curva
-// vem da geometria em fita do BocaModule; aqui ficam as dobras e a
-// superfície orgânica, sem segmentos retangulares de estrada.
+// Superfície orgânica contínua, SEM nenhuma linha longitudinal:
+// nada de costura de faixa denunciando as 3 lanes (a lógica das
+// lanes continua, só some visualmente). Tile longo (256×512,
+// ~27 m de percurso no BocaModule) para a repetição não se
+// denunciar: 4 dobras transversais irregulares em espaçamento
+// desigual, sulco central serpenteante e quebrado, papilas em
+// clusters, brilho úmido em traços curtos inclinados, manchas de
+// tom assimétricas e bordas com sombra de largura ondulante.
+// Tudo periódico em v (tileável ao longo do traçado) e assimétrico
+// esquerda/direita. A silhueta curva vem da geometria em fita.
 function buildTongueMap() {
     const W = 256;
-    const H = 256;
+    const H = 512;
+    const TAU = Math.PI * 2;
+    // Dobras transversais: centros e larguras desiguais (em v).
+    const folds = [
+        { c: 0.055, w: 0.021, depth: 1.0 },
+        { c: 0.305, w: 0.016, depth: 0.75 },
+        { c: 0.565, w: 0.025, depth: 0.9 },
+        { c: 0.835, w: 0.018, depth: 0.65 },
+    ];
+    const wrapDist = (a, b) => {
+        let d = Math.abs(a - b) % 1;
+        return d > 0.5 ? 1 - d : d;
+    };
     const grid = makeGrid(W, H, (x, y) => {
         const cx = Math.floor(x / 2) * 2;
         const cy = Math.floor(y / 2) * 2;
-        const nx = (cx - (W - 1) / 2) / (W / 2);
-        // Dobras bem onduladas (sem faixa horizontal dura): a fase
-        // varia bastante com x, então a crista serpenteia na largura.
-        const wave = Math.sin(cx * 0.045) * 13.0
-            + Math.sin(cx * 0.019 + 1.5) * 9.0
-            + Math.sin(Math.abs(nx) * 3.4) * 4.0;
-        const d = (((cy + wave) % H) + H) % H / H;
-        let ch;
-        if (d < 0.018) ch = 'V';
-        else if (d < 0.07) ch = 'S';
-        else if (d < 0.46) ch = 'M';
-        else if (d < 0.60) ch = 'L';
-        else if (d < 0.68) {
-            const dash = hash(Math.floor(cx / 18), Math.floor(cy / 10));
-            ch = dash > 0.55 && (cx % 48) < 18 ? 'H' : 'L';
-        } else if (d < 0.88) ch = 'M';
-        else if (d < 0.98) ch = 'S';
-        else ch = 'V';
+        const u = cx / (W - 1);
+        const v = cy / H;
+        const cellY4 = Math.floor(cy / 4) % (H / 4);
+        const cellY8 = Math.floor(cy / 8) % (H / 8);
 
-        // Sulco central discreto e bordas caindo para a sombra.
-        if (Math.abs(cx - (W - 1) / 2) < 1 && ch === 'M') ch = 'S';
+        // Manchas de tom largas e assimétricas (blocos, sem
+        // gradiente): o corpo oscila entre magenta vivo e rosa.
+        const blotch = Math.sin(u * 7.3 + Math.sin(v * TAU * 2 + 0.8) * 1.6)
+            + Math.sin(u * 3.1 - v * TAU * 3 + 2.0) * 0.8
+            + Math.sin((u - 0.3) * 11.0 + v * TAU * 5) * 0.45
+            + (hash(Math.floor(cx / 8), Math.floor(cy / 8) % (H / 8)) - 0.5) * 0.55;
+        let ch = blotch > 1.10 ? 'L' : blotch < -1.30 ? 'S' : 'M';
+
+        // Dobras transversais irregulares: a crista serpenteia na
+        // largura (fase depende de u com frequências quebradas) e
+        // cada dobra tem profundidade própria. Vale escuro, crista
+        // rosa logo depois — nunca faixa reta nem ritmo metronômico.
+        for (let i = 0; i < folds.length; i++) {
+            const f = folds[i];
+            const wobble = Math.sin(u * 9.0 + i * 2.4) * 0.014
+                + Math.sin(u * 23.0 - i * 1.3) * 0.006
+                + Math.sin(u * 4.0 + i * 5.1) * 0.010;
+            const d = wrapDist(v, f.c + wobble);
+            const signed = ((v - (f.c + wobble) + 1.5) % 1) - 0.5;
+            if (d < f.w * 0.32) ch = f.depth > 0.9 ? 'V' : 'S';
+            else if (d < f.w) ch = 'S';
+            else if (signed > f.w && signed < f.w * 2.1 && ch !== 'V') {
+                // Crista iluminada após o vale, quebrada por clusters.
+                if (hash(Math.floor(cx / 12), cellY8 + i * 31) > 0.30) ch = 'L';
+            }
+        }
+
+        // Sulco central serpenteante e QUEBRADO: o centro vagueia
+        // de um lado para o outro e o sulco some em trechos — não
+        // é uma linha reta longitudinal contínua.
+        const grooveU = 0.5 + Math.sin(v * TAU * 2 + 0.7) * 0.045
+            + Math.sin(v * TAU * 5 + 2.1) * 0.022;
+        const grooveOn = Math.sin(v * TAU * 3 + 1.0)
+            + Math.sin(v * TAU * 7 + 0.4) * 0.6;
+        const gd = Math.abs(u - grooveU);
+        if (grooveOn > 0.25 && gd < 0.008 && ch === 'M') ch = 'S';
+        else if (grooveOn > 0.75 && gd < 0.020 && ch === 'L') ch = 'M';
+
+        // Bordas caindo para a sombra com largura ondulante e
+        // fases diferentes por lado — sem banda reta longitudinal.
+        const edgeW = cx < W / 2
+            ? 15 + Math.sin(v * TAU * 3 + 0.6) * 6 + Math.sin(v * TAU * 8) * 3
+            : 13 + Math.sin(v * TAU * 4 + 2.8) * 7 + Math.sin(v * TAU * 7 + 1.2) * 3;
         const edge = Math.min(cx, W - 1 - cx);
-        if (edge < 7) ch = 'E';
-        else if (edge < 18 && ch !== 'V') ch = 'S';
-        else if (edge < 30 && ch === 'H') ch = 'L';
+        if (edge < edgeW * 0.38) ch = 'E';
+        else if (edge < edgeW && ch !== 'V') ch = 'S';
+        else if (edge < edgeW * 1.9 && ch === 'L') ch = 'M';
 
-        // Papilas em clusters: pontos rosados e sombras curtas.
-        const n = hash(Math.floor(cx / 4), Math.floor(cy / 4));
-        if (n > 0.978 && (ch === 'M' || ch === 'L')) ch = 'P';
-        else if (n < 0.032 && ch === 'M') ch = 'S';
-        if (hash(Math.floor(cx / 8), Math.floor(cy / 8)) > 0.985 && ch === 'M') ch = 'H';
+        // Papilas em clusters orgânicos: pontinhos rosados com
+        // sombrinha curta deslocada, densidade variando por região.
+        const pap = hash(Math.floor(cx / 4), cellY4);
+        const papZone = 0.5 + 0.5 * Math.sin(u * 5.0 + v * TAU * 4 + 1.4);
+        if (pap > 0.972 - papZone * 0.012 && (ch === 'M' || ch === 'L')) ch = 'P';
+        else if (pap < 0.030 && ch === 'M') ch = 'S';
+        if (hash(Math.floor(cx / 6) + 40, Math.floor(cy / 6) % Math.ceil(H / 6)) > 0.986
+            && ch === 'M') ch = 'P';
+
+        // Brilho úmido em traços curtos inclinados (saliva sobre a
+        // língua): células esparsas com elipse rotacionada pelo
+        // hash — nunca fileira alinhada nem risco longitudinal.
+        const cellW = 34;
+        const cellH = 26;
+        const gx = Math.floor(cx / cellW);
+        const gy = Math.floor(cy / cellH) % Math.ceil(H / cellH);
+        const gh = hash(gx + 7, gy + 3);
+        if (gh > 0.55 && (ch === 'M' || ch === 'L')) {
+            const lx = (cx % cellW) / cellW - 0.5;
+            const ly = ((cy % cellH) / cellH - 0.5) * (cellH / cellW);
+            const ang = (gh - 0.55) * 2.4 - 0.55;
+            const rx = lx * Math.cos(ang) - ly * Math.sin(ang);
+            const ry = lx * Math.sin(ang) + ly * Math.cos(ang);
+            const len = 0.11 + gh * 0.10;
+            if ((rx * rx) / (len * len) + (ry * ry) / 0.0009 < 1) ch = 'H';
+        }
         return ch;
     });
     return {

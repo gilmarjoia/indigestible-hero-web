@@ -33,7 +33,9 @@ import {
     trackCenterX, trackElevationY, trackHeading,
 } from '../world/TrackPath.js';
 
-const FOLD_LENGTH = 6.8;       // comprimento de uma dobra da língua (m)
+const FOLD_LENGTH = 6.8;       // comprimento de uma dobra geométrica da língua (m)
+const TONGUE_TEX_LENGTH = 27.2; // período da textura da língua (m): tile longo
+                                // com 4 dobras irregulares, sem costura de faixa
 const TONGUE_LENGTH = 190;
 const LOWER_PER_SIDE = 32;
 const LOWER_SPACING = 3.45;
@@ -63,8 +65,11 @@ const hash = n => {
 
 /** Altura visual da língua: plana sob as lanes, bordas caindo. */
 function tongueProfileY(x) {
-    const edge = smooth((Math.abs(x) - 2.85) / 3.1);
-    return -0.07 - 0.92 * Math.pow(edge, 1.35);
+    // Domo suave e contínuo: a queda para as bordas começa cedo e
+    // acelera aos poucos, sem quina longitudinal marcando onde o
+    // plano das lanes termina (a costura visual das faixas).
+    const edge = smooth((Math.abs(x) - 1.9) / 4.3);
+    return -0.07 - 0.92 * Math.pow(edge, 1.7);
 }
 
 function layerMaterial(name, { foreground = false } = {}) {
@@ -378,7 +383,7 @@ export class BocaModule {
     _buildTongue() {
         this._tongueTex = getBocaSceneTexture('tongue').clone();
         this._tongueTex.needsUpdate = true;
-        this._tongueTex.repeat.set(1, 1); // UV já está em unidades de dobra
+        this._tongueTex.repeat.set(1, 1); // UV já está em unidades do tile longo
 
         const cols = 25;
         const rows = 110;
@@ -402,7 +407,7 @@ export class BocaModule {
                 const foldY = Math.sin(z * (Math.PI * 2 / FOLD_LENGTH)) * 0.055
                     * (1 - smooth((Math.abs(x) - 2.4) / 3.4) * 0.55);
                 positions.push(x, tongueProfileY(x) + foldY, z);
-                uvs.push(u, z / FOLD_LENGTH);
+                uvs.push(u, z / TONGUE_TEX_LENGTH);
             }
         }
         for (let r = 0; r < rows; r++) {
@@ -473,13 +478,15 @@ export class BocaModule {
             }
         }
         pos.needsUpdate = true;
-        // Textura travada no mundo: uv.y já é zLocal/FOLD_LENGTH e o
-        // vértice está em wz = playerZ + zLocal, então o offset que
-        // fixa o padrão no mundo é +playerZ/FOLD_LENGTH (amostragem =
-        // wz/FOLD_LENGTH). O sinal negativo anterior fazia o padrão
-        // rolar para frente a ~2× a velocidade da corrida — a
-        // sensação de esteira que o usuário relatou. Sem deriva extra.
-        this._tongueTex.offset.y = (playerZ / FOLD_LENGTH) % 1;
+        // Textura travada no mundo: uv.y já é zLocal/TONGUE_TEX_LENGTH
+        // e o vértice está em wz = playerZ + zLocal, então o offset
+        // que fixa o padrão no mundo é +playerZ/TONGUE_TEX_LENGTH
+        // (amostragem = wz/TONGUE_TEX_LENGTH). O sinal negativo
+        // anterior fazia o padrão rolar para frente a ~2× a
+        // velocidade da corrida — a sensação de esteira que o
+        // usuário relatou. Sem deriva extra: as dobras da textura
+        // passam exatamente na velocidade da corrida.
+        this._tongueTex.offset.y = (playerZ / TONGUE_TEX_LENGTH) % 1;
     }
 
     // ─── Camada 6: dentes inferiores com variantes próprias ────
