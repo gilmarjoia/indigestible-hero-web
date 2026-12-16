@@ -80,12 +80,13 @@ function buildThroatBackgroundMap() {
         // dobras de tecido em vez de formar um alvo de círculos
         // (que, expandindo, lia como caleidoscópio — feedback do
         // usuário jogando em 2026-12-16).
-        const dx = (nx - 0.04) / 0.46;
-        const dy = (ny - 0.33) / 0.135;
+        const dx = (nx - 0.03) / 0.60;
+        const dy = (ny - 0.42) / 0.205;
         const ang = Math.atan2(dy, dx);
         const r0 = Math.sqrt(dx * dx + dy * dy);
-        const warp = Math.sin(ang * 2 + 0.7) * 0.17
-            + Math.sin(ang * 5 - 1.1) * 0.07
+        const warp = Math.sin(ang * 2 + 0.7) * 0.20
+            + Math.sin(ang * 5 - 1.1) * 0.09
+            + Math.sin(ang * 9 + 2.3) * 0.04
             + Math.sin(ny * 21 + nx * 3.1) * 0.035;
         const r = r0 + warp * (0.35 + r0);
         if (r < 1.28) {
@@ -96,13 +97,13 @@ function buildThroatBackgroundMap() {
                 + Math.sin(ang * 7 - 0.6) * 0.06
                 + (dx > 0 ? dx * 0.10 : -dx * 0.04)
                 + (hash(Math.floor(cx / 10), Math.floor(cy / 10)) - 0.5) * 0.10;
-            if (depth < 0.10) ch = '0';
-            else if (depth < 0.26) ch = '1';
-            else if (depth < 0.44) ch = '2';
-            else if (depth < 0.62) ch = '3';
-            else if (depth < 0.80) ch = '4';
-            else if (depth < 0.98) ch = '5';
-            else ch = '6';
+            if (depth < 0.34) ch = '0';
+            else if (depth < 0.52) ch = '1';
+            else if (depth < 0.68) ch = '2';
+            else if (depth < 0.82) ch = '3';
+            else if (depth < 0.94) ch = '5';
+            else if (depth < 1.06) ch = '6';
+            else ch = '7';
 
             // Luz molhada em trechos curtos e assimétricos da borda
             // inferior/esquerda — nunca um arco completo.
@@ -115,12 +116,23 @@ function buildThroatBackgroundMap() {
             }
         }
 
+        // Dobras de tecido convergindo para a abertura: estrias
+        // radiais irregulares e quebradas (nunca anéis), só na
+        // borda externa, para a garganta ler como destino profundo.
+        if (r >= 1.05 && r < 1.75) {
+            const streak = Math.sin(ang * 11 + Math.sin(ang * 3) * 2.2 + r * 1.6);
+            const broken = hash(Math.floor(cx / 12), Math.floor(cy / 12));
+            if (streak > 0.55 && broken > 0.30) ch = 'e';
+            else if (streak < -0.62 && broken > 0.45) ch = 'd';
+        }
+
         // Úvula pendurada, deslocada do centro, com filete de saliva:
         // quebra qualquer leitura radial/simétrica do fundo.
-        const ux = (nx - 0.07) / 0.075;
-        const uy = (ny - 0.252) / 0.058;
+        const ux = (nx - 0.06) / 0.095;
+        const uy = (ny - 0.295) / 0.082;
         if (ux * ux + uy * uy < 1) ch = ux > 0.25 ? '5' : '6';
-        if (Math.abs(nx - 0.085) < 0.009 && ny > 0.30 && ny < 0.385) ch = 's';
+        if (ux * ux + uy * uy < 0.32 && ux < -0.1) ch = '7';
+        if (Math.abs(nx - 0.078) < 0.010 && ny > 0.365 && ny < 0.50) ch = 's';
 
         return ch;
     });
@@ -128,7 +140,7 @@ function buildThroatBackgroundMap() {
         w: W, h: H, rows: toRows(grid),
         palette: {
             '0': '#020006', '1': '#14020E', '2': '#30041B', '3': '#56081F',
-            '4': '#820E2A', '5': '#A81634', '6': '#C12747',
+            '4': '#820E2A', '5': '#A81634', '6': '#C12747', '7': '#E85D7E',
             a: '#6E0A24', b: '#4A0616', c: '#32030F', d: '#1D0109',
             e: '#8E0E2A', s: '#7FB6D9',
         },
@@ -253,12 +265,22 @@ function buildCavityMap() {
         const v = cy / H;                // ao longo do traçado (tile)
         const cellY = Math.floor(cy / 8) % (H / 8);
 
-        // Zonas do perfil.
-        const cheekL = u < 0.24;
-        const cheekR = u > 0.76;
-        const gumL = u >= 0.24 && u < 0.33;
-        const gumR = u > 0.67 && u <= 0.76;
-        const palate = u >= 0.33 && u <= 0.67;
+        // Zonas do perfil com bordas onduladas ao longo do
+        // percurso (fases diferentes por lado): a gengiva não é uma
+        // faixa reta de largura constante, é tecido com festões.
+        const bCheekL = 0.24 + Math.sin(v * Math.PI * 2 * 3 + 0.7) * 0.014
+            + Math.sin(v * Math.PI * 2 * 7 + 2.0) * 0.007;
+        const bPalL = 0.33 + Math.sin(v * Math.PI * 2 * 2 + 2.2) * 0.012
+            + Math.sin(v * Math.PI * 2 * 5 + 0.4) * 0.006;
+        const bPalR = 0.67 + Math.sin(v * Math.PI * 2 * 2 + 4.1) * 0.012
+            + Math.sin(v * Math.PI * 2 * 6 + 1.3) * 0.006;
+        const bCheekR = 0.76 + Math.sin(v * Math.PI * 2 * 3 + 3.4) * 0.014
+            + Math.sin(v * Math.PI * 2 * 8 + 0.9) * 0.007;
+        const cheekL = u < bCheekL;
+        const cheekR = u > bCheekR;
+        const gumL = u >= bCheekL && u < bPalL;
+        const gumR = u > bPalR && u <= bCheekR;
+        const palate = u >= bPalL && u <= bPalR;
 
         // Dobras transversais onduladas (periódicas em v, fase
         // serpenteando com u — sem faixa reta nem ritmo espelhado).
@@ -276,9 +298,10 @@ function buildCavityMap() {
             // Bochechas: tecido fundo com dobras largas; a direita é
             // mais escura e com dobras em outro ritmo.
             const f = cheekL ? fold : fold2 * 0.7 + fold * 0.3;
-            if (f > 0.78) ch = 'L';
-            else if (f > -0.15) ch = 'M';
-            else if (f > -0.72) ch = 'S';
+            const brokenFold = hash(Math.floor(cx / 16), cellY + (cheekL ? 3 : 19));
+            if (f > 0.86 && brokenFold > 0.28) ch = 'L';
+            else if (f > -0.30) ch = 'M';
+            else if (f > -1.02) ch = 'S';
             else ch = 'D';
             if (cheekR && ch === 'L') ch = 'M';
             // Sombra junto à língua (bordas do perfil).
@@ -286,21 +309,38 @@ function buildCavityMap() {
             if (edge < 0.16) ch = 'D';
             else if (edge < 0.30 && ch === 'L') ch = 'M';
         } else if (gumL || gumR) {
-            // Gengiva onde nascem os dentes superiores: banda rosada
-            // recortada em festões ao longo do percurso.
-            const scallop = Math.sin(v * Math.PI * 2 * 9
-                + (gumL ? 0 : 2.4) + Math.sin(u * 40.0) * 0.6);
-            ch = scallop > 0.55 ? 'G' : scallop > -0.35 ? 'g' : 'S';
-            const inner = gumL ? (u - 0.24) / 0.09 : (0.76 - u) / 0.09;
-            if (inner < 0.14 || inner > 0.88) ch = 'D';
-            else if (scallop > 0.94) ch = 'H';
+            // Gengiva onde nascem os dentes superiores: tecido
+            // contínuo com variação de tom lenta e irregular em
+            // blocos (sem alternância claro/escuro em ritmo, que
+            // lia como arco listrado). Sulco de sombra no centro da
+            // faixa, onde a raiz do dente entra, e festão de luz
+            // raro e quebrado junto às bordas.
+            const inner = gumL
+                ? (u - bCheekL) / Math.max(0.01, bPalL - bCheekL)
+                : (bCheekR - u) / Math.max(0.01, bCheekR - bPalR);
+            const tone = Math.sin(v * Math.PI * 2 * 2 + (gumL ? 0.9 : 3.7)
+                    + Math.sin(v * Math.PI * 2 * 5 + (gumL ? 0 : 1.8)) * 0.8)
+                + (hash(Math.floor(cx / 10), cellY + (gumL ? 7 : 23)) - 0.5) * 1.1;
+            ch = tone > 0.72 ? 'G' : tone < -0.78 ? 'S' : 'g';
+            // Sulco central de sombra (raiz dos dentes).
+            const groove = Math.abs(inner - 0.48
+                + Math.sin(v * Math.PI * 2 * 4 + (gumL ? 0 : 2.0)) * 0.05);
+            if (groove < 0.13) ch = 'S';
+            else if (groove < 0.20 && ch === 'G') ch = 'g';
+            // Transição suave para bochecha/palato, sem linha dura.
+            if (inner < 0.10 || inner > 0.92) ch = 'S';
+            else if ((inner < 0.20 || inner > 0.82) && ch === 'G') ch = 'g';
+            // Brilho úmido pontual, raro.
+            if (hash(Math.floor(cx / 8), cellY + (gumL ? 31 : 47)) > 0.93
+                && groove >= 0.20) ch = 'H';
         } else if (palate) {
             // Palato: rugas transversais rosadas com crista central
             // deslocada e sombra caindo para as gengivas.
             const ridge = Math.abs(u - 0.515);
-            if (fold > 0.82) ch = 'p';
-            else if (fold > -0.25) ch = 'M';
-            else if (fold > -0.85) ch = 'S';
+            const brokenRidge = hash(Math.floor(cx / 18), cellY + 11);
+            if (fold > 0.92 && brokenRidge > 0.34) ch = 'p';
+            else if (fold > -0.38) ch = 'M';
+            else if (fold > -1.05) ch = 'S';
             else ch = 'D';
             if (ridge < 0.012) ch = 'S';
             else if (ridge < 0.05 && ch === 'p') ch = 'M';
@@ -319,13 +359,13 @@ function buildCavityMap() {
         }
 
         // Manchas/papilas em clusters (hash com wrap em v).
-        const n = hash(Math.floor(cx / 6), cellY + (cheekR ? 40 : 0));
-        if (n > 0.965 && (ch === 'M' || ch === 'S')) ch = 'P';
-        else if (n < 0.025 && ch === 'M') ch = 'S';
+        const n = hash(Math.floor(cx / 10), cellY + (cheekR ? 40 : 0));
+        if (n > 0.990 && (ch === 'M' || ch === 'S')) ch = 'P';
+        else if (n < 0.018 && ch === 'M') ch = 'S';
 
         // Brilho úmido em traços curtos assimétricos.
         const wet = hash(Math.floor(cx / 14), Math.floor(cy / 8) % (H / 8));
-        if (wet > 0.90 && (ch === 'L' || ch === 'p' || ch === 'G')) ch = 'H';
+        if (wet > 0.962 && (ch === 'L' || ch === 'p' || ch === 'G')) ch = 'H';
         if (wet > 0.965 && ch === 'M') ch = 'L';
 
         // Filetes de saliva escorrendo ao longo das bochechas.
@@ -340,7 +380,7 @@ function buildCavityMap() {
         w: W, h: H, rows: toRows(grid),
         palette: {
             H: '#FFC2D1', L: '#D12A4E', p: '#FF8FA3', M: '#A81634',
-            S: '#6E0A24', D: '#38040F', G: '#F0567A', g: '#B31235',
+            S: '#7E0E2A', D: '#4A0616', G: '#F0567A', g: '#B31235',
             P: '#C94F7C', V: '#7A1E4E', s: '#9FD8F2',
         },
     };
@@ -403,67 +443,100 @@ function buildTongueMap() {
 const TOOTH_PALETTE = {
     K: '#2B0714', H: '#FFFFFF', W: '#FFF6E8', C: '#F3DDBB',
     P: '#B794D6', R: '#E8A0A8', G: '#F0567A', g: '#B31235',
+    d: '#6E0A24',
 };
 
 function buildLowerToothMap(variant = 0) {
-    const W = 64;
-    const H = 72;
+    const W = 72;
+    const H = 80;
     const mirror = variant % 2 === 1 ? -1 : 1;
     const cuspShift = [0, 0.08, -0.06, 0.13][variant];
     const grid = makeGrid(W, H, (x, y) => {
         const nx = ((x - (W - 1) / 2) / (W / 2)) * mirror;
         const ny = y / (H - 1);
-        const cuspA = Math.exp(-Math.pow((nx + 0.48 + cuspShift) / 0.29, 2));
-        const cuspB = Math.exp(-Math.pow((nx - 0.40 - cuspShift * 0.6) / 0.33, 2));
+        const cuspA = Math.exp(-Math.pow((nx + 0.48 + cuspShift) / 0.30, 2));
+        const cuspB = Math.exp(-Math.pow((nx - 0.40 - cuspShift * 0.6) / 0.34, 2));
         const cuspC = variant >= 2
-            ? Math.exp(-Math.pow((nx - 0.02) / 0.20, 2)) * 0.55 : 0;
-        const top = 0.28 - Math.max(cuspA, cuspB, cuspC) * 0.09
-            + Math.exp(-Math.pow((nx + cuspShift) / 0.14, 2)) * 0.045;
-        const belly = 0.97 - 0.22 * Math.pow(Math.max(0, ny - 0.52) / 0.48, 2)
-            - (variant === 3 ? 0.05 * smooth((ny - 0.35) / 0.4) : 0);
-        if (ny < top || ny > 0.99 || Math.abs(nx) > belly) return '.';
+            ? Math.exp(-Math.pow((nx - 0.02) / 0.21, 2)) * 0.55 : 0;
+        const top = 0.24 - Math.max(cuspA, cuspB, cuspC) * 0.10
+            + Math.exp(-Math.pow((nx + cuspShift) / 0.14, 2)) * 0.05;
+        // Corpo de molar: coroa larga, barriga e pescoço estreitando
+        // para dentro da gengiva (não é um bloco nem um copo).
+        const belly = 0.98 - 0.10 * Math.pow(Math.max(0, ny - 0.45) / 0.55, 2)
+            - 0.16 * smooth((ny - 0.68) / 0.32)
+            - (variant === 3 ? 0.04 * smooth((ny - 0.35) / 0.4) : 0);
+        if (ny < top || ny > 0.995 || Math.abs(nx) > belly) return '.';
 
+        // Gengiva envolvendo a base: margem em festão, mais alta
+        // nas laterais (entre os dentes) e descendo no centro,
+        // com sombra de contato logo acima da margem.
+        const gumEdge = 0.82 - 0.17 * Math.pow(Math.abs(nx), 1.5)
+            + Math.sin(nx * 6.0 + variant * 1.9) * 0.018;
+        if (ny > gumEdge) {
+            const tone = Math.sin(nx * 4.0 + variant * 2.3)
+                + (hash(Math.floor(x / 7), Math.floor(y / 7) + variant * 13) - 0.5);
+            let g = tone > 0.55 ? 'G' : 'g';
+            if (ny > 0.94) g = 'd';
+            else if (ny < gumEdge + 0.035) g = 'G';
+            return g;
+        }
         let ch;
-        if (ny > 0.84) ch = nx > 0.22 ? 'g' : 'G';          // gengiva
-        else if (nx > 0.58) ch = 'P';                        // sombra roxa
-        else if (nx > 0.24) ch = 'C';                        // marfim sombreado
-        else if (ny > 0.64 && nx > -0.10) ch = 'R';          // reflexo rosa
+        if (nx > 0.58) ch = 'P';                        // sombra roxa
+        else if (nx > 0.24) ch = 'C';                   // marfim sombreado
+        else if (ny > 0.56 && nx > -0.10) ch = 'R';     // reflexo rosa
         else ch = 'W';
-        if (nx > -0.76 && nx < -0.34 && ny > top + 0.05 && ny < 0.42) ch = 'H';
-        if (Math.abs(nx + cuspShift) < 0.045 && ny < 0.38) ch = 'P';
-        if (ny > 0.76 && ny <= 0.84 && nx > 0.38) ch = 'P';
+        if (nx > -0.78 && nx < -0.34 && ny > top + 0.05 && ny < 0.40) ch = 'H';
+        if (Math.abs(nx + cuspShift) < 0.045 && ny < 0.36) ch = 'P';
+        // Sombra de contato sobre a gengiva.
+        if (ny > gumEdge - 0.055) ch = nx > 0.2 ? 'P' : 'R';
         // Sulcos e uma rachadura curta, diferentes por variante.
-        if (Math.abs(nx - (0.12 + variant * 0.07)) < 0.025 && ny > 0.34 && ny < 0.62) ch = 'C';
-        if (variant === 2 && Math.abs(nx + 0.28 + (ny - 0.4) * 0.25) < 0.025 && ny > 0.4 && ny < 0.66) ch = 'P';
+        if (Math.abs(nx - (0.12 + variant * 0.07)) < 0.025 && ny > 0.32 && ny < 0.58) ch = 'C';
+        if (variant === 2 && Math.abs(nx + 0.28 + (ny - 0.4) * 0.25) < 0.025 && ny > 0.38 && ny < 0.62) ch = 'P';
         return ch;
     });
     return { w: W, h: H, rows: toRows(addOutline(grid)), palette: TOOTH_PALETTE };
 }
 
 function buildUpperToothMap(variant = 0) {
-    const W = 56;
-    const H = 72;
+    const W = 64;
+    const H = 80;
     const mirror = variant === 1 ? -1 : 1;
     const grid = makeGrid(W, H, (x, y) => {
         const nx = ((x - (W - 1) / 2) / (W / 2)) * mirror;
         const ny = y / (H - 1);
         const mamelon = variant === 2
             ? 0.035 * Math.cos(nx * 9.0) : 0.02 * Math.cos(nx * 6.0 + variant);
-        const bottom = 0.99 - (0.24 + variant * 0.03) * Math.pow(Math.abs(nx), 1.7) + mamelon;
-        const halfW = 0.97 - 0.30 * Math.pow(Math.max(0, ny - 0.32) / 0.68, 1.6)
-            - (variant === 1 ? 0.04 * smooth((ny - 0.2) / 0.5) : 0);
+        const bottom = 0.995 - (0.10 + variant * 0.02) * Math.pow(Math.abs(nx), 2.2) + mamelon;
+        // Raiz estreita em cima (dentro da gengiva), coroa larga
+        // embaixo: silhueta de dente nascendo do teto, não copinho.
+        const halfW = 0.72 + 0.28 * smooth((ny - 0.10) / 0.42)
+            - 0.05 * Math.pow(Math.max(0, ny - 0.78) / 0.22, 2)
+            - (variant === 1 ? 0.03 * smooth((ny - 0.2) / 0.5) : 0);
         if (ny > bottom || Math.abs(nx) > halfW) return '.';
 
+        // Gengiva envolvendo a raiz: margem em festão descendo
+        // nas laterais e subindo no centro do pescoço, com sombra
+        // de contato logo abaixo da margem.
+        const gumEdge = 0.16 + 0.18 * Math.pow(Math.abs(nx), 1.4)
+            + Math.sin(nx * 6.5 + variant * 2.1) * 0.018;
+        if (ny < gumEdge) {
+            const tone = Math.sin(nx * 4.2 + variant * 1.7)
+                + (hash(Math.floor(x / 7), Math.floor(y / 7) + variant * 17) - 0.5);
+            let g = tone > 0.55 ? 'G' : 'g';
+            if (ny < 0.05) g = 'd';
+            else if (ny > gumEdge - 0.035) g = 'G';
+            return g;
+        }
         let ch;
-        if (ny < 0.09) ch = nx > 0.22 ? 'g' : 'G';           // gengiva
-        else if (nx > 0.60) ch = 'P';
+        if (nx > 0.58) ch = 'P';
         else if (nx > 0.24) ch = 'C';
-        else if (ny > 0.78) ch = 'R';
+        else if (ny > 0.80) ch = 'R';
         else ch = 'W';
-        if (nx > -0.72 && nx < -0.30 && ny > 0.24 && ny < 0.60) ch = 'H';
-        if (ny >= 0.09 && ny < 0.14) ch = 'R';
-        if (ny > 0.66 && nx > 0.42) ch = 'P';
-        if (Math.abs(nx - (0.05 + variant * 0.09)) < 0.028 && ny > 0.38 && ny < 0.72) ch = 'C';
+        if (nx > -0.74 && nx < -0.30 && ny > 0.34 && ny < 0.64) ch = 'H';
+        // Sombra de contato sob a gengiva.
+        if (ny < gumEdge + 0.055) ch = nx > 0.2 ? 'P' : 'R';
+        if (ny > 0.68 && nx > 0.42) ch = 'P';
+        if (Math.abs(nx - (0.05 + variant * 0.09)) < 0.028 && ny > 0.42 && ny < 0.74) ch = 'C';
         return ch;
     });
     return { w: W, h: H, rows: toRows(addOutline(grid)), palette: TOOTH_PALETTE };

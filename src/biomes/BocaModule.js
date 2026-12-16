@@ -35,11 +35,11 @@ import {
 
 const FOLD_LENGTH = 6.8;       // comprimento de uma dobra da língua (m)
 const TONGUE_LENGTH = 190;
-const LOWER_PER_SIDE = 30;
-const LOWER_SPACING = 3.65;
+const LOWER_PER_SIDE = 32;
+const LOWER_SPACING = 3.45;
 const LOWER_SPAN = LOWER_PER_SIDE * LOWER_SPACING;
-const UPPER_PER_SIDE = 19;
-const UPPER_SPACING = 7.2;
+const UPPER_PER_SIDE = 38;
+const UPPER_SPACING = 3.6;
 const UPPER_SPAN = UPPER_PER_SIDE * UPPER_SPACING;
 const DROP_COUNT = 18;
 const TAU_WAVE = Math.PI * 2;
@@ -119,7 +119,7 @@ export class BocaModule {
         [0.80, 6.50], [2.30, 6.28], [3.80, 5.78], [4.65, 4.92],
         [5.12, 3.82], [5.42, 2.30], [5.58, 0.50], [5.68, -1.40],
     ];
-    static CAVITY_TILE = 18;   // comprimento de um tile da textura (m)
+    static CAVITY_TILE = 24;   // comprimento de um tile da textura (m)
     static CAVITY_NEAR = -16;  // começa atrás da câmera
     static CAVITY_LENGTH = 132;
 
@@ -223,7 +223,7 @@ export class BocaModule {
     // ─── Garganta: destino escuro ao fundo do traçado ──────────
     _buildThroat() {
         this.throat = new THREE.Mesh(
-            new THREE.PlaneGeometry(17, 12.5),
+            new THREE.PlaneGeometry(19, 14),
             new THREE.MeshBasicMaterial({
                 map: getBocaSceneTexture('throat'),
                 fog: false,
@@ -238,9 +238,9 @@ export class BocaModule {
         // Plano do mundo no fim do trecho visível, centrado na
         // direção do traçado (curva/morro): é para onde o milho
         // desce. Sem pulso, sem escala animada, sem movimento próprio.
-        const z = playerZ + 68;
+        const z = playerZ + 36;
         this.throat.position.set(
-            trackCenterX(z), trackElevationY(z) + 2.3, z);
+            trackCenterX(z), trackElevationY(z) + 2.45, z);
         this.throat.rotation.set(0, Math.PI + trackHeading(z), 0);
     }
 
@@ -401,14 +401,14 @@ export class BocaModule {
                     ? Math.sin(this._time * 45 + seed * 9) * 0.018 * warning : 0;
                 dummy.position.set(
                     trackCenterX(z)
-                        + side * (4.28 - amount * 0.14 + (hash(seed * 1.9) - 0.5) * 0.16) + tremble,
-                    trackElevationY(z) + 0.52 + amount * 0.24
+                        + side * (4.32 - amount * 0.14 + (hash(seed * 1.9) - 0.5) * 0.14) + tremble,
+                    trackElevationY(z) + 0.48 + amount * 0.24
                         + Math.sin(this._time * 2 + seed) * 0.012,
                     z,
                 );
                 dummy.rotation.set(0, Math.PI + trackHeading(z) - side * 0.34,
                     (hash(seed * 5.1) - 0.5) * 0.07);
-                dummy.scale.set(2.62 * vary, 1.78 * vary, 1);
+                dummy.scale.set(3.05 * vary, 2.00 * vary, 1);
                 dummy.updateMatrix();
                 this.lowerTeeth[variant].setMatrixAt(counts[variant]++, dummy.matrix);
             }
@@ -446,20 +446,20 @@ export class BocaModule {
             for (let i = 0; i < UPPER_PER_SIDE; i++) {
                 const seed = 100 + i * 2 + (side > 0 ? 1 : 0);
                 const variant = (i + (side > 0 ? 1 : 0)) % 3;
-                const z = playerZ - 3 + wrap(i * UPPER_SPACING + (hash(seed * 6.1) - 0.5) * 2.2 - playerZ, UPPER_SPAN);
+                const z = playerZ - 3 + wrap(i * UPPER_SPACING + (hash(seed * 6.1) - 0.5) * 0.9 - playerZ, UPPER_SPAN);
                 const vary = 0.88 + hash(seed * 2.9) * 0.28;
                 const tremble = warning > 0
                     ? Math.sin(this._time * 43 + seed * 7) * 0.016 * warning : 0;
                 dummy.position.set(
                     trackCenterX(z)
-                        + side * (4.35 - amount * 0.10 + (hash(seed * 1.7) - 0.5) * 0.18) + tremble,
-                    trackElevationY(z) + 5.58 - amount * 0.55
-                        + (hash(seed * 4.3) - 0.5) * 0.18,
+                        + side * (3.55 - amount * 0.10 + (hash(seed * 1.7) - 0.5) * 0.14) + tremble,
+                    trackElevationY(z) + 5.12 - amount * 0.55
+                        + (hash(seed * 4.3) - 0.5) * 0.14,
                     z,
                 );
-                dummy.rotation.set(0, Math.PI + trackHeading(z) - side * 0.30,
+                dummy.rotation.set(0, Math.PI + trackHeading(z) - side * 0.18,
                     side * (0.04 + hash(seed) * 0.05));
-                dummy.scale.set(1.22 * vary, 1.95 * vary, 1);
+                dummy.scale.set(1.72 * vary, 2.05 * vary, 1);
                 dummy.updateMatrix();
                 this.upperTeeth[variant].setMatrixAt(counts[variant]++, dummy.matrix);
             }
@@ -723,7 +723,7 @@ export class BocaModule {
         for (const molar of this._cornerMolars) {
             const side = molar.userData.side;
             const w = f.width * 0.34;
-            const h = w * (72 / 64);
+            const h = w * (80 / 72);
             molar.scale.set(w, h, 1);
             molar.position.x = side * (f.width / 2 - w * 0.30);
             molar.position.y = -f.height / 2 + h * 0.24;
