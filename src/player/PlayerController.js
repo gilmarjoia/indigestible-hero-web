@@ -48,9 +48,21 @@ export class PlayerController {
         GAME_CONFIG.selectedCharacterId = saved.selectedCharacterId;
         GAME_CONFIG.selectedAccessoryId = saved.selectedAccessoryId;
 
-        // Build corn kernel mesh
+        // Build corn kernel mesh (grão único cartoon)
         this.mesh = this._buildMesh();
         scene.add(this.mesh);
+
+        // Sombra de contato no chão (acompanha x/z; encolhe e clareia
+        // no pulo, como desenho animado).
+        this._shadow = new THREE.Mesh(
+            new THREE.CircleGeometry(0.42, 20),
+            new THREE.MeshBasicMaterial({
+                color: 0x2A0510, transparent: true, opacity: 0.35, depthWrite: false,
+            })
+        );
+        this._shadow.rotation.x = -Math.PI / 2;
+        this._shadow.position.set(LANES[1], 0.04, 0);
+        scene.add(this._shadow);
 
         // Position state
         this._laneIdx = 1;              // start in centre lane
@@ -116,9 +128,10 @@ export class PlayerController {
             alphaTest: 0.5,
         });
         const sprite = new THREE.Sprite(mat);
-        // Proporção do grid 48×56. Altura visual de 0,98 m: pequeno herói pixel-art,
-        // legível sem dominar a língua; posição/AABB não mudam.
-        sprite.scale.set(0.98 * (PIXEL_W / PIXEL_H), 0.98, 1);
+        // Proporção do grid 48×56. Altura visual de 1,15 m: pequeno
+        // herói grão de milho, legível sem dominar a língua;
+        // posição/AABB não mudam.
+        sprite.scale.set(1.15 * (PIXEL_W / PIXEL_H), 1.15, 1);
         sprite.position.y = 0.16;
         sprite.center.set(0.5, 0.5);
         group.add(sprite);
@@ -334,6 +347,15 @@ export class PlayerController {
             this.mesh.scale.set(1 / s, s, 1);
         }
 
+        // Sombra de contato: segue o grão no chão e reage à altura.
+        if (this._shadow) {
+            const h = Math.max(0, this.mesh.position.y - 0.6);
+            const sc = Math.max(0.45, 1 - h * 0.28);
+            this._shadow.position.set(this.mesh.position.x, 0.04, this.mesh.position.z);
+            this._shadow.scale.set(sc, sc * 0.55, 1);
+            this._shadow.material.opacity = Math.max(0.12, 0.35 - h * 0.13);
+        }
+
         // Inclinação do corpo ao trocar de faixa (rotação do sprite
         // no plano da tela, em degraus de ~3°).
         const lean = THREE.MathUtils.clamp((this._targetX - this.mesh.position.x) * -0.14, -0.3, 0.3);
@@ -377,6 +399,11 @@ export class PlayerController {
         }
         const sprite = this.mesh.userData.playerSprite;
         if (sprite) sprite.position.y = 0.16;
+        if (this._shadow) {
+            this._shadow.position.set(LANES[1], 0.04, 0);
+            this._shadow.scale.set(1, 0.55, 1);
+            this._shadow.material.opacity = 0.35;
+        }
         this._faceFront = !this._faceFront; // força a troca de textura
         this._setFace(false);
     }

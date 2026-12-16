@@ -2,7 +2,7 @@
  * accessories.js — Acessórios em pixel art (dados em TEXTO)
  *
  * Cada acessório é um mapa pequeno recortado no seu bounding box, com
- * posição (x, y) no grid 48×56 do milho e uma versão por vista
+ * posição (x, y) no grid 48×56 do grão de milho e uma versão por vista
  * (front/back — null quando não aparece naquela vista). Os mapas foram
  * convertidos dos rects do antigo PixelArt.js para strings e revisados
  * à mão. As cores são fixas (ACCESSORY_PALETTE) — não fazem palette
@@ -37,7 +37,7 @@ export const ACCESSORIES = {
     'sunglasses': {
         'front': {
             'x': 13,
-            'y': 20,
+            'y': 21,
             'rows': [
                 'BBBBBBBBBB..BBBBBBBBBB',
                 'B555BBBBBB..B555BBBBBB',
@@ -49,7 +49,7 @@ export const ACCESSORIES = {
         },
         'back': {
             'x': 10,
-            'y': 20,
+            'y': 21,
             'rows': [
                 'BBBBBBBBBBBBBBBBBBBBBBBBBBBB',
                 'BBBBBBBBBBBBBBBBBBBBBBBBBBBB'
@@ -59,7 +59,7 @@ export const ACCESSORIES = {
     'bandana_red': {
         'front': {
             'x': 8,
-            'y': 10,
+            'y': 11,
             'rows': [
                 'rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr',
                 'RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR',
@@ -72,7 +72,7 @@ export const ACCESSORIES = {
         },
         'back': {
             'x': 8,
-            'y': 10,
+            'y': 11,
             'rows': [
                 'rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr',
                 'RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR',
@@ -140,7 +140,7 @@ export const ACCESSORIES = {
     'robot_visor': {
         'front': {
             'x': 11,
-            'y': 20,
+            'y': 21,
             'rows': [
                 'VVVVVVVVVVVVVVVVVVVVVVVVVV',
                 'VVVVVVVVVVVCCCCVVVVVVVVVVV',
@@ -170,7 +170,7 @@ export const ACCESSORIES = {
     'ninja_mask': {
         'front': {
             'x': 8,
-            'y': 10,
+            'y': 11,
             'rows': [
                 'RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR',
                 'RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR',
@@ -204,7 +204,7 @@ export const ACCESSORIES = {
         },
         'back': {
             'x': 8,
-            'y': 10,
+            'y': 11,
             'rows': [
                 'RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR',
                 'RRRRRRRRRRRRRRRRRRRRRRRRRRRRRRRR',
@@ -261,7 +261,7 @@ export const ACCESSORIES = {
     'cap': {
         'front': {
             'x': 10,
-            'y': 6,
+            'y': 4,
             'rows': [
                 'rrrrrrrrrrrrrrrrrrrrrrrrrrrr',
                 'rrrrrrrrrrrrrrrrrrrrrrrrrrrr',
@@ -277,7 +277,7 @@ export const ACCESSORIES = {
         },
         'back': {
             'x': 10,
-            'y': 6,
+            'y': 4,
             'rows': [
                 'rrrrrrrrrrrrrrrrrrrrrrrrrrrr',
                 'rrrrrrrrrrrrrrrrrrrrrrrrrrrr',
@@ -333,7 +333,7 @@ export const ACCESSORIES = {
     'glasses': {
         'front': {
             'x': 13,
-            'y': 20,
+            'y': 21,
             'rows': [
                 'BBBBBBBBBB..BBBBBBBBBB',
                 'B555BBBBBB..B555BBBBBB',
@@ -345,7 +345,7 @@ export const ACCESSORIES = {
         },
         'back': {
             'x': 10,
-            'y': 20,
+            'y': 21,
             'rows': [
                 'BBBBBBBBBBBBBBBBBBBBBBBBBBBB',
                 'BBBBBBBBBBBBBBBBBBBBBBBBBBBB'
@@ -355,7 +355,7 @@ export const ACCESSORIES = {
     'mask': {
         'front': {
             'x': 11,
-            'y': 20,
+            'y': 21,
             'rows': [
                 'RRRRRRRRRRRRRRRRRRRRRRRRRR',
                 'RRRWWWWRRRRRRRRRRRRWWWWRRR',
@@ -366,7 +366,7 @@ export const ACCESSORIES = {
         },
         'back': {
             'x': 8,
-            'y': 21,
+            'y': 22,
             'rows': [
                 'RRRR........................RRRR',
                 'RRRR........................RRRR',
@@ -377,7 +377,7 @@ export const ACCESSORIES = {
     'bandana': {
         'front': {
             'x': 8,
-            'y': 10,
+            'y': 11,
             'rows': [
                 'uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu',
                 'UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU',
@@ -388,7 +388,7 @@ export const ACCESSORIES = {
         },
         'back': {
             'x': 8,
-            'y': 10,
+            'y': 11,
             'rows': [
                 'uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu',
                 'UUUUUUUUUUUUUUUUUUUUUUUUUUUUUUUU',
@@ -424,8 +424,8 @@ export const ACCESSORIES = {
             ]
         },
         'back': {
-            'x': 4,
-            'y': 22,
+            'x': 17,
+            'y': 24,
             'rows': [
                 'HHHHHHHHHHHHHH',
                 'HHHHHHHHHHHHHH',
@@ -453,7 +453,7 @@ export const ACCESSORIES = {
     'cape': {
         'front': {
             'x': 2,
-            'y': 18,
+            'y': 20,
             'rows': [
                 'RRRRR..................................RRRRR',
                 'RRRRR..................................RRRRR',
@@ -489,45 +489,45 @@ export const ACCESSORIES = {
         },
         'back': {
             'x': 2,
-            'y': 18,
+            'y': 20,
             'rows': [
-                'RRRRR..................................RRRRR',
-                'RRRRR..................................RRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR',
-                'RRRRRddddddddddddddddddddddddddddddddddRRRRR'
+                '.........dddddddRRRRRRRRRRRRRRRRRRR.........',
+                '.........dddddddRRRRRRRRRRRRRRRRRRR.........',
+                '.........dddddddRRRRRRRRRRRRRRRRRRR.........',
+                '........ddddddddRRRRRRRRRRRRRRRRRRRR........',
+                '........ddddddddRRRRRRRRRRRRRRRRRRRR........',
+                '........ddddddddRRRRRRRRRRRRRRRRRRRR........',
+                '.......dddddddddRRRRRRRRRRRRRRRRRRRRR.......',
+                '.......dddddddddRRRRRRRRRRRRRRRRRRRRR.......',
+                '.......dddddddddRRRRRRRRRRRRRRRRRRRRR.......',
+                '......ddddddddddRRRRRRRRRRRRRRRRRRRRRR......',
+                '......ddddddddddRRRRRRRRRRRRRRRRRRRRRR......',
+                '......ddddddddddRRRRRRRRRRRRRRRRRRRRRR......',
+                '.....dddddddddddRRRRRRRRRRRRRRRRRRRRRRR.....',
+                '.....dddddddddddRRRRRRRRRRRRRRRRRRRRRRR.....',
+                '.....dddddddddddRRRRRRRRRRRRRRRRRRRRRRR.....',
+                '....ddddddddddddRRRRRRRRRRRRRRRRRRRRRRRR....',
+                '....ddddddddddddRRRRRRRRRRRRRRRRRRRRRRRR....',
+                '....ddddddddddddRRRRRRRRRRRRRRRRRRRRRRRR....',
+                '...dddddddddddddRRRRRRRRRRRRRRRRRRRRRRRRR...',
+                '...dddddddddddddRRRRRRRRRRRRRRRRRRRRRRRRR...',
+                '..ddddddddddddddRRRRRRRRRRRRRRRRRRRRRRRRRR..',
+                '..ddddddddddddddRRRRRRRRRRRRRRRRRRRRRRRRRR..',
+                '..ddddddddddddddRRRRRRRRRRRRRRRRRRRRRRRRRR..',
+                '.dddddddddddddddRRRRRRRRRRRRRRRRRRRRRRRRRRR.',
+                '.dddddddddddddddRRRRRRRRRRRRRRRRRRRRRRRRRRR.',
+                '.dddddddddddddddRRRRRRRRRRRRRRRRRRRRRRRRRRR.',
+                'ddddddddddddddddRRRRRRRRRRRRRRRRRRRRRRRRRRRR',
+                '..ddddddddddddddRRRRRRRRRRRRRRRRRRRRRRRRRR..',
+                '....ddddddddddddRRRRRRRRRRRRRRRRRRRRRRRR....',
+                '.....dddddddddddRRRRRRRRRRRRRRRRRRRRRRR.....'
             ]
         }
     },
     'chain': {
         'front': {
             'x': 14,
-            'y': 40,
+            'y': 38,
             'rows': [
                 'AAAAAAAAAAAAAAAAAAAA',
                 'AAAAAAAAAAAAAAAAAAAA',
@@ -542,7 +542,7 @@ export const ACCESSORIES = {
         },
         'back': {
             'x': 14,
-            'y': 40,
+            'y': 38,
             'rows': [
                 'aaaaaaaaaaaaaaaaaaaa',
                 'aaaaaaaaaaaaaaaaaaaa'
@@ -554,36 +554,36 @@ export const ACCESSORIES = {
             'x': 0,
             'y': 20,
             'rows': [
-                'WWWWWWWW................................WWWWWWWW',
-                'WWWWWWWW................................WWWWWWWW',
+                'WWWWWW....................................WWWWWW',
+                'WWWWWWW..................................WWWWWWW',
+                'WwwwwwW..................................WwwwwwW',
                 'WwwwwwwW................................WwwwwwwW',
-                'WwwwwwwW................................WwwwwwwW',
                 'WWWWWWWW................................WWWWWWWW',
                 'WWWWWWWW................................WWWWWWWW',
-                'WWWWWWWW................................WWWWWWWW',
-                'WWWWWWWW................................WWWWWWWW',
-                'WWWWWWWW................................WWWWWWWW',
-                'WWWWWWWW................................WWWWWWWW',
-                'WWWWWWWW................................WWWWWWWW',
-                'WWWWWWWW................................WWWWWWWW'
+                'WWWWWWW..................................WWWWWWW',
+                'WwwwwwW..................................WwwwwwW',
+                'WwwwwW....................................WwwwwW',
+                'WWWWWW....................................WWWWWW',
+                'WWWWW......................................WWWWW',
+                'WWWWW......................................WWWWW'
             ]
         },
         'back': {
             'x': 0,
             'y': 20,
             'rows': [
-                'WWWWWWWW................................WWWWWWWW',
-                'WWWWWWWW................................WWWWWWWW',
+                'WWWWWW....................................WWWWWW',
+                'WWWWWWW..................................WWWWWWW',
+                'WwwwwwW..................................WwwwwwW',
                 'WwwwwwwW................................WwwwwwwW',
-                'WwwwwwwW................................WwwwwwwW',
                 'WWWWWWWW................................WWWWWWWW',
                 'WWWWWWWW................................WWWWWWWW',
-                'WWWWWWWW................................WWWWWWWW',
-                'WWWWWWWW................................WWWWWWWW',
-                'WWWWWWWW................................WWWWWWWW',
-                'WWWWWWWW................................WWWWWWWW',
-                'WWWWWWWW................................WWWWWWWW',
-                'WWWWWWWW................................WWWWWWWW'
+                'WWWWWWW..................................WWWWWWW',
+                'WwwwwwW..................................WwwwwwW',
+                'WwwwwW....................................WwwwwW',
+                'WWWWWW....................................WWWWWW',
+                'WWWWW......................................WWWWW',
+                'WWWWW......................................WWWWW'
             ]
         }
     },
