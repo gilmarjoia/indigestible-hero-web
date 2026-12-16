@@ -232,6 +232,120 @@ function buildCheekMap(side = -1) {
     };
 }
 
+// ─── Cavidade da boca (paredes + teto como geometria do mundo) ─
+// Textura longitudinal da superfície interna inteira: u atravessa o
+// perfil (bochecha esquerda → gengiva → palato → gengiva → bochecha
+// direita) e v corre ao longo do traçado, repetindo a cada trecho.
+// A textura é FIXA NO MUNDO (uv.v = distância do traçado): quem se
+// move é a câmera avançando pela cavidade, então dobras, veias e
+// brilhos passam pelas laterais/teto por perspectiva real — sem
+// offset animado nem shader de fluxo (que lia como caleidoscópio).
+// O desenho é periódico em v (senos inteiros e hash com wrap) para
+// a emenda do tile não aparecer, e assimétrico em u: bochecha
+// esquerda diferente da direita, nada espelhado.
+function buildCavityMap() {
+    const W = 512;
+    const H = 256;
+    const grid = makeGrid(W, H, (x, y) => {
+        const cx = Math.floor(x / 2) * 2;
+        const cy = Math.floor(y / 2) * 2;
+        const u = cx / (W - 1);          // 0 bochecha esq. … 1 bochecha dir.
+        const v = cy / H;                // ao longo do traçado (tile)
+        const cellY = Math.floor(cy / 8) % (H / 8);
+
+        // Zonas do perfil.
+        const cheekL = u < 0.24;
+        const cheekR = u > 0.76;
+        const gumL = u >= 0.24 && u < 0.33;
+        const gumR = u > 0.67 && u <= 0.76;
+        const palate = u >= 0.33 && u <= 0.67;
+
+        // Dobras transversais onduladas (periódicas em v, fase
+        // serpenteando com u — sem faixa reta nem ritmo espelhado).
+        const foldPhase = v * Math.PI * 2 * 3
+            + Math.sin(u * 9.0 + 0.8) * 1.4
+            + Math.sin(u * 23.0) * 0.5
+            + Math.sin(v * Math.PI * 2 * 1 + u * 5.0) * 0.9;
+        const foldAmp = 0.55 + 0.45 * Math.sin(v * Math.PI * 2 * 2 + u * 7.0);
+        const fold = Math.sin(foldPhase) * foldAmp
+            + Math.sin(v * Math.PI * 2 * 5 + u * 17.0) * 0.22;
+        const fold2 = Math.sin(v * Math.PI * 2 * 7 + u * 14.0 + 2.0);
+
+        let ch;
+        if (cheekL || cheekR) {
+            // Bochechas: tecido fundo com dobras largas; a direita é
+            // mais escura e com dobras em outro ritmo.
+            const f = cheekL ? fold : fold2 * 0.7 + fold * 0.3;
+            if (f > 0.78) ch = 'L';
+            else if (f > -0.15) ch = 'M';
+            else if (f > -0.72) ch = 'S';
+            else ch = 'D';
+            if (cheekR && ch === 'L') ch = 'M';
+            // Sombra junto à língua (bordas do perfil).
+            const edge = cheekL ? u / 0.24 : (1 - u) / 0.24;
+            if (edge < 0.16) ch = 'D';
+            else if (edge < 0.30 && ch === 'L') ch = 'M';
+        } else if (gumL || gumR) {
+            // Gengiva onde nascem os dentes superiores: banda rosada
+            // recortada em festões ao longo do percurso.
+            const scallop = Math.sin(v * Math.PI * 2 * 9
+                + (gumL ? 0 : 2.4) + Math.sin(u * 40.0) * 0.6);
+            ch = scallop > 0.55 ? 'G' : scallop > -0.35 ? 'g' : 'S';
+            const inner = gumL ? (u - 0.24) / 0.09 : (0.76 - u) / 0.09;
+            if (inner < 0.14 || inner > 0.88) ch = 'D';
+            else if (scallop > 0.94) ch = 'H';
+        } else if (palate) {
+            // Palato: rugas transversais rosadas com crista central
+            // deslocada e sombra caindo para as gengivas.
+            const ridge = Math.abs(u - 0.515);
+            if (fold > 0.82) ch = 'p';
+            else if (fold > -0.25) ch = 'M';
+            else if (fold > -0.85) ch = 'S';
+            else ch = 'D';
+            if (ridge < 0.012) ch = 'S';
+            else if (ridge < 0.05 && ch === 'p') ch = 'M';
+            if (Math.abs(u - 0.5) > 0.145 && ch === 'p') ch = 'M';
+        }
+
+        // Veias longitudinais serpenteando (curvas periódicas em v,
+        // posições diferentes de cada lado).
+        const veins = [
+            [0.10, 2, 0.4], [0.17, 3, 2.1], [0.86, 2, 4.0],
+            [0.93, 3, 1.2],
+        ];
+        for (const [u0, k, ph] of veins) {
+            const uc = u0 + Math.sin(v * Math.PI * 2 * k + ph) * 0.016;
+            if (Math.abs(u - uc) < 0.0035 && (ch === 'M' || ch === 'S')) ch = 'V';
+        }
+
+        // Manchas/papilas em clusters (hash com wrap em v).
+        const n = hash(Math.floor(cx / 6), cellY + (cheekR ? 40 : 0));
+        if (n > 0.965 && (ch === 'M' || ch === 'S')) ch = 'P';
+        else if (n < 0.025 && ch === 'M') ch = 'S';
+
+        // Brilho úmido em traços curtos assimétricos.
+        const wet = hash(Math.floor(cx / 14), Math.floor(cy / 8) % (H / 8));
+        if (wet > 0.90 && (ch === 'L' || ch === 'p' || ch === 'G')) ch = 'H';
+        if (wet > 0.965 && ch === 'M') ch = 'L';
+
+        // Filetes de saliva escorrendo ao longo das bochechas.
+        const streaks = [[0.145, 1, 1.7], [0.885, 1, 4.4], [0.065, 2, 0.3]];
+        for (const [u0, k, ph] of streaks) {
+            const uc = u0 + Math.sin(v * Math.PI * 2 * k + ph) * 0.010;
+            if (Math.abs(u - uc) < 0.0028 && (ch === 'S' || ch === 'D' || ch === 'M')) ch = 's';
+        }
+        return ch;
+    });
+    return {
+        w: W, h: H, rows: toRows(grid),
+        palette: {
+            H: '#FFC2D1', L: '#D12A4E', p: '#FF8FA3', M: '#A81634',
+            S: '#6E0A24', D: '#38040F', G: '#F0567A', g: '#B31235',
+            P: '#C94F7C', V: '#7A1E4E', s: '#9FD8F2',
+        },
+    };
+}
+
 // ─── Camada 5: textura da língua ──────────────────────────────
 // Uma dobra completa em 256×256: vale escuro, sombra magenta, corpo
 // vermelho, crista rosa e brilho molhado em traços. A silhueta curva
@@ -391,6 +505,7 @@ export const BOCA_SCENE_MAPS = {
     cheekLeft: buildCheekMap(-1),
     cheekRight: buildCheekMap(1),
     tongue: buildTongueMap(),
+    cavity: buildCavityMap(),
     lowerTooth0: lower0,
     lowerTooth1: lower1,
     lowerTooth2: lower2,
@@ -409,4 +524,5 @@ export const BOCA_SCENE_MAPS = {
 
 export const BOCA_SCENE_REPEAT = {
     tongue: true,
+    cavity: true,
 };

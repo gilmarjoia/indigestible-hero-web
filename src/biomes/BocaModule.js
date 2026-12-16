@@ -1,17 +1,19 @@
 /**
  * BocaModule.js — Boca ilustrada em camadas 2.5D
  *
- * Reconstrução visual (2026-12-15): a Boca deixou de ser uma cena 3D
- * reduzida/pixelizada e passou a ser composta por assets pixel-art em
- * camadas, como um arcade 16-bit ilustrado:
- *   1. garganta profunda (fundo desenhado preso à câmera);
- *   2. céu da boca e gengivas;
- *   3. bochechas esquerda/direita assimétricas, com parallax leve;
- *   4. dentes superiores (fileira de primeiro plano + fileiras que
- *      recuam em perspectiva);
- *   5. língua orgânica animada como pista infinita;
- *   6. dentes inferiores em variantes próprias recuando nas laterais;
- *   7. jogador, moedas e obstáculos continuam no mundo do gameplay.
+ * Reconstrução visual (2026-12-15/16): a Boca é geometria real do
+ * mundo com arte pixel-art 16-bit desenhada, como um arcade ilustrado:
+ *   1. cavidade da boca: paredes (bochechas) e teto (palato/gengivas)
+ *      como superfície longitudinal ao longo do traçado, textura fixa
+ *      no mundo — o cenário inteiro avança por perspectiva real quando
+ *      a câmera desce em direção à garganta (sem plano preso à câmera
+ *      com textura rolando, que lia como caleidoscópio);
+ *   2. garganta escura profunda e assimétrica ao fundo do traçado;
+ *   3. dentes superiores nascendo da gengiva do teto + moldura de
+ *      primeiro plano envolvendo a tela;
+ *   4. língua orgânica como pista infinita, travada no mundo;
+ *   5. dentes inferiores em variantes próprias recuando nas laterais;
+ *   6. jogador, moedas e obstáculos continuam no mundo do gameplay.
  *
  * A língua é uma única fita contínua com silhueta curva irregular e
  * textura de dobras rolando na velocidade da corrida — sem segmentos
@@ -65,49 +67,9 @@ function tongueProfileY(x) {
     return -0.07 - 0.92 * Math.pow(edge, 1.35);
 }
 
-function layerMaterial(name, { foreground = false, scroll = false } = {}) {
-    const map = scroll ? getBocaSceneTexture(name).clone() : getBocaSceneTexture(name);
-    if (scroll) {
-        map.wrapS = THREE.RepeatWrapping;
-        map.wrapT = THREE.RepeatWrapping;
-        map.needsUpdate = true;
-        // Scroll LONGITUDINAL só da cor: o alfa (silhueta desenhada)
-        // fica fixo no plano e o padrão interno rola na direção da
-        // corrida. Rolar a textura inteira movia a silhueta junto e
-        // o fluxo para fora, espelhado dos dois lados, lia como
-        // caleidoscópio (feedback do usuário, 2026-12-16).
-        const uniforms = {
-            map: { value: map },
-            uScroll: { value: new THREE.Vector2(0, 0) },
-            uRepeat: { value: new THREE.Vector2(1, 1) },
-        };
-        const mat = new THREE.ShaderMaterial({
-            uniforms,
-            vertexShader: `
-                varying vec2 vUv;
-                void main() {
-                    vUv = uv;
-                    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-                }`,
-            fragmentShader: `
-                uniform sampler2D map;
-                uniform vec2 uScroll;
-                uniform vec2 uRepeat;
-                varying vec2 vUv;
-                void main() {
-                    float alpha = texture2D(map, vUv).a;
-                    if (alpha < 0.5) discard;
-                    vec3 rgb = texture2D(map, fract(vUv * uRepeat + uScroll)).rgb;
-                    gl_FragColor = vec4(rgb, alpha);
-                }`,
-            depthWrite: false,
-            side: THREE.DoubleSide,
-        });
-        mat.userData.uniforms = uniforms;
-        return mat;
-    }
+function layerMaterial(name, { foreground = false } = {}) {
     return new THREE.MeshBasicMaterial({
-        map,
+        map: getBocaSceneTexture(name),
         alphaTest: 0.5,
         transparent: foreground,
         depthTest: !foreground,
@@ -135,7 +97,8 @@ export class BocaModule {
 
         this.chewState = { phase: 'open', amount: 0, warning: 0 };
 
-        this._buildBackgroundLayers(camera);
+        this._buildCavity();
+        this._buildThroat();
         this._buildTongue();
         this._buildLowerTeeth();
         this._buildUpperTeeth();
@@ -145,28 +108,140 @@ export class BocaModule {
         this.handleResize(this._aspect, this._fov);
     }
 
-    // ─── Camadas 1–3: garganta, palato/gengivas e bochechas ────
-    _buildBackgroundLayers(camera) {
-        this._layers = new THREE.Group();
-        this._layers.visible = false;
-        camera.add(this._layers);
+    // ─── Cavidade: paredes + teto como geometria do mundo ─────
+    // Perfil transversal da boca (x lateral, y altura), da base da
+    // bochecha esquerda, subindo pela parede, atravessando o palato
+    // e descendo pela bochecha direita. Assimétrico de propósito:
+    // esquerda um pouco mais estreita e alta que a direita.
+    static CAVITY_PROFILE = [
+        [-5.60, -1.40], [-5.50, 0.60], [-5.35, 2.40], [-5.05, 3.90],
+        [-4.55, 5.00], [-3.70, 5.85], [-2.20, 6.35], [-0.70, 6.55],
+        [0.80, 6.50], [2.30, 6.28], [3.80, 5.78], [4.65, 4.92],
+        [5.12, 3.82], [5.42, 2.30], [5.58, 0.50], [5.68, -1.40],
+    ];
+    static CAVITY_TILE = 18;   // comprimento de um tile da textura (m)
+    static CAVITY_NEAR = -16;  // começa atrás da câmera
+    static CAVITY_LENGTH = 132;
 
-        const unit = new THREE.PlaneGeometry(1, 1);
-        const makeLayer = (name, distance, renderOrder) => {
-            const mesh = new THREE.Mesh(unit, layerMaterial(name, { scroll: true }));
-            mesh.name = `boca-${name}`;
-            mesh.position.z = -distance;
-            mesh.renderOrder = renderOrder;
-            mesh.frustumCulled = false;
-            mesh.userData.distance = distance;
-            this._layers.add(mesh);
-            return mesh;
-        };
+    _buildCavity() {
+        const profile = BocaModule.CAVITY_PROFILE;
+        const cols = 40;
+        const rows = 132;
+        this._cavityCols = cols;
+        this._cavityRows = rows;
+        // Amostra o perfil com Catmull-Rom para a silhueta orgânica.
+        this._cavityProfileX = new Float32Array(cols + 1);
+        this._cavityProfileY = new Float32Array(cols + 1);
+        const pt = i => profile[Math.max(0, Math.min(profile.length - 1, i))];
+        for (let c = 0; c <= cols; c++) {
+            const t = (c / cols) * (profile.length - 1);
+            const i = Math.min(profile.length - 2, Math.floor(t));
+            const f = t - i;
+            const [p0, p1, p2, p3] = [pt(i - 1), pt(i), pt(i + 1), pt(i + 2)];
+            for (let axis = 0; axis < 2; axis++) {
+                const v = 0.5 * ((2 * p1[axis])
+                    + (-p0[axis] + p2[axis]) * f
+                    + (2 * p0[axis] - 5 * p1[axis] + 4 * p2[axis] - p3[axis]) * f * f
+                    + (-p0[axis] + 3 * p1[axis] - 3 * p2[axis] + p3[axis]) * f * f * f);
+                if (axis === 0) this._cavityProfileX[c] = v;
+                else this._cavityProfileY[c] = v;
+            }
+        }
+        const positions = new Float32Array((rows + 1) * (cols + 1) * 3);
+        const uvs = new Float32Array((rows + 1) * (cols + 1) * 2);
+        const indices = [];
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+                const a = r * (cols + 1) + c;
+                const b = a + cols + 1;
+                indices.push(a, a + 1, b, b, a + 1, b + 1);
+            }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position',
+            new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
+        geo.setAttribute('uv',
+            new THREE.BufferAttribute(uvs, 2).setUsage(THREE.DynamicDrawUsage));
+        geo.setIndex(indices);
+        this._cavityTex = getBocaSceneTexture('cavity');
+        this.cavity = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+            map: this._cavityTex,
+            fog: false,
+            side: THREE.DoubleSide,
+        }));
+        this.cavity.name = 'boca-cavity-walls-ceiling';
+        this.cavity.frustumCulled = false;
+        this.group.add(this.cavity);
+    }
 
-        this._throat = makeLayer('throat', 19, -100);
-        this._cheekLeft = makeLayer('cheekLeft', 13.5, -90);
-        this._cheekRight = makeLayer('cheekRight', 13.5, -90);
-        this._palate = makeLayer('palate', 11.5, -80);
+    _updateCavity(playerZ) {
+        const { amount } = this.chewState;
+        const cols = this._cavityCols;
+        const rows = this._cavityRows;
+        const pos = this.cavity.geometry.attributes.position.array;
+        const uv = this.cavity.geometry.attributes.uv.array;
+        const tile = BocaModule.CAVITY_TILE;
+        for (let r = 0; r <= rows; r++) {
+            const localZ = BocaModule.CAVITY_NEAR
+                + (r / rows) * BocaModule.CAVITY_LENGTH;
+            const wz = playerZ + localZ;
+            const cx = trackCenterX(wz);
+            const ey = trackElevationY(wz);
+            // Convergência suave ao fundo (a boca afunila em direção
+            // à garganta) + respiração orgânica da largura presa ao
+            // mundo: as paredes ondulam ao longo do percurso e os
+            // detalhes passam pelas bordas por perspectiva real.
+            const taper = 1 - 0.16 * smooth((localZ - 25) / 95);
+            const widthPulse = 1 + Math.sin(wz * 0.23) * 0.022
+                + Math.sin(wz * 0.071 + 2.0) * 0.016;
+            const ceilPulse = 1 + Math.sin(wz * 0.19 + 1.1) * 0.018;
+            for (let c = 0; c <= cols; c++) {
+                const i = r * (cols + 1) + c;
+                const px = this._cavityProfileX[c];
+                const py = this._cavityProfileY[c];
+                const topness = smooth((py - 3.2) / 3.2);
+                // Mastigação: o teto desce e as paredes apertam um
+                // pouco — a boca inteira fecha, não só os dentes.
+                const bulge = Math.sign(px)
+                    * Math.sin(wz * 0.45 + py * 0.8) * 0.07 * (1 - topness);
+                pos[i * 3] = cx + px * taper * widthPulse
+                    * (1 - amount * 0.035) + bulge;
+                pos[i * 3 + 1] = ey + py * taper * ceilPulse
+                    - amount * 0.55 * topness;
+                pos[i * 3 + 2] = wz;
+                // uv.v = distância do traçado: textura FIXA NO MUNDO,
+                // offset sempre zero. O movimento é só a câmera
+                // avançando pela cavidade.
+                uv[i * 2] = c / cols;
+                uv[i * 2 + 1] = wz / tile;
+            }
+        }
+        this.cavity.geometry.attributes.position.needsUpdate = true;
+        this.cavity.geometry.attributes.uv.needsUpdate = true;
+    }
+
+    // ─── Garganta: destino escuro ao fundo do traçado ──────────
+    _buildThroat() {
+        this.throat = new THREE.Mesh(
+            new THREE.PlaneGeometry(17, 12.5),
+            new THREE.MeshBasicMaterial({
+                map: getBocaSceneTexture('throat'),
+                fog: false,
+            }),
+        );
+        this.throat.name = 'boca-throat';
+        this.throat.frustumCulled = false;
+        this.group.add(this.throat);
+    }
+
+    _updateThroat(playerZ) {
+        // Plano do mundo no fim do trecho visível, centrado na
+        // direção do traçado (curva/morro): é para onde o milho
+        // desce. Sem pulso, sem escala animada, sem movimento próprio.
+        const z = playerZ + 68;
+        this.throat.position.set(
+            trackCenterX(z), trackElevationY(z) + 2.3, z);
+        this.throat.rotation.set(0, Math.PI + trackHeading(z), 0);
     }
 
     _frustumAt(distance) {
@@ -174,127 +249,11 @@ export class BocaModule {
         return { width: height * this._aspect, height };
     }
 
-    /**
-     * Reposiciona as camadas presas à câmera para a proporção real do
-     * aparelho. O fundo usa "cover" (preenche sem distorcer; recorta o
-     * excesso), então não sobra margem preta em 360×740 nem 412×915.
-     */
     handleResize(aspect, fov = this._fov) {
         if (!aspect) return;
         this._aspect = aspect;
         this._fov = fov || this._fov;
-        if (!this._layers) return;
-
-        // Garganta: cobre a tela inteira atrás de tudo.
-        {
-            const d = this._throat.userData.distance;
-            const f = this._frustumAt(d);
-            const mapAspect = 256 / 512;
-            const h = Math.max(f.height, f.width / mapAspect) * 1.02;
-            this._throat.scale.set(h * mapAspect, h, 1);
-            this._throat.userData.baseScale = { x: h * mapAspect, y: h };
-            this._throat.position.x = 0;
-            this._throat.position.y = 0;
-        }
-        // Bochechas: massas laterais grandes, com a borda interna
-        // avançando sobre o fundo e parallax oposto ao palato.
-        for (const [mesh, side] of [[this._cheekLeft, -1], [this._cheekRight, 1]]) {
-            const f = this._frustumAt(mesh.userData.distance);
-            const h = f.height * 0.68;
-            const w = h * (144 / 384);
-            mesh.scale.set(w, h, 1);
-            mesh.position.x = side * (f.width / 2 - w * 0.03);
-            mesh.position.y = f.height * 0.075;
-            mesh.userData.baseX = mesh.position.x;
-            mesh.userData.baseY = mesh.position.y;
-            mesh.userData.baseScale = { x: w, y: h };
-            mesh.userData.side = side;
-        }
-        // Palato/gengivas: faixa superior larga, descendo na mastigação.
-        {
-            const f = this._frustumAt(this._palate.userData.distance);
-            const w = f.width * 1.18;
-            const h = w * (160 / 256);
-            this._palate.scale.set(w, h, 1);
-            this._palate.position.x = 0;
-            this._palate.position.y = f.height / 2 - h * 0.34;
-            this._palate.userData.baseY = this._palate.position.y;
-            this._palate.userData.height = h;
-            this._palate.userData.baseScale = { x: w, y: h };
-        }
         this._layoutForegroundJaw();
-    }
-
-    _updateBackgroundLayers(playerZ = 0) {
-        const { amount, warning } = this.chewState;
-        const breathe = Math.sin(this._time * 0.9) * 0.006;
-        // A garganta fica na direção do traçado: quando a pista curva
-        // ou sobe à frente, o fundo desloca junto (parallax), para a
-        // boca parecer virar com a corrida em vez de um cenário fixo.
-        const curveAhead = Math.max(-0.10, Math.min(0.10,
-            (trackCenterX(playerZ + 42) - trackCenterX(playerZ)) * 0.024));
-        const hillAhead = Math.max(-0.07, Math.min(0.07,
-            (trackElevationY(playerZ + 42) - trackElevationY(playerZ)) * 0.022));
-        this._curveAhead = curveAhead;
-        // Garganta: ponto de fuga estável na direção do traçado.
-        // Sem deriva de relógio e sem pulso de escala — expandir o
-        // fundo a partir do centro era o efeito caleidoscópio.
-        this._throat.position.x = curveAhead;
-        this._throat.position.y = hillAhead;
-        for (const mesh of [this._cheekLeft, this._cheekRight]) {
-            const side = mesh.userData.side;
-            mesh.position.x = mesh.userData.baseX + curveAhead * 0.55
-                + side * amount * 0.055;
-            mesh.position.y = mesh.userData.baseY + breathe - amount * 0.035;
-        }
-        const tremble = warning > 0 ? Math.sin(this._time * 42) * 0.012 * warning : 0;
-        this._palate.position.y = this._palate.userData.baseY
-            - amount * this._palate.userData.height * 0.16 + tremble;
-        this._palate.position.x = curveAhead * 0.4 + tremble * 0.7;
-
-        // ── Avanço em profundidade das camadas de fundo ─────────
-        // Correção do caleidoscópio (2026-12-16): nada expande a
-        // partir do centro nem flui para fora em espelho. O padrão
-        // interno de bochechas/palato rola LONGITUDINALMENTE (na
-        // direção da corrida, descendo pelas bordas da tela), com
-        // parallax e ritmos diferentes por lado; a garganta é a
-        // abertura escura estável ao fundo e quem vende a
-        // profundidade são os elementos do mundo passando pelas
-        // laterais/topo (dentes, arcos parciais, saliva).
-        const dist = playerZ;
-        for (const mesh of [this._cheekLeft, this._cheekRight]) {
-            const bs = mesh.userData.baseScale;
-            if (!bs) continue;
-            const side = mesh.userData.side;
-            const repeatY = side < 0 ? 1.45 : 1.2;
-            const parallax = side < 0 ? 0.26 : 0.36;
-            const phase = side < 0 ? 0 : 0.37;
-            const u = mesh.material.userData.uniforms;
-            u.uRepeat.value.set(1, repeatY);
-            u.uScroll.value.set(0,
-                (dist * parallax / (bs.y / repeatY) + phase) % 1);
-        }
-        {
-            const bs = this._palate.userData.baseScale;
-            if (bs) {
-                const repeatY = 1.7;
-                const u = this._palate.material.userData.uniforms;
-                u.uRepeat.value.set(1, repeatY);
-                u.uScroll.value.set(0,
-                    (dist * 0.42 / (bs.y / repeatY)) % 1);
-            }
-        }
-        {
-            const bs = this._throat.userData.baseScale;
-            if (bs) {
-                // Escala fixa: sem pulso, sem zoom, sem anéis
-                // expandindo. Só o ponto de fuga acompanha a curva.
-                this._throat.scale.set(bs.x, bs.y, 1);
-                const u = this._throat.material.userData.uniforms;
-                u.uRepeat.value.set(1, 1);
-                u.uScroll.value.set(0, 0);
-            }
-        }
     }
 
     // ─── Camada 5: língua orgânica contínua ────────────────────
@@ -493,14 +452,14 @@ export class BocaModule {
                     ? Math.sin(this._time * 43 + seed * 7) * 0.016 * warning : 0;
                 dummy.position.set(
                     trackCenterX(z)
-                        + side * (6.1 - amount * 0.12 + (hash(seed * 1.7) - 0.5) * 0.2) + tremble,
-                    trackElevationY(z) + 5.65 - amount * 0.52
+                        + side * (4.35 - amount * 0.10 + (hash(seed * 1.7) - 0.5) * 0.18) + tremble,
+                    trackElevationY(z) + 5.58 - amount * 0.55
                         + (hash(seed * 4.3) - 0.5) * 0.18,
                     z,
                 );
                 dummy.rotation.set(0, Math.PI + trackHeading(z) - side * 0.30,
                     side * (0.04 + hash(seed) * 0.05));
-                dummy.scale.set(1.12 * vary, 1.48 * vary, 1);
+                dummy.scale.set(1.22 * vary, 1.95 * vary, 1);
                 dummy.updateMatrix();
                 this.upperTeeth[variant].setMatrixAt(counts[variant]++, dummy.matrix);
             }
@@ -560,7 +519,7 @@ export class BocaModule {
             const p = wrap(this._time * d.speed + d.phase, 1);
             const falling = p > 0.45 && p < 0.92;
             const fallP = falling ? (p - 0.45) / 0.47 : 0;
-            const y = falling ? 3.75 - fallP * fallP * 3.62 : 3.82;
+            const y = falling ? 5.45 - fallP * fallP * 5.32 : 5.52;
             const grow = p <= 0.45 ? 0.5 + (p / 0.45) * 0.75 : 1.25;
             dummy.position.set(trackCenterX(z) + d.x, trackElevationY(z) + y, z);
             dummy.rotation.set(0, Math.PI + trackHeading(z), 0);
@@ -612,7 +571,7 @@ export class BocaModule {
         // cima) — anel completo aproximando lia como alvo/caleidoscópio.
         this._archArc = Math.PI * 0.60;
         this.arches = new THREE.InstancedMesh(
-            new THREE.TorusGeometry(5.6, 0.22, 6, 20, this._archArc),
+            new THREE.TorusGeometry(4.9, 0.20, 6, 20, this._archArc),
             new THREE.MeshBasicMaterial({
                 color: 0x9E2344, transparent: true, opacity: 0.24,
                 depthWrite: false, fog: false,
@@ -644,7 +603,7 @@ export class BocaModule {
                 // Lado sorteado (não alternado): sem espelhamento.
                 side: hash(i * 11.7) > 0.44 ? 1 : -1,
                 zJitter: (hash(i * 7.3) - 0.5) * 3.4,
-                xDist: 4.7 + hash(i * 1.3) * 1.15,
+                xDist: 4.72 + hash(i * 1.3) * 0.55,
                 y: 0.9 + hash(i * 3.1) * 3.9,
                 len: 0.8 + hash(i * 5.3) * 1.7,
                 wid: 0.24 + hash(i * 9.7) * 0.22,
@@ -851,7 +810,6 @@ export class BocaModule {
     setActive(active, playerZ = 0) {
         this.active = active;
         this.group.visible = active;
-        this._layers.visible = active;
         this._frame.visible = active;
         if (active) this.update(playerZ, 0, 8);
     }
@@ -863,7 +821,8 @@ export class BocaModule {
         if (this._time >= this._forcedUntil) this._cycleTime += dt;
         this._computeChew();
 
-        this._updateBackgroundLayers(playerZ);
+        this._updateCavity(playerZ);
+        this._updateThroat(playerZ);
         this._updateTongue(playerZ);
         this._updateLowerTeeth(playerZ);
         this._updateUpperTeeth(playerZ);
@@ -875,12 +834,12 @@ export class BocaModule {
     getStats() {
         let meshes = 0;
         this.group.traverse(o => { if (o.isMesh) meshes++; });
-        this._layers.traverse(o => { if (o.isMesh) meshes++; });
         this._frame.traverse(o => { if (o.isMesh) meshes++; });
         return {
             meshes,
-            layers: ['throat', 'palate', 'cheekLeft', 'cheekRight',
+            layers: ['cavityWallsCeiling', 'throat',
                 'upperTeeth', 'tongue', 'lowerTeeth', 'foregroundJaw'],
+            cavityTexOffset: [this._cavityTex.offset.x, this._cavityTex.offset.y],
             lowerToothInstances: LOWER_PER_SIDE * 2,
             upperToothInstances: UPPER_PER_SIDE * 2,
             drops: this._dropData.length + this._frameDrops.length,
