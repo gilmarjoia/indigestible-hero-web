@@ -223,20 +223,22 @@ function buildTongueMap() {
         const cx = Math.floor(x / 2) * 2;
         const cy = Math.floor(y / 2) * 2;
         const nx = (cx - (W - 1) / 2) / (W / 2);
-        const wave = Math.sin(cx * 0.040) * 7.0
-            + Math.sin(cx * 0.017 + 1.5) * 5.0
-            + Math.sin(Math.abs(nx) * 3.1) * 2.5;
+        // Dobras bem onduladas (sem faixa horizontal dura): a fase
+        // varia bastante com x, então a crista serpenteia na largura.
+        const wave = Math.sin(cx * 0.045) * 13.0
+            + Math.sin(cx * 0.019 + 1.5) * 9.0
+            + Math.sin(Math.abs(nx) * 3.4) * 4.0;
         const d = (((cy + wave) % H) + H) % H / H;
         let ch;
-        if (d < 0.030) ch = 'V';
-        else if (d < 0.11) ch = 'S';
-        else if (d < 0.43) ch = 'M';
-        else if (d < 0.55) ch = 'L';
-        else if (d < 0.62) {
+        if (d < 0.018) ch = 'V';
+        else if (d < 0.07) ch = 'S';
+        else if (d < 0.46) ch = 'M';
+        else if (d < 0.60) ch = 'L';
+        else if (d < 0.68) {
             const dash = hash(Math.floor(cx / 18), Math.floor(cy / 10));
-            ch = dash > 0.68 && (cx % 48) < 14 ? 'H' : 'L';
-        } else if (d < 0.82) ch = 'M';
-        else if (d < 0.97) ch = 'S';
+            ch = dash > 0.55 && (cx % 48) < 18 ? 'H' : 'L';
+        } else if (d < 0.88) ch = 'M';
+        else if (d < 0.98) ch = 'S';
         else ch = 'V';
 
         // Sulco central discreto e bordas caindo para a sombra.
@@ -256,8 +258,8 @@ function buildTongueMap() {
     return {
         w: W, h: H, rows: toRows(grid),
         palette: {
-            H: '#FFD1DC', P: '#FF9EB5', L: '#FF5C7D', M: '#E02647',
-            S: '#A80F31', V: '#5E081C', E: '#38040F',
+            H: '#FFE3EC', P: '#FFA8C0', L: '#FF7096', M: '#F02A5C',
+            S: '#C21847', V: '#6E0A28', E: '#38040F',
         },
     };
 }

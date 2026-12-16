@@ -23,6 +23,9 @@ import { createToonMaterial } from './ToonMaterial.js';
 import { createMolarMesh } from '../entities/Biomes.js';
 import { getTileTexture } from '../sprites/index.js';
 import { BocaModule } from '../biomes/BocaModule.js';
+import {
+    trackCenterX, trackElevationY, trackHeading, trackCurvature,
+} from '../world/TrackPath.js';
 
 const RING_COUNT = 12;
 const RING_SPACING = 16;
@@ -70,6 +73,7 @@ export class SceneManager {
         // (dentes superiores em primeiro plano) é filha dela.
         this.scene.add(this.camera);
         this._targetCamPos = new THREE.Vector3(0, 2.05, -5.75);
+        this._bank = 0; // inclinação da câmera nas curvas (suavizada)
 
         // ─── Luzes ───
         this.hemiLight = new THREE.HemisphereLight(0xff9e9e, 0x553333, 0.65);
@@ -127,6 +131,10 @@ export class SceneManager {
             pos.setZ(i, Math.sin(ang) * r);
         }
         geo.computeVertexNormals();
+        // Base local para deformar o túnel pelo traçado (curvas/morros)
+        // a cada frame, reutilizando a mesma geometria.
+        this._tunnelBase = geo.attributes.position.array.slice();
+        geo.attributes.position.setUsage(THREE.DynamicDrawUsage);
 
         this.tunnelMat = createToonMaterial(0xffffff);
         this.tunnelMat.side = THREE.BackSide;
@@ -157,6 +165,8 @@ export class SceneManager {
             pos.setZ(i, -0.02 + d);
         }
         geo.computeVertexNormals();
+        this._trackBase = geo.attributes.position.array.slice();
+        geo.attributes.position.setUsage(THREE.DynamicDrawUsage);
 
         // TILE DE PIXEL do chão (32×32, repetível): manchas + estrias
         // do tecido + pontinhos de acento da cor do bioma. A cor vem
@@ -200,8 +210,8 @@ export class SceneManager {
         // Anéis distribuídos 8..200 m à frente, reciclados por wrap.
         for (let i = 0; i < RING_COUNT; i++) {
             const z = playerZ + 8 + (((i * RING_SPACING - playerZ) % DECOR_SPAN) + DECOR_SPAN) % DECOR_SPAN;
-            this._ringDummy.position.set(0, 0, z);
-            this._ringDummy.rotation.set(0, 0, 0);
+            this._ringDummy.position.set(trackCenterX(z), trackElevationY(z), z);
+            this._ringDummy.rotation.set(0, trackHeading(z), 0);
             this._ringDummy.updateMatrix();
             this.rings.setMatrixAt(i, this._ringDummy.matrix);
         }
@@ -242,7 +252,8 @@ export class SceneManager {
             const idx = Math.floor(i / 2);
             const z = playerZ + 6 + (((idx * 6 - playerZ) % 192) + 192) % 192;
             const x = side * 1 + Math.sin(z * 0.4) * 0.08;
-            this._papillaDummy.position.set(x, floorHeightAt(x, z) + 0.05, z);
+            this._papillaDummy.position.set(trackCenterX(z) + x,
+                trackElevationY(z) + floorHeightAt(x, z) + 0.05, z);
             this._papillaDummy.scale.set(1, 0.55, 1);
             this._papillaDummy.rotation.set(0, 0, 0);
             this._papillaDummy.updateMatrix();
@@ -254,7 +265,8 @@ export class SceneManager {
             for (let i = 0; i < this._tonguePapillaData.length; i++) {
                 const d = this._tonguePapillaData[i];
                 const z = playerZ + 6 + (((d.zOff - playerZ) % 180) + 180) % 180;
-                this._papillaDummy.position.set(d.x, floorHeightAt(d.x, z) + 0.04, z);
+                this._papillaDummy.position.set(trackCenterX(z) + d.x,
+                    trackElevationY(z) + floorHeightAt(d.x, z) + 0.04, z);
                 this._papillaDummy.scale.set(d.s, d.s * 0.55, d.s);
                 this._papillaDummy.rotation.set(0, 0, 0);
                 this._papillaDummy.updateMatrix();
@@ -291,9 +303,10 @@ export class SceneManager {
             const bx = this._particleBase[i * 3];
             const by = this._particleBase[i * 3 + 1];
             const bz = this._particleBase[i * 3 + 2];
-            pos[i * 3] = bx + Math.sin(this._time * 0.6 + i) * 0.3;
-            pos[i * 3 + 1] = by + Math.sin(this._time * 0.9 + i * 1.7) * 0.25;
-            pos[i * 3 + 2] = playerZ + 8 + (((bz - playerZ) % 182) + 182) % 182;
+            const wz = playerZ + 8 + (((bz - playerZ) % 182) + 182) % 182;
+            pos[i * 3] = trackCenterX(wz) + bx + Math.sin(this._time * 0.6 + i) * 0.3;
+            pos[i * 3 + 1] = trackElevationY(wz) + by + Math.sin(this._time * 0.9 + i * 1.7) * 0.25;
+            pos[i * 3 + 2] = wz;
         }
         this._particleGeo.attributes.position.needsUpdate = true;
     }
@@ -306,6 +319,8 @@ export class SceneManager {
         if (opts.rotation) m.rotation.set(...opts.rotation);
         if (opts.scale) m.scale.set(...opts.scale);
         m.userData.span = DECOR_SPAN;
+        m.userData.baseX = x;
+        m.userData.baseY = y;
         return m;
     }
 
@@ -426,12 +441,19 @@ export class SceneManager {
         for (const m of group.children) {
             if (m === this._villi || m === this._exitDisc) continue;
             if (m.position.z < playerZ - 12) m.position.z += DECOR_SPAN;
+            // Decoração acompanha o traçado (curva + morro).
+            if (m.userData.baseX !== undefined) {
+                m.position.x = m.userData.baseX + trackCenterX(m.position.z);
+                m.position.y = m.userData.baseY + trackElevationY(m.position.z);
+            }
         }
         // Vilosidades (instanciadas): recalcula matrizes com wrap.
         if (this._currentBiome === 'intestino_delgado') this._updateVilli(playerZ);
         // Disco da Saída: sempre 170 m à frente.
         if (this._currentBiome === 'saida' && this._exitDisc) {
             this._exitDisc.position.z = playerZ + 170;
+            this._exitDisc.position.x = trackCenterX(playerZ + 170);
+            this._exitDisc.position.y = 1 + trackElevationY(playerZ + 170);
         }
     }
 
@@ -441,7 +463,7 @@ export class SceneManager {
             const z = playerZ + 10 + (((d.zOff - playerZ) % 180) + 180) % 180;
             const x = Math.cos(d.ang) * d.r;
             const y = Math.sin(d.ang) * d.r;
-            this._villiDummy.position.set(x, y, z);
+            this._villiDummy.position.set(trackCenterX(z) + x, trackElevationY(z) + y, z);
             // Aponta para o centro do túnel (para dentro).
             this._villiDir.set(-Math.cos(d.ang), -Math.sin(d.ang), 0).normalize();
             this._villiDummy.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), this._villiDir);
@@ -461,15 +483,45 @@ export class SceneManager {
      * @param {THREE.Vector3} playerPos
      * @param {number} dt
      */
-    updateCamera(playerPos, dt) {
+    updateCamera(playerPos, dt, speed = 8) {
+        // Câmera estilo Subway Surfers: atrás e um pouco acima do
+        // grão, posicionada sobre o traçado atrás dele e olhando com
+        // lookahead para a curva/morro que vem — a pista à frente
+        // fica visível para reagir. A faixa do jogador entra com peso
+        // parcial (a câmera não gruda em cada troca de lane).
+        const pz = playerPos.z;
+        const laneOffset = playerPos.x - trackCenterX(pz);
+        const camZ = pz - 5.75;
+        // A câmera acompanha o centro com atraso (ponto 10 m atrás):
+        // é o atraso que faz a curva "varrer" a tela em vez de a
+        // pista parecer sempre reta em frente ao jogador.
+        const centerHere = trackCenterX(pz);
         const desiredPos = new THREE.Vector3(
-            playerPos.x * 0.3,
-            playerPos.y + 1.45,
-            playerPos.z - 5.75,
+            centerHere - (centerHere - trackCenterX(pz - 8)) * 0.30
+                + laneOffset * 0.35,
+            trackElevationY(pz) + 2.05
+                + (trackElevationY(pz - 6) - trackElevationY(pz)) * 0.3,
+            camZ,
         );
-        this.camera.position.lerp(desiredPos, Math.min(dt * 8, 1));
-        const lookAt = new THREE.Vector3(playerPos.x * 0.3, playerPos.y + 0.58, playerPos.z + 10);
+        this.camera.position.lerp(desiredPos, Math.min(dt * 6.5, 1));
+        const lookZ = pz + 18;
+        const lookAt = new THREE.Vector3(
+            centerHere + (trackCenterX(lookZ) - centerHere) * 0.55
+                + laneOffset * 0.30,
+            // Elevação do lookahead amortecida: olhar o topo do morro
+            // inteiro jogava o grão para fora do quadro na subida.
+            trackElevationY(pz)
+                + (trackElevationY(lookZ) - trackElevationY(pz)) * 0.45 + 1.0,
+            lookZ,
+        );
         this.camera.lookAt(lookAt);
+
+        // Banking leve nas curvas, proporcional à curvatura e à
+        // velocidade, suavizado para não enjoar.
+        const targetBank = THREE.MathUtils.clamp(
+            trackCurvature(pz + 6) * speed * 1.15, -0.085, 0.085);
+        this._bank += (targetBank - this._bank) * Math.min(dt * 4, 1);
+        this.camera.rotateZ(this._bank);
 
         // Luz quente acompanha o jogador (logo acima/atrás dele).
         this.playerLight.position.set(
@@ -482,9 +534,8 @@ export class SceneManager {
         this._playerZ = playerZ;
         this._time += dt;
 
-        if (playerZ > this.tunnel.position.z - 150) {
-            this.tunnel.position.z = playerZ + 180;
-        }
+        this.tunnel.position.z = playerZ + 180;
+        if (this.tunnel.visible) this._deformTunnel(playerZ);
         // O padrão do tile da parede fica travado no mundo: o offset
         // compensa o movimento do túnel (o sinal foi verificado na
         // captura — o padrão não desliza junto com o jogador).
@@ -497,12 +548,13 @@ export class SceneManager {
             // escondido e nem é atualizado (fluidez).
             this.bocaModule.update(playerZ, dt, speed);
         } else {
-            // Chão travado no mundo em múltiplos de 20 m: as dobras não
-            // deslizam junto com o jogador; o tile de pixel rola.
-            const floorZ = Math.round((playerZ + 100) / FLOOR_TILE) * FLOOR_TILE;
-            this.track.position.z = floorZ;
-            this.tongueGroove.position.z = floorZ;
-            this._floorTex.offset.y = (floorZ / FLOOR_TILE_WORLD) % 1;
+            // Chão genérico deformado pelo traçado (curva + morro);
+            // o tile de pixel rola com a distância para o padrão ficar
+            // travado no mundo.
+            this.track.position.z = playerZ + 100;
+            this._deformTrack(playerZ);
+            this.tongueGroove.position.z = playerZ + 100;
+            this._floorTex.offset.y = ((playerZ + 100) / FLOOR_TILE_WORLD) % 1;
 
             this._updateRings(playerZ);
             this._updatePapillae(playerZ);
@@ -510,14 +562,67 @@ export class SceneManager {
         this._updateParticles(playerZ);
         this._wrapDecor(playerZ);
 
-        // Bolhas flutuando (ácido e gás).
+        // Bolhas flutuando (ácido e gás), sobre a elevação da pista.
         for (const b of this._bobbers) {
             if (!b.mesh.parent?.visible) continue;
-            b.mesh.position.y = b.baseY + Math.sin(this._time * 1.5 + b.phase) * 0.25;
+            b.mesh.position.y = trackElevationY(b.mesh.position.z)
+                + b.baseY + Math.sin(this._time * 1.5 + b.phase) * 0.25;
         }
 
-        // Luz da Saída acompanha o jogador.
-        this.exitLight.position.z = playerZ + 40;
+        // Luz da Saída acompanha o jogador e o traçado.
+        this.exitLight.position.set(
+            trackCenterX(playerZ + 40), trackElevationY(playerZ + 40) + 3, playerZ + 40);
+    }
+
+    /**
+     * Deforma o cilindro do túnel genérico pelo traçado: cada anel de
+     * vértices recebe o centro/elevação da pista na sua distância.
+     * Geometria reutilizada (~1k vértices), nenhum mesh novo.
+     * Cilindro local: eixo Y vira Z do mundo após rotation.x = π/2
+     * (worldZ = mesh.z + localY; worldY = -localZ).
+     */
+    _deformTunnel(playerZ) {
+        const pos = this.tunnel.geometry.attributes.position;
+        const arr = pos.array;
+        const base = this._tunnelBase;
+        const meshZ = this.tunnel.position.z;
+        let lastY = null; let cx = 0; let ey = 0;
+        for (let i = 0; i < pos.count; i++) {
+            const by = base[i * 3 + 1];
+            if (by !== lastY) {
+                lastY = by;
+                const wz = meshZ + by;
+                cx = trackCenterX(wz);
+                ey = trackElevationY(wz);
+            }
+            arr[i * 3] = base[i * 3] + cx;
+            arr[i * 3 + 2] = base[i * 3 + 2] - ey;
+        }
+        pos.needsUpdate = true;
+    }
+
+    /**
+     * Deforma o chão genérico pelo traçado. Plano local: rotation.x =
+     * -π/2, então worldZ = mesh.z - localY e worldY = mesh.y + localZ.
+     */
+    _deformTrack(playerZ) {
+        const pos = this.track.geometry.attributes.position;
+        const arr = pos.array;
+        const base = this._trackBase;
+        const meshZ = this.track.position.z;
+        let lastY = null; let cx = 0; let ey = 0;
+        for (let i = 0; i < pos.count; i++) {
+            const by = base[i * 3 + 1];
+            if (by !== lastY) {
+                lastY = by;
+                const wz = meshZ - by;
+                cx = trackCenterX(wz);
+                ey = trackElevationY(wz);
+            }
+            arr[i * 3] = base[i * 3] + cx;
+            arr[i * 3 + 2] = base[i * 3 + 2] + ey;
+        }
+        pos.needsUpdate = true;
     }
 
     /** Switch biome atmosphere (fog + lights + tunnel/track/ring colors + decor). */

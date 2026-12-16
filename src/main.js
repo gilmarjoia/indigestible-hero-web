@@ -129,7 +129,7 @@ async function init() {
             // Cenário antes dos chunks: o estado da mastigação da Boca
             // (chewState) já está atualizado quando os obstáculos do
             // frame são movidos/colididos.
-            scn.updateCamera(player.position, dt);
+            scn.updateCamera(player.position, dt, gm.vars.peristaticSpeed);
             scn.updateTunnel(player.position.z, dt, gm.vars.peristaticSpeed);
             obstacleContext.dt = dt;
             obstacleContext.time += dt;

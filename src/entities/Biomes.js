@@ -13,6 +13,11 @@
  * antes — só o visual mudou. O dente molar 3D (createMolarMesh) continua
  * existindo: o SceneManager usa o mesmo na decoração da Boca.
  *
+ * TRAÇADO (2026-12-15): o ChunkManager ativa cada obstáculo já
+ * transformado pelo traçado (curvas/morros): pos.y = elevação da
+ * pista + 0,6. Cada classe guarda _groundY = pos.y - 0,6 e soma sua
+ * altura lógica de sempre — AABB e regras intactos.
+ *
  * Each obstacle has:
  *   mesh        — THREE.Sprite (billboard pixel art)
  *   aabb        — { x,y,z, hw,hh,hd } AABB half-extents (inalterado)
@@ -128,7 +133,8 @@ class ToothObstacle {
         this._biome = ctx.biome ?? null;
         this._baseX = pos.x;
         this.mesh.position.copy(pos);
-        this.mesh.position.y = this._biome === 'boca' ? 4.35 : 1.3;
+        this._groundY = pos.y - 0.6; // elevação da pista no spawn
+        this.mesh.position.y = this._groundY + (this._biome === 'boca' ? 3.8 : 1.3);
         this.mesh.visible = true;
         this.mesh.material.color.setHex(0xffffff);
         this._shadow.visible = this._biome === 'boca';
@@ -141,9 +147,9 @@ class ToothObstacle {
     update(ctx = {}) {
         if (this._biome === 'boca' && ctx.chew) {
             const { amount, warning } = ctx.chew;
-            // Recolhido (y=4,35: junto ao céu da boca, fundo do AABB
+            // Recolhido (y=3,8: junto ao céu da boca, fundo do AABB
             // acima do topo do pulo) → avançado sobre a pista (y=1,3).
-            this.mesh.position.y = 4.35 + (1.3 - 4.35) * amount;
+            this.mesh.position.y = this._groundY + 3.8 + (1.3 - 3.8) * amount;
             // Recolhido ele é menor (longe, junto ao céu da boca) e
             // cresce ao descer sobre a pista — só visual, AABB igual.
             const vs = 0.7 + 0.3 * amount;
@@ -153,7 +159,7 @@ class ToothObstacle {
             // Aviso: sombra cresce/escurece e o dente pisca em amarelo
             // enquanto a mandíbula se prepara para fechar.
             const warn = Math.max(warning, amount);
-            this._shadow.position.set(this._baseX, 0.05, this.mesh.position.z);
+            this._shadow.position.set(this._baseX, this._groundY + 0.05, this.mesh.position.z);
             const s = 0.85 + warn * 0.95;
             this._shadow.scale.set(s, s, 1);
             this._shadow.material.opacity = 0.18 + warn * 0.38;
@@ -188,7 +194,8 @@ class MuscleWaveObstacle {
         this.mesh.material.map = getObstacleTexture(variant);
         this.mesh.scale.set(def.spriteW, def.spriteH, 1);
         this.mesh.position.copy(pos);
-        this.mesh.position.y = 1.5;
+        this._groundY = pos.y - 0.6; // elevação da pista no spawn
+        this.mesh.position.y = this._groundY + 1.5;
         this.mesh.visible = true;
         this._sync();
     }
@@ -196,7 +203,7 @@ class MuscleWaveObstacle {
     update() {
         this._phase += 0.025;
         // Balanço em degraus (retrô): 5 posições, não seno suave.
-        this.mesh.position.y = 1.5 + (Math.round(Math.sin(this._phase) * 4) / 4) * 0.5;
+        this.mesh.position.y = this._groundY + 1.5 + (Math.round(Math.sin(this._phase) * 4) / 4) * 0.5;
         this._sync();
     }
     _sync() {
@@ -215,7 +222,8 @@ class AcidJetObstacle {
     }
     activate(pos) {
         this.mesh.position.copy(pos);
-        this.mesh.position.y = 1.0;
+        this._groundY = pos.y - 0.6; // elevação da pista no spawn
+        this.mesh.position.y = this._groundY + 1.0;
         this.mesh.visible = true;
         this._sync();
     }
@@ -236,7 +244,8 @@ class FoodDebrisObstacle {
     }
     activate(pos) {
         this.mesh.position.copy(pos);
-        this.mesh.position.y = 0.5;
+        this._groundY = pos.y - 0.6; // elevação da pista no spawn
+        this.mesh.position.y = this._groundY + 0.5;
         this.mesh.visible = true;
         this._sync();
     }
@@ -266,7 +275,8 @@ class VillusObstacle {
     }
     activate(pos) {
         this.mesh.position.copy(pos);
-        this.mesh.position.y = 1.0;
+        this._groundY = pos.y - 0.6; // elevação da pista no spawn
+        this.mesh.position.y = this._groundY + 1.0;
         this.mesh.visible = true;
         this._sync();
     }
@@ -310,7 +320,8 @@ class TongueObstacle {
         this.mesh.material.rotation = 0;
         this.mesh.material.color.setHex(0xffffff);
         this.mesh.position.copy(pos);
-        this.mesh.position.y = 0.3;
+        this._groundY = pos.y - 0.6; // elevação da pista no spawn
+        this.mesh.position.y = this._groundY + 0.3;
         this.mesh.visible = true;
         this._sync();
     }
@@ -345,7 +356,8 @@ class BacteriaCluster {
     }
     activate(pos) {
         this.mesh.position.copy(pos);
-        this.mesh.position.y = 0.6;
+        this._groundY = pos.y - 0.6; // elevação da pista no spawn
+        this.mesh.position.y = this._groundY + 0.6;
         this.mesh.visible = true;
         this._sync();
     }
@@ -377,7 +389,8 @@ class GasBurst {
     }
     activate(pos) {
         this.mesh.position.copy(pos);
-        this.mesh.position.y = 1.0;
+        this._groundY = pos.y - 0.6; // elevação da pista no spawn
+        this.mesh.position.y = this._groundY + 1.0;
         this.mesh.visible = true;
         this._t = 0;
         this._sync();
@@ -409,7 +422,8 @@ class WallObstacle {
     }
     activate(pos) {
         this.mesh.position.copy(pos);
-        this.mesh.position.y = 1.2;
+        this._groundY = pos.y - 0.6; // elevação da pista no spawn
+        this.mesh.position.y = this._groundY + 1.2;
         this.mesh.visible = true;
         this._sync();
     }
@@ -417,7 +431,7 @@ class WallObstacle {
     update() { this._sync(); }
     _sync() {
         this.aabb.x = this.mesh.position.x;
-        this.aabb.y = 1.2;
+        this.aabb.y = this._groundY + 1.2;
         this.aabb.z = this.mesh.position.z;
     }
 }
@@ -431,7 +445,8 @@ class BarrierObstacle {
     }
     activate(pos) {
         this.mesh.position.copy(pos);
-        this.mesh.position.y = 0.35;
+        this._groundY = pos.y - 0.6; // elevação da pista no spawn
+        this.mesh.position.y = this._groundY + 0.35;
         this.mesh.visible = true;
         this._sync();
     }
@@ -439,7 +454,7 @@ class BarrierObstacle {
     update() { this._sync(); }
     _sync() {
         this.aabb.x = this.mesh.position.x;
-        this.aabb.y = 0.35;
+        this.aabb.y = this._groundY + 0.35;
         this.aabb.z = this.mesh.position.z;
     }
 }
@@ -454,7 +469,8 @@ class GenericObstacle {
     }
     activate(pos) {
         this.mesh.position.copy(pos);
-        this.mesh.position.y = 0.6;
+        this._groundY = pos.y - 0.6; // elevação da pista no spawn
+        this.mesh.position.y = this._groundY + 0.6;
         this.mesh.visible = true;
         this._sync();
     }

@@ -27,6 +27,9 @@
  */
 import * as THREE from 'three';
 import { getBocaSceneTexture } from '../sprites/index.js';
+import {
+    trackCenterX, trackElevationY, trackHeading,
+} from '../world/TrackPath.js';
 
 const FOLD_LENGTH = 6.8;       // comprimento de uma dobra da língua (m)
 const TONGUE_LENGTH = 190;
@@ -37,6 +40,7 @@ const UPPER_PER_SIDE = 13;
 const UPPER_SPACING = 10.5;
 const UPPER_SPAN = UPPER_PER_SIDE * UPPER_SPACING;
 const DROP_COUNT = 18;
+const TAU_WAVE = Math.PI * 2;
 
 const CHEW_PHASES = [
     ['open', 1.7],
@@ -177,22 +181,29 @@ export class BocaModule {
         this._layoutForegroundJaw();
     }
 
-    _updateBackgroundLayers() {
+    _updateBackgroundLayers(playerZ = 0) {
         const { amount, warning } = this.chewState;
         const breathe = Math.sin(this._time * 0.9) * 0.006;
-        this._throat.scale.x *= 1; // escala base vem do layout; só posição pulsa
-        this._throat.position.x = Math.sin(this._time * 0.23) * 0.035;
-        this._throat.position.y = Math.cos(this._time * 0.31) * 0.025;
+        // A garganta fica na direção do traçado: quando a pista curva
+        // ou sobe à frente, o fundo desloca junto (parallax), para a
+        // boca parecer virar com a corrida em vez de um cenário fixo.
+        const curveAhead = Math.max(-0.10, Math.min(0.10,
+            (trackCenterX(playerZ + 42) - trackCenterX(playerZ)) * 0.024));
+        const hillAhead = Math.max(-0.07, Math.min(0.07,
+            (trackElevationY(playerZ + 42) - trackElevationY(playerZ)) * 0.022));
+        this._curveAhead = curveAhead;
+        this._throat.position.x = curveAhead + Math.sin(this._time * 0.23) * 0.035;
+        this._throat.position.y = hillAhead + Math.cos(this._time * 0.31) * 0.025;
         for (const mesh of [this._cheekLeft, this._cheekRight]) {
             const side = mesh.userData.side;
-            mesh.position.x = mesh.userData.baseX
+            mesh.position.x = mesh.userData.baseX + curveAhead * 0.55
                 + side * (amount * 0.055 + Math.sin(this._time * 0.7 + side) * 0.018);
             mesh.position.y = mesh.userData.baseY + breathe - amount * 0.035;
         }
         const tremble = warning > 0 ? Math.sin(this._time * 42) * 0.012 * warning : 0;
         this._palate.position.y = this._palate.userData.baseY
             - amount * this._palate.userData.height * 0.16 + tremble;
-        this._palate.position.x = tremble * 0.7;
+        this._palate.position.x = curveAhead * 0.4 + tremble * 0.7;
     }
 
     // ─── Camada 5: língua orgânica contínua ────────────────────
@@ -233,8 +244,20 @@ export class BocaModule {
                 indices.push(a, b, a + 1, b, b + 1, a + 1);
             }
         }
+        // Base local da fita: a cada frame os vértices são reposicionados
+        // pelo traçado (curva + morro) — geometria reutilizada, sem
+        // criar mesh novo. Ver _updateTongue.
+        this._tongueCols = cols;
+        this._tongueRows = rows;
+        this._tongueBaseX = new Float32Array(positions.length / 3);
+        this._tongueBaseZ = new Float32Array(positions.length / 3);
+        for (let i = 0; i < positions.length / 3; i++) {
+            this._tongueBaseX[i] = positions[i * 3];
+            this._tongueBaseZ[i] = positions[i * 3 + 2];
+        }
         const geo = new THREE.BufferGeometry();
         geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+        geo.attributes.position.setUsage(THREE.DynamicDrawUsage);
         geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
         geo.setIndex(indices);
 
@@ -249,9 +272,35 @@ export class BocaModule {
 
     _updateTongue(playerZ) {
         const { amount } = this.chewState;
-        this._tongue.position.z = playerZ;
-        this._tongue.scale.x = 1 - amount * 0.022;
-        this._tongue.position.y = -amount * 0.025;
+        // Fita contínua seguindo o traçado: cada fileira de vértices
+        // recebe o centro/elevação da pista na sua distância, então a
+        // língua curva e sobe/desce junto com o gameplay. Por cima,
+        // a onda viva do músculo: dobras rolando em direção à câmera
+        // (fase avança com o tempo e com a velocidade via _flow) —
+        // amplitude pequena sob as lanes, maior nas bordas, para o
+        // chão jogável continuar legível.
+        const pos = this._tongue.geometry.attributes.position;
+        const arr = pos.array;
+        const squeeze = 1 - amount * 0.022;
+        const wavePhase = this._time * 6.5 + this._flow * TAU_WAVE;
+        for (let r = 0; r <= this._tongueRows; r++) {
+            const localZ = this._tongueBaseZ[r * (this._tongueCols + 1)];
+            const wz = playerZ + localZ;
+            const cx = trackCenterX(wz);
+            const ey = trackElevationY(wz) - amount * 0.025;
+            const fold = Math.sin(wz * (Math.PI * 2 / FOLD_LENGTH) - wavePhase);
+            for (let c = 0; c <= this._tongueCols; c++) {
+                const i = r * (this._tongueCols + 1) + c;
+                const lx = this._tongueBaseX[i];
+                const edge = smooth((Math.abs(lx) - 2.4) / 3.6);
+                const waveY = fold * (0.045 + edge * 0.085)
+                    + Math.sin(wz * 0.85 + lx * 0.7 - this._time * 4.6) * 0.028 * (0.4 + edge);
+                arr[i * 3] = cx + lx * squeeze;
+                arr[i * 3 + 1] = ey + tongueProfileY(lx) + waveY;
+                arr[i * 3 + 2] = wz;
+            }
+        }
+        pos.needsUpdate = true;
         // A textura rola com a distância percorrida (dobras vivas em
         // direção à câmera) mais uma deriva lenta da própria língua.
         this._tongueTex.offset.y = -((playerZ / FOLD_LENGTH) + this._flow) % 1;
@@ -293,11 +342,14 @@ export class BocaModule {
                 const tremble = warning > 0
                     ? Math.sin(this._time * 45 + seed * 9) * 0.018 * warning : 0;
                 dummy.position.set(
-                    side * (4.28 - amount * 0.14 + (hash(seed * 1.9) - 0.5) * 0.16) + tremble,
-                    0.52 + amount * 0.24 + Math.sin(this._time * 2 + seed) * 0.012,
+                    trackCenterX(z)
+                        + side * (4.28 - amount * 0.14 + (hash(seed * 1.9) - 0.5) * 0.16) + tremble,
+                    trackElevationY(z) + 0.52 + amount * 0.24
+                        + Math.sin(this._time * 2 + seed) * 0.012,
                     z,
                 );
-                dummy.rotation.set(0, Math.PI - side * 0.34, (hash(seed * 5.1) - 0.5) * 0.07);
+                dummy.rotation.set(0, Math.PI + trackHeading(z) - side * 0.34,
+                    (hash(seed * 5.1) - 0.5) * 0.07);
                 dummy.scale.set(2.62 * vary, 1.78 * vary, 1);
                 dummy.updateMatrix();
                 this.lowerTeeth[variant].setMatrixAt(counts[variant]++, dummy.matrix);
@@ -341,12 +393,15 @@ export class BocaModule {
                 const tremble = warning > 0
                     ? Math.sin(this._time * 43 + seed * 7) * 0.016 * warning : 0;
                 dummy.position.set(
-                    side * (6.45 - amount * 0.12 + (hash(seed * 1.7) - 0.5) * 0.2) + tremble,
-                    5.05 - amount * 0.52 + (hash(seed * 4.3) - 0.5) * 0.18,
+                    trackCenterX(z)
+                        + side * (7.6 - amount * 0.12 + (hash(seed * 1.7) - 0.5) * 0.2) + tremble,
+                    trackElevationY(z) + 5.65 - amount * 0.52
+                        + (hash(seed * 4.3) - 0.5) * 0.18,
                     z,
                 );
-                dummy.rotation.set(0, Math.PI - side * 0.30, side * (0.04 + hash(seed) * 0.05));
-                dummy.scale.set(1.30 * vary, 1.72 * vary, 1);
+                dummy.rotation.set(0, Math.PI + trackHeading(z) - side * 0.30,
+                    side * (0.04 + hash(seed) * 0.05));
+                dummy.scale.set(1.12 * vary, 1.48 * vary, 1);
                 dummy.updateMatrix();
                 this.upperTeeth[variant].setMatrixAt(counts[variant]++, dummy.matrix);
             }
@@ -408,15 +463,16 @@ export class BocaModule {
             const fallP = falling ? (p - 0.45) / 0.47 : 0;
             const y = falling ? 3.75 - fallP * fallP * 3.62 : 3.82;
             const grow = p <= 0.45 ? 0.5 + (p / 0.45) * 0.75 : 1.25;
-            dummy.position.set(d.x, y, z);
-            dummy.rotation.set(0, Math.PI, 0);
+            dummy.position.set(trackCenterX(z) + d.x, trackElevationY(z) + y, z);
+            dummy.rotation.set(0, Math.PI + trackHeading(z), 0);
             dummy.scale.set(0.40 * grow, (0.62 + fallP * 0.36) * grow, 1);
             dummy.updateMatrix();
             this.drops.setMatrixAt(i, dummy.matrix);
 
             const splashP = p >= 0.92 ? (p - 0.92) / 0.08 : 0;
             const s = splashP > 0 ? 0.4 + splashP * 1.2 : 0.0001;
-            dummy.position.set(d.x, tongueProfileY(d.x) + 0.13, z);
+            dummy.position.set(trackCenterX(z) + d.x,
+                trackElevationY(z) + tongueProfileY(d.x) + 0.13, z);
             dummy.rotation.set(-Math.PI / 2, 0, 0);
             dummy.scale.set(s, s, 1);
             dummy.updateMatrix();
@@ -601,7 +657,7 @@ export class BocaModule {
         if (this._time >= this._forcedUntil) this._cycleTime += dt;
         this._computeChew();
 
-        this._updateBackgroundLayers();
+        this._updateBackgroundLayers(playerZ);
         this._updateTongue(playerZ);
         this._updateLowerTeeth(playerZ);
         this._updateUpperTeeth(playerZ);

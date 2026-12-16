@@ -21,6 +21,7 @@ import { getSelectedCharacter, GAME_CONFIG } from '../config/GameConfig.js';
 import { SaveManager } from '../core/SaveManager.js';
 import { applySkin } from './SkinManager.js';
 import { getCornTextures, PIXEL_W, PIXEL_H } from '../sprites/index.js';
+import { trackCenterX, trackElevationY } from '../world/TrackPath.js';
 
 // Animação retrô: o movimento é quantizado em passos de 12 fps
 // (estilo SNES) — o ciclo de corrida dá pequenos saltos em vez de
@@ -64,9 +65,14 @@ export class PlayerController {
         this._shadow.position.set(LANES[1], 0.04, 0);
         scene.add(this._shadow);
 
-        // Position state
+        // Position state — coordenadas de PISTA (lógica): faixa
+        // lateral suavizada + altura do pulo/deslize. A posição de
+        // mundo do mesh é a transformação do traçado (curvas/morros
+        // de TrackPath) aplicada a essas coordenadas; ver update().
         this._laneIdx = 1;              // start in centre lane
         this._targetX = LANES[1];
+        this._laneX = LANES[1];         // offset lateral lógico atual
+        this._heightY = 0.6;            // altura lógica (chão = 0,6)
         this._vy = 0;             // vertical velocity
         this._onGround = true;
         this._slideTimer = 0;
@@ -261,7 +267,7 @@ export class PlayerController {
             this._sliding = true;
             this._slideTimer = SLIDE_TIME;
             this.mesh.scale.set(1, 0.45, 1);
-            this.mesh.position.y = 0.3;
+            this._heightY = 0.3;
             this._emit('slide', null);
         }
     }
@@ -277,21 +283,23 @@ export class PlayerController {
 
         const speed = this.gm.vars.peristaticSpeed;
 
-        // Advance along Z (peristaltism)
+        // Advance along Z (peristaltism) — distância lógica da pista
         this.mesh.position.z += speed * dt;
+        const z = this.mesh.position.z;
 
-        // Lateral lerp
-        this.mesh.position.x = THREE.MathUtils.lerp(
-            this.mesh.position.x, this._targetX, LANE_LERP * dt
+        // Lateral lerp (offset lógico da faixa; o centro da pista
+        // curva por baixo dele via TrackPath)
+        this._laneX = THREE.MathUtils.lerp(
+            this._laneX, this._targetX, LANE_LERP * dt
         );
 
-        // Vertical physics
+        // Vertical physics (altura lógica acima do chão da pista)
         const wasAirborne = !this._onGround;
         if (!this._onGround) {
             this._vy += GRAVITY * dt;
-            this.mesh.position.y += this._vy * dt;
-            if (this.mesh.position.y <= 0.6) {
-                this.mesh.position.y = 0.6;
+            this._heightY += this._vy * dt;
+            if (this._heightY <= 0.6) {
+                this._heightY = 0.6;
                 this._vy = 0;
                 this._onGround = true;
             }
@@ -308,7 +316,7 @@ export class PlayerController {
             if (this._slideTimer <= 0) {
                 this._sliding = false;
                 this.mesh.scale.set(1, 1, 1);
-                this.mesh.position.y = 0.6;
+                this._heightY = 0.6;
             }
         }
 
@@ -347,18 +355,26 @@ export class PlayerController {
             this.mesh.scale.set(1 / s, s, 1);
         }
 
-        // Sombra de contato: segue o grão no chão e reage à altura.
+        // Transformação pista → mundo: o grão acompanha a curva e o
+        // morro do traçado. Como obstáculos/moedas na mesma distância
+        // recebem o mesmo deslocamento, o AABB de mundo colide igual.
+        const groundY = trackElevationY(z);
+        this.mesh.position.x = trackCenterX(z) + this._laneX;
+        this.mesh.position.y = groundY + this._heightY;
+
+        // Sombra de contato: segue o grão no chão da pista (curva e
+        // morro incluídos) e reage à altura do pulo.
         if (this._shadow) {
-            const h = Math.max(0, this.mesh.position.y - 0.6);
+            const h = Math.max(0, this._heightY - 0.6);
             const sc = Math.max(0.45, 1 - h * 0.28);
-            this._shadow.position.set(this.mesh.position.x, 0.04, this.mesh.position.z);
+            this._shadow.position.set(this.mesh.position.x, groundY + 0.04, z);
             this._shadow.scale.set(sc, sc * 0.55, 1);
             this._shadow.material.opacity = Math.max(0.12, 0.35 - h * 0.13);
         }
 
         // Inclinação do corpo ao trocar de faixa (rotação do sprite
         // no plano da tela, em degraus de ~3°).
-        const lean = THREE.MathUtils.clamp((this._targetX - this.mesh.position.x) * -0.14, -0.3, 0.3);
+        const lean = THREE.MathUtils.clamp((this._targetX - this._laneX) * -0.14, -0.3, 0.3);
         if (this.mesh.userData.spriteMaterial) {
             this.mesh.userData.spriteMaterial.rotation = Math.round(lean / 0.05) * 0.05;
         }
@@ -378,6 +394,8 @@ export class PlayerController {
     reset() {
         this._laneIdx = 1;
         this._targetX = LANES[1];
+        this._laneX = LANES[1];
+        this._heightY = 0.6;
         this._vy = 0;
         this._onGround = true;
         this._sliding = false;
@@ -425,7 +443,8 @@ export class PlayerController {
                     // Achata, gira em passos de 30° e afunda.
                     this.mesh.scale.set(1.6 - t * 0.6, Math.max(0.15, 0.35 - t * 0.1), 1);
                     if (mat) mat.rotation = Math.round((t * Math.PI * 2) / (Math.PI / 6)) * (Math.PI / 6);
-                    this.mesh.position.y = Math.max(0.15, 0.6 - t * 1.2);
+                    this.mesh.position.y = trackElevationY(this.mesh.position.z)
+                        + Math.max(0.15, 0.6 - t * 1.2);
                     if (mat) mat.opacity = Math.max(0, 1 - t * 0.9);
                 } else {
                     this.mesh.scale.setScalar(1 + t);
