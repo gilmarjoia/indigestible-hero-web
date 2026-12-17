@@ -92,6 +92,14 @@ export class PlayerController {
         this._faceFront = false;  // qual textura o sprite mostra
         this._frame = 'run0';     // frame de animação atual (ver _setFrame)
         this._deathT = 0;
+        // Token da animação de morte: reset() e uma nova morte o
+        // incrementam, cancelando qualquer animação anterior que
+        // ainda esteja rodando via requestAnimationFrame. Sem isso,
+        // reiniciar rápido (a tela de game over aparece na hora)
+        // deixava a animação antiga continuar DEPOIS do reset,
+        // zerando a opacidade do jogador na corrida nova — o grão
+        // ficava invisível e nunca voltava (bug iPhone/Chrome).
+        this._deathAnimId = 0;
 
         this._listeners = {};
 
@@ -193,11 +201,11 @@ export class PlayerController {
         GAME_CONFIG.selectedCharacterId = save.selectedCharacterId;
         GAME_CONFIG.selectedAccessoryId = save.selectedAccessoryId;
         applySkin(this.mesh, save.selectedCharacterId, save.selectedAccessoryId, this._frame);
-        // A textura pode ter mudado: força a atualização na próxima
-        // chamada de _setFace (o sprite continua mostrando a vista
-        // certa para o estado atual).
-        this._faceFront = !this._faceFront;
-        this._setFace(this.gm.state !== GameState.PLAYING);
+        // Mostra a vista certa para o estado atual (costas correndo,
+        // rosto fora da corrida), forçando a textura — sem depender
+        // de _setFace detectar mudança.
+        this._faceFront = this.gm.state !== GameState.PLAYING;
+        this._applyTexture();
     }
 
     _setupInput() {
@@ -404,6 +412,10 @@ export class PlayerController {
     }
 
     reset() {
+        // Cancela qualquer animação de morte ainda rodando: ela NÃO
+        // pode tocar no sprite depois do reset (era a causa do
+        // jogador invisível ao reiniciar rápido).
+        this._deathAnimId++;
         this._laneIdx = 1;
         this._targetX = LANES[1];
         this._laneX = LANES[1];
@@ -420,26 +432,40 @@ export class PlayerController {
         this.mesh.position.set(LANES[1], 0.6, 0);
         this.mesh.scale.set(1, 1, 1);
         this.mesh.rotation.set(0, 0, 0);
+        this.mesh.visible = true;
         const mat = this.mesh.userData.spriteMaterial;
         if (mat) {
             mat.rotation = 0;
             mat.opacity = 1;
             mat.transparent = true;
             mat.alphaTest = 0.5;
+            if (mat.color) mat.color.set(0xffffff);
         }
         const sprite = this.mesh.userData.playerSprite;
-        if (sprite) sprite.position.y = 0.16;
+        if (sprite) {
+            sprite.visible = true;
+            sprite.position.set(0, 0.16, 0);
+            sprite.scale.set(1.15 * (PIXEL_W / PIXEL_H), 1.15, 1);
+            sprite.center.set(0.5, 0.5);
+        }
         if (this._shadow) {
+            this._shadow.visible = true;
             this._shadow.position.set(LANES[1], 0.04, 0);
             this._shadow.scale.set(1, 0.55, 1);
             this._shadow.material.opacity = 0.35;
         }
-        this._faceFront = !this._faceFront; // força a troca de textura
-        this._setFace(false);
+        // Frame/vista de corrida aplicados de verdade (sem depender
+        // de _setFace/_setFrame detectarem mudança): o reset é
+        // completo e idempotente, venha o sprite do estado que for.
+        this._frame = 'run0';
+        this._faceFront = false;
+        this._applyTexture();
     }
 
     /** Animação de morte retrô — gira, cai e some (estilo SNES). */
     playDeathAnimation(type = 'squish') {
+        // Nova morte cancela a animação anterior (nunca empilham).
+        const animId = ++this._deathAnimId;
         return new Promise(resolve => {
             // Impacto/dano primeiro; depois o frame de morte. Não há
             // sistema de vidas, então os dois fazem parte da morte.
@@ -448,6 +474,14 @@ export class PlayerController {
             if (mat) mat.transparent = true;
             this._deathT = 0;
             const anim = () => {
+                // Cancelada por reset()/nova morte, ou o jogo já
+                // saiu do estado DEAD (reinício rápido): para sem
+                // tocar no sprite — quem manda agora é a corrida nova.
+                if (animId !== this._deathAnimId
+                    || this.gm.state !== GameState.DEAD) {
+                    resolve();
+                    return;
+                }
                 this._deathT += 0.04;
                 const t = this._deathT;
                 if (t > 0.35) this._setFrame('dead');
