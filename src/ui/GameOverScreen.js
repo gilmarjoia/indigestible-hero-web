@@ -11,13 +11,13 @@ import { GAME_CONFIG } from '../config/GameConfig.js';
 import { drawCornPreview } from '../sprites/index.js';
 
 const DEATH_MSGS = [
-    'YOU WERE DIGESTED!',
-    'ACID WINS AGAIN!',
-    'BACTERIA GOT YA!',
-    'BLOWN AWAY BY GAS!',
-    'PERISTALTISM PREVAILS!',
-    'CRUSHED BY VILLI!',
-    'THE CORN HAS FALLEN!',
+    'VOCÊ FOI DIGERIDO!',
+    'O ÁCIDO VENCEU!',
+    'AS BACTÉRIAS PEGARAM!',
+    'LEVADO PELOS GASES!',
+    'O PERISTALTISMO VENCEU!',
+    'ESMAGADO PELAS VILOSIDADES!',
+    'O MILHO CAIU!',
 ];
 
 // Tela de vitória reaproveita a mesma tela de game over (mesmo elemento,
@@ -78,7 +78,7 @@ export class GameOverScreen {
         this._msg.classList.toggle('win', mode === 'won');
         // Na vitória o botão convida a jogar de novo, não a "tentar de novo".
         if (this._btnRestart) {
-            this._btnRestart.textContent = mode === 'won' ? 'JOGAR NOVAMENTE!' : 'TRY AGAIN!';
+            this._btnRestart.textContent = mode === 'won' ? 'JOGAR NOVAMENTE!' : 'TENTAR DE NOVO!';
         }
         this._goDistance.textContent = `${distance}m`;
         this._goCoins.textContent = coins;

@@ -28,6 +28,7 @@ export class HUD {
         this._bannerText = document.getElementById('phase-banner-text');
         this._coinsPill = document.getElementById('hud-coins');
         this._descTimer = null;
+        this._descDelayTimer = null;
         this._bannerTimer = null;
         this._lastCoins = 0;
 
@@ -49,8 +50,10 @@ export class HUD {
             this._phase.style.animation = '';
             this._updateJourney(index, total, nextLabel);
             this._updateJourneyBar();
-            this._showPhaseDescription(description);
+            // Um anúncio por vez: primeiro o banner com o nome do
+            // bioma; a dica só entra depois que ele sai de cena.
             this._showPhaseBanner(label);
+            this._schedulePhaseDescription(description);
         });
     }
 
@@ -83,24 +86,30 @@ export class HUD {
         }
         if (this._journeyLabel) {
             this._journeyLabel.textContent = nextLabel
-                ? `Fase ${index + 1}/${total} • ${nextLabel}`
-                : `Fase ${index + 1}/${total} • Última!`;
+                ? `Fase ${index + 1}/${total}\nPróxima: ${nextLabel}`
+                : `Fase ${index + 1}/${total}\nÚltima fase!`;
         }
     }
 
-    /** Mostra a descrição da fase por 4 s e depois esconde. */
-    _showPhaseDescription(description) {
+    /**
+     * Agenda a dica da fase para DEPOIS do banner do bioma
+     * (1,4 s visível + 0,32 s de saída): um anúncio por vez,
+     * sem banner, dica e badge competindo no início da fase.
+     * A dica fica 3 s e some sozinha.
+     */
+    _schedulePhaseDescription(description) {
         if (!this._phaseDesc) return;
         clearTimeout(this._descTimer);
-        if (!description) {
-            this._phaseDesc.classList.add('hidden');
-            return;
-        }
+        clearTimeout(this._descDelayTimer);
+        this._phaseDesc.classList.add('hidden');
+        if (!description) return;
         this._phaseDesc.textContent = description;
-        this._phaseDesc.classList.remove('hidden');
-        this._descTimer = setTimeout(() => {
-            this._phaseDesc.classList.add('hidden');
-        }, 4000);
+        this._descDelayTimer = setTimeout(() => {
+            this._phaseDesc.classList.remove('hidden');
+            this._descTimer = setTimeout(() => {
+                this._phaseDesc.classList.add('hidden');
+            }, 3000);
+        }, 1750);
     }
 
     /**

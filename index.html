@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="pt-BR">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="description" content="The Indigestible Hero — survive the gut! A 3D endless runner inside the human digestive system." />
+  <meta name="description" content="The Indigestible Hero — sobreviva ao intestino! Um endless runner 3D dentro do sistema digestório humano." />
   <title>The Indigestible Hero</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -25,12 +25,13 @@
       <div id="journey">
         <div id="journey-dots"></div>
         <div id="journey-bar"><div id="journey-fill"></div><canvas id="journey-corn" width="14" height="16"></canvas></div>
-        <div id="journey-label">Fase 1/6 • ESÔFAGO</div>
+        <div id="journey-label">Fase 1/6
+Próxima: ESÔFAGO</div>
       </div>
     </div>
     <div id="hud-right">
       <button id="btn-pause" type="button" aria-label="Pausar">❚❚</button>
-      <div id="hud-score">SCORE <span id="score-count">0</span></div>
+      <div id="hud-score">PONTOS <span id="score-count">0</span></div>
     </div>
     <!-- Faixa cartoon de transição de fase (nome do bioma). -->
     <div id="phase-banner" class="hidden"><span id="phase-banner-text">BOCA!</span></div>
@@ -44,15 +45,15 @@
         <canvas id="logo-corn" width="96" height="112" title="O Milho Herói"></canvas>
         <h1>The<br/><span class="logo-accent">Indigestible</span><br/>Hero</h1>
       </div>
-      <p class="tagline">One corn. One gut. Zero mercy.</p>
+      <p class="tagline">Um milho. Uma tripa. Zero piedade.</p>
       <div id="menu-records">
         <div class="record-row"><span>Melhor distância</span><span id="best-distance">0m</span></div>
         <div class="record-row"><span>Melhor pontuação</span><span id="best-score">0</span></div>
         <div class="record-row"><span>Moedas</span><span id="menu-coins">0</span></div>
       </div>
-      <button id="btn-start" class="btn-primary pulse">SWALLOW ME!</button>
-      <p class="press-start">▶ PRESS START ◀</p>
-      <p class="hint">Tap / click to jump • Swipe to switch lanes</p>
+      <button id="btn-start" class="btn-primary pulse">ME ENGULA!</button>
+      <p class="press-start">▶ APERTE START ◀</p>
+      <p class="hint">Toque/clique para pular • Deslize para trocar de faixa</p>
 
       <!-- Seleção de personagem e acessório (loja com moedas) -->
       <div id="customize">
@@ -70,7 +71,7 @@
   <div id="game-over" class="hidden">
     <div class="go-content">
       <canvas id="death-corn" width="96" height="112"></canvas>
-      <h2 id="death-msg">YOU WERE DIGESTED!</h2>
+      <h2 id="death-msg">VOCÊ FOI DIGERIDO!</h2>
       <div id="go-new-record" class="hidden">NOVO RECORDE!</div>
       <div class="go-stats">
         <div class="stat-row"><span>Distância</span><span id="go-distance">0m</span></div>
@@ -80,13 +81,13 @@
         <div class="stat-row"><span>Melhor pontuação</span><span id="go-best-score">0</span></div>
         <div class="stat-row"><span>Total de moedas</span><span id="go-total-coins">0</span></div>
       </div>
-      <button id="btn-restart" class="btn-primary">TRY AGAIN!</button>
+      <button id="btn-restart" class="btn-primary">TENTAR DE NOVO!</button>
     </div>
   </div>
 
   <!-- Pause indicator -->
   <div id="pause-overlay" class="hidden">
-    <div class="pause-content">⏸ PAUSED<br/><small>Tap to resume</small></div>
+    <div class="pause-content">⏸ PAUSADO<br/><small>Toque para continuar</small></div>
   </div>
 
   <script type="module" src="src/main.js"></script>

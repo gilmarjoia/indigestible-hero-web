@@ -783,8 +783,10 @@ html, body {
   background: linear-gradient(#7b2d8b 55%, #5e1f6e 55%);
   color: #ffd1de;
   text-shadow: 2px 2px 0 #2b0714;
-  padding: 6px 10px;
-  font-size: 0.55rem;
+  padding: 6px 8px;
+  font-size: 0.5rem;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
 }
 #hud-score span { color: #fff; font-size: 1rem; }
 
@@ -852,6 +854,8 @@ html, body {
   color: #ffe9f0;
   text-shadow: 1px 1px 0 #5e0f24;
   font-size: 0.5rem;
+  line-height: 1.5;
+  white-space: pre-line;
 }
 
 /* Pausa: botão redondo rosa, alvo de toque grande. */
