@@ -27,7 +27,7 @@
  */
 import * as THREE from 'three';
 import { createToonMaterial } from '../rendering/ToonMaterial.js';
-import { getObstacleTexture, getObstacleDef, getBocaSceneTexture } from '../sprites/index.js';
+import { getObstacleTexture, getObstacleDef, getBocaSceneTexture, getEsofagoSceneTexture } from '../sprites/index.js';
 
 // ─── Geometry cache (só para o molar 3D da decoração) ────────
 const _geoCache = {};
@@ -115,6 +115,7 @@ class ToothObstacle {
         this.mesh = _makeSprite('tooth');
         this._baseScaleX = this.mesh.scale.x;
         this._baseScaleY = this.mesh.scale.y;
+        this._variant = 'tooth';
         this.aabb = { x: 0, y: 0, z: 0, hw: 0.4, hh: 0.7, hd: 0.4 };
         this._biome = null;
         this._baseX = 0;
@@ -130,15 +131,36 @@ class ToothObstacle {
         this._shadow.visible = false;
         scene.add(this.mesh, this._shadow);
     }
+    /** Variante visual atual (tooth na Boca / tissueFold no Esôfago). */
+    get variant() { return this._variant; }
+    _applyVariant(biome) {
+        // ESÔFAGO NÃO TEM DENTES: o slot 'tooth' dos chunks do
+        // Esôfago vira DOBRA DE TECIDO pendurada do teto do túnel
+        // (contração que fecha a faixa por cima — desliza por
+        // baixo), mesmo AABB e mesma altura lógica. O sprite é alto
+        // e o centro é deslocado para a raiz sumir dentro do teto:
+        // sem ilha flutuante em nenhum ângulo.
+        this._variant = biome === 'esofago' ? 'tissueFold' : 'tooth';
+        if (this._variant === 'tissueFold') {
+            this.mesh.material.map = getEsofagoSceneTexture('tissueFold');
+            this.mesh.center.set(0.5, 0.125);
+            this.mesh.scale.set(2.0, 7.6, 1);
+        } else {
+            this.mesh.material.map = getBocaSceneTexture('obstacleTooth');
+            this.mesh.center.set(0.5, 0.5);
+            this.mesh.scale.set(this._baseScaleX, this._baseScaleY, 1);
+        }
+        this._shadow.visible = biome === 'boca' || biome === 'esofago';
+    }
     activate(pos, ctx = {}) {
         this._biome = ctx.biome ?? null;
         this._baseX = pos.x;
         this.mesh.position.copy(pos);
         this._groundY = pos.y - 0.6; // elevação da pista no spawn
+        this._applyVariant(this._biome);
         this.mesh.position.y = this._groundY + (this._biome === 'boca' ? 3.8 : 1.3);
         this.mesh.visible = true;
         this.mesh.material.color.setHex(0xffffff);
-        this._shadow.visible = this._biome === 'boca';
         this._sync();
     }
     deactivate() {
@@ -146,7 +168,36 @@ class ToothObstacle {
         this._shadow.visible = false;
     }
     update(ctx = {}) {
-        if (this._biome === 'boca' && ctx.chew) {
+        // Transição de fase: obstáculos gerados ainda na Boca podem
+        // ser encontrados já no Esôfago (e vice-versa) — a variante
+        // acompanha o bioma ATUAL para nunca vazar dente no Esôfago.
+        if (ctx.biome && ctx.biome !== this._biome) {
+            this._biome = ctx.biome;
+            this._applyVariant(this._biome);
+            if (this._biome !== 'boca') {
+                this.mesh.position.y = this._groundY + 1.3;
+                this.mesh.position.x = this._baseX;
+            }
+        }
+        if (this._biome === 'esofago') {
+            // Contração pendurada: aviso ao se aproximar — sombra
+            // cresce na pista, a dobra alarga (aperta) e treme.
+            const dist = this.mesh.position.z - (ctx.playerZ ?? this.mesh.position.z - 30);
+            const warn = Math.max(0, Math.min(1, 1 - dist / 26));
+            this.mesh.position.y = this._groundY + 1.3;
+            const pulse = 1 + warn * 0.20
+                + Math.sin((ctx.time ?? 0) * 6 + this.mesh.position.z) * 0.03 * warn;
+            this.mesh.scale.set(2.0 * pulse, 7.6, 1);
+            this.mesh.position.x = this._baseX
+                + (warn > 0.55
+                    ? Math.sin((ctx.time ?? 0) * 48 + this.mesh.position.z) * 0.03 * warn
+                    : 0);
+            this._shadow.position.set(this._baseX, this._groundY + 0.05, this.mesh.position.z);
+            const s = 0.8 + warn * 1.0;
+            this._shadow.scale.set(s, s, 1);
+            this._shadow.material.opacity = 0.15 + warn * 0.40;
+            this.mesh.material.color.setHex(0xffffff);
+        } else if (this._biome === 'boca' && ctx.chew) {
             const { amount, warning } = ctx.chew;
             // Recolhido (y=3,8: junto ao céu da boca, fundo do AABB
             // acima do topo do pulo) → avançado sobre a pista (y=1,3).
@@ -184,30 +235,79 @@ class MuscleWaveObstacle {
         this.mesh = _makeSprite('muscleWave');
         this.aabb = { x: 0, y: 0, z: 0, hw: 1.5, hh: 0.4, hd: 0.4 };
         this._phase = Math.random() * Math.PI * 2;
-        scene.add(this.mesh);
+        this._biome = null;
+        this._baseX = 0;
+        // Sombra de aviso na pista (contração maior se aproximando).
+        this._shadow = new THREE.Mesh(
+            cachedGeo('waveShadow', () => new THREE.CircleGeometry(0.9, 16)),
+            new THREE.MeshBasicMaterial({
+                color: 0x2A050B, transparent: true, opacity: 0,
+                depthWrite: false,
+            }),
+        );
+        this._shadow.rotation.x = -Math.PI / 2;
+        this._shadow.visible = false;
+        scene.add(this.mesh, this._shadow);
     }
-    /** Variante visual atual (waterWave na Boca / muscleWave fora). */
+    /** Variante visual atual (waterWave na Boca / peristalticWave
+     *  no Esôfago / muscleWave nos demais). */
     get variant() { return this._variant; }
-    activate(pos, ctx = {}) {
-        // Na Boca, o slot 'muscleWave' vira ONDA DE ÁGUA/SALIVA
-        // (espuma branca, mesmo AABB e mesmo balanço); no Esôfago
-        // continua sendo a onda peristáltica azul.
-        const variant = ctx.biome === 'boca' ? 'waterWave' : 'muscleWave';
+    _applyVariant(biome) {
+        // Na Boca, o slot 'muscleWave' vira ONDA DE ÁGUA/SALIVA;
+        // no Esôfago, ONDA PERISTÁLTICA muscular desenhada (crista
+        // vermelha enraizada na pista — centro do sprite deslocado
+        // para a base entrar no chão sem mudar o AABB); nos demais
+        // biomas continua a onda azul original.
+        const variant = biome === 'boca' ? 'waterWave'
+            : biome === 'esofago' ? 'peristalticWave' : 'muscleWave';
         this._variant = variant;
-        const def = getObstacleDef(variant);
-        this.mesh.material.map = getObstacleTexture(variant);
-        this.mesh.scale.set(def.spriteW, def.spriteH, 1);
+        if (variant === 'peristalticWave') {
+            this.mesh.material.map = getEsofagoSceneTexture('peristalticWave');
+            this.mesh.center.set(0.5, 0.72);
+            this.mesh.scale.set(3.7, 2.0, 1);
+        } else {
+            const def = getObstacleDef(variant);
+            this.mesh.material.map = getObstacleTexture(variant);
+            this.mesh.center.set(0.5, 0.5);
+            this.mesh.scale.set(def.spriteW, def.spriteH, 1);
+        }
+        this._shadow.visible = variant === 'peristalticWave';
+    }
+    activate(pos, ctx = {}) {
+        this._biome = ctx.biome ?? null;
+        this._baseX = pos.x;
+        this._applyVariant(this._biome);
         this.mesh.position.copy(pos);
         this._groundY = pos.y - 0.6; // elevação da pista no spawn
         this.mesh.position.y = this._groundY + 1.5;
         this.mesh.visible = true;
+        this.mesh.material.color.setHex(0xffffff);
         this._sync();
     }
-    deactivate() { this.mesh.visible = false; }
-    update() {
+    deactivate() {
+        this.mesh.visible = false;
+        this._shadow.visible = false;
+    }
+    update(ctx = {}) {
+        // Transição de fase: variante acompanha o bioma atual.
+        if (ctx.biome && ctx.biome !== this._biome) {
+            this._biome = ctx.biome;
+            this._applyVariant(this._biome);
+        }
         this._phase += 0.025;
         // Balanço em degraus (retrô): 5 posições, não seno suave.
         this.mesh.position.y = this._groundY + 1.5 + (Math.round(Math.sin(this._phase) * 4) / 4) * 0.5;
+        if (this._variant === 'peristalticWave') {
+            // Aviso da contração maior: sombra cresce/escurece na
+            // pista e a crista alarga conforme o jogador se aproxima.
+            const dist = this.mesh.position.z - (ctx.playerZ ?? this.mesh.position.z - 30);
+            const warn = Math.max(0, Math.min(1, 1 - dist / 28));
+            this.mesh.scale.set(3.7 * (1 + warn * 0.10), 2.0 * (1 + warn * 0.08), 1);
+            this._shadow.position.set(this._baseX, this._groundY + 0.05, this.mesh.position.z);
+            const s = 1.1 + warn * 1.5;
+            this._shadow.scale.set(s * 1.5, s * 0.7, 1);
+            this._shadow.material.opacity = 0.12 + warn * 0.38;
+        }
         this._sync();
     }
     _sync() {
@@ -314,17 +414,29 @@ class TongueObstacle {
     }
     /** Variante visual atual (foodPile/sugarPile/salivaPuddle). */
     get variant() { return this._variant; }
-    activate(pos, ctx = {}) {
-        const variants = ['foodPile', 'sugarPile', 'salivaPuddle'];
-        this._variant = ctx.biome === 'boca'
-            ? variants[Math.abs(Math.round(pos.z / 7) + Math.round(pos.x)) % variants.length]
-            : 'tongue';
+    _applyVariant(pos = this.mesh.position) {
+        // Boca: resto de comida / açúcar / poça de saliva. Esôfago:
+        // resto de comida / poça de MUCO (mesma poça, tingida de
+        // rosa — nada azul de saliva da Boca vazando na transição).
+        // Demais biomas: laje original.
+        const bocaVariants = ['foodPile', 'sugarPile', 'salivaPuddle'];
+        const esoVariants = ['foodPile', 'salivaPuddle'];
+        const pick = arr => arr[Math.abs(Math.round(pos.z / 7)
+            + Math.round(pos.x)) % arr.length];
+        this._variant = this._biome === 'boca' ? pick(bocaVariants)
+            : this._biome === 'esofago' ? pick(esoVariants) : 'tongue';
         const def = getObstacleDef(this._variant);
         this.mesh.material.map = getObstacleTexture(this._variant);
         this._baseScale = { x: def.spriteW, y: def.spriteH };
         this.mesh.scale.set(def.spriteW, def.spriteH, 1);
         this.mesh.material.rotation = 0;
-        this.mesh.material.color.setHex(0xffffff);
+        this.mesh.material.color.setHex(
+            this._biome === 'esofago' && this._variant === 'salivaPuddle'
+                ? 0xE8A8CC : 0xffffff);
+    }
+    activate(pos, ctx = {}) {
+        this._biome = ctx.biome ?? null;
+        this._applyVariant(pos);
         this.mesh.position.copy(pos);
         this._groundY = pos.y - 0.6; // elevação da pista no spawn
         this.mesh.position.y = this._groundY + 0.3;
@@ -333,14 +445,18 @@ class TongueObstacle {
     }
     deactivate() { this.mesh.visible = false; }
     update(ctx = {}) {
-        // Vida própria sem mexer no AABB: a poça de saliva pulsa, o
-        // açúcar cintila (tint), a comida balança de leve.
+        if (ctx.biome && ctx.biome !== this._biome) {
+            this._biome = ctx.biome;
+            this._applyVariant();
+        }
+        // Vida própria sem mexer no AABB: a poça de saliva/muco
+        // pulsa, o açúcar cintila (tint), a comida balança de leve.
         this._phase += (ctx.dt ?? 1 / 60) * 3;
         const step = Math.round(Math.sin(this._phase) * 4) / 4;
         if (this._variant === 'salivaPuddle') {
             this.mesh.scale.set(this._baseScale.x * (1 + step * 0.05), this._baseScale.y, 1);
         } else if (this._variant === 'sugarPile') {
-            this.mesh.material.color.setHex(step > 0.5 ? 0xFFF6D8 : 0xffffff);
+            if (this._biome === 'boca') this.mesh.material.color.setHex(step > 0.5 ? 0xFFF6D8 : 0xffffff);
         } else if (this._variant === 'foodPile') {
             this.mesh.material.rotation = step * 0.04;
         }
@@ -421,12 +537,31 @@ class GasBurst {
 class WallObstacle {
     // Parede alta (2,4 m) que ocupa uma pista: NÃO dá para pular por
     // cima (o pulo chega a ~1,9 m de altura livre) — só desviando.
+    // No Esôfago vira PAREDE DE TECIDO (contração que fecha a
+    // faixa), enraizada na pista; mesmo AABB.
     constructor(scene) {
         this.mesh = _makeSprite('wall');
         this.aabb = { x: 0, y: 0, z: 0, hw: 0.8, hh: 1.2, hd: 0.25 };
+        this._biome = null;
         scene.add(this.mesh);
     }
-    activate(pos) {
+    get variant() { return this._variant; }
+    _applyVariant(biome) {
+        this._variant = biome === 'esofago' ? 'tissueWall' : 'wall';
+        if (this._variant === 'tissueWall') {
+            this.mesh.material.map = getEsofagoSceneTexture('tissueWall');
+            this.mesh.center.set(0.5, 0.5);
+            this.mesh.scale.set(1.9, 2.9, 1);
+        } else {
+            const def = getObstacleDef('wall');
+            this.mesh.material.map = getObstacleTexture('wall');
+            this.mesh.center.set(0.5, 0.5);
+            this.mesh.scale.set(def.spriteW, def.spriteH, 1);
+        }
+    }
+    activate(pos, ctx = {}) {
+        this._biome = ctx.biome ?? null;
+        this._applyVariant(this._biome);
         this.mesh.position.copy(pos);
         this._groundY = pos.y - 0.6; // elevação da pista no spawn
         this.mesh.position.y = this._groundY + 1.2;
@@ -434,7 +569,13 @@ class WallObstacle {
         this._sync();
     }
     deactivate() { this.mesh.visible = false; }
-    update() { this._sync(); }
+    update(ctx = {}) {
+        if (ctx.biome && ctx.biome !== this._biome) {
+            this._biome = ctx.biome;
+            this._applyVariant(this._biome);
+        }
+        this._sync();
+    }
     _sync() {
         this.aabb.x = this.mesh.position.x;
         this.aabb.y = this._groundY + 1.2;

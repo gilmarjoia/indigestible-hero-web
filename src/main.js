@@ -132,7 +132,7 @@ async function init() {
     gm.on('playerDead', () => effects.deathBurst(player.position));
 
     // Contexto reutilizado dos obstáculos dinâmicos (sem alocação/frame).
-    const obstacleContext = { dt: 0, time: 0, biome: 'boca', chew: null };
+    const obstacleContext = { dt: 0, time: 0, biome: 'boca', chew: null, playerZ: 0, squeeze: null };
 
     // 6. Registration with Loop
     loop.register({
@@ -150,6 +150,8 @@ async function init() {
             obstacleContext.time += dt;
             obstacleContext.biome = gm.biome;
             obstacleContext.chew = scn.bocaModule.chewState;
+            obstacleContext.playerZ = player.position.z;
+            obstacleContext.squeeze = scn.esofagoModule.squeezeState;
             chunks.update(player.position.z, player, obstacleContext);
             hud.tick();
             // Efeitos atualizam também fora do PLAYING (a explosão

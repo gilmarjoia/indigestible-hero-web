@@ -173,14 +173,14 @@ export const GAME_CONFIG = {
         },
         esofago: {
             label: 'ESÔFAGO',
-            fog: 0xE05A48,
+            fog: 0x8E1030,
             ambient: 0xff8a65,
             tunnelColor: 0xC95048,
             floorColor: 0xA83E38,
             ringColor: 0xE07060,
             lightLevel: 1.2,
             durationSeconds: 30,
-            description: 'Ondas peristálticas e muco!',
+            description: 'Desvie das ondas peristálticas!',
             obstacleTypes: ['tooth', 'muscleWave', 'wall'],
         },
         estomago: {

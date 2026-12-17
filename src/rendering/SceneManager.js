@@ -23,6 +23,7 @@ import { createToonMaterial } from './ToonMaterial.js';
 import { createMolarMesh } from '../entities/Biomes.js';
 import { getTileTexture } from '../sprites/index.js';
 import { BocaModule } from '../biomes/BocaModule.js';
+import { EsofagoModule } from '../biomes/EsofagoModule.js';
 import {
     trackCenterX, trackElevationY, trackHeading, trackCurvature,
 } from '../world/TrackPath.js';
@@ -112,6 +113,10 @@ export class SceneManager {
         // mandíbula que mastiga, saliva). Ativado só na Boca — os
         // outros biomas usam o cenário genérico acima.
         this.bocaModule = new BocaModule(this.scene, this.camera);
+        // Módulo independente do bioma Esôfago (túnel muscular,
+        // peristaltismo, muco). Ativado só no Esôfago — Boca e os
+        // demais biomas não mudam.
+        this.esofagoModule = new EsofagoModule(this.scene);
         this._applyCameraAspect(this.camera.aspect);
 
         this.setBiome('boca');
@@ -582,6 +587,10 @@ trackElevationY(pz) + 2.05
             // saliva; o cenário genérico (chão/anéis/papilas) fica
             // escondido e nem é atualizado (fluidez).
             this.bocaModule.update(playerZ, dt, speed);
+        } else if (this._currentBiome === 'esofago') {
+            // Esôfago: túnel muscular + pista de tecido do módulo
+            // próprio; cenário genérico escondido e não atualizado.
+            this.esofagoModule.update(playerZ, dt, speed);
         } else {
             // Chão genérico deformado pelo traçado (curva + morro);
             // o tile de pixel rola com a distância para o padrão ficar
@@ -677,8 +686,11 @@ trackElevationY(pz) + 2.05
         // o fog forte lavava a paleta pixel art num gradiente suave,
         // que a direção de arte proíbe. Os outros biomas não mudam.
         this.scene.background.setHex(colors.fog);
-        this.scene.background.multiplyScalar(biome === 'boca' ? 0.18 : 0.55);
-        this.scene.fog.density = biome === 'boca' ? 0.0055 : 0.01;
+        // Boca e Esôfago têm cenário próprio desenhado: fundo quase
+        // preto e fog bem leve, para não lavar a paleta pixel art.
+        const ownScene = biome === 'boca' || biome === 'esofago';
+        this.scene.background.multiplyScalar(ownScene ? 0.18 : 0.55);
+        this.scene.fog.density = ownScene ? 0.0055 : 0.01;
         this.hemiLight.color.setHex(colors.ambient);
         this.ambientLight.intensity = cfg.lightLevel ? cfg.lightLevel * 0.22 : 0.3;
         this.dirLight.intensity = 1.2;
@@ -711,23 +723,26 @@ trackElevationY(pz) + 2.05
         // e a antiga decoração de molares soltos. Nos outros biomas,
         // o cenário genérico volta exatamente como era.
         const isBoca = biome === 'boca';
-        // Na Boca o túnel genérico some: paredes, céu da boca e
-        // garganta são do BocaModule (composição da referência).
-        if (this.tunnel) this.tunnel.visible = !isBoca;
-        if (this.track) this.track.visible = !isBoca;
-        if (this.rings) this.rings.visible = !isBoca;
-        if (this.papillae) this.papillae.visible = !isBoca;
+        const isEsofago = biome === 'esofago';
+        // Na Boca e no Esôfago o túnel genérico some: o cenário é
+        // dos módulos próprios (cavidade da boca / túnel muscular).
+        if (this.tunnel) this.tunnel.visible = !isBoca && !isEsofago;
+        if (this.track) this.track.visible = !isBoca && !isEsofago;
+        if (this.rings) this.rings.visible = !isBoca && !isEsofago;
+        if (this.papillae) this.papillae.visible = !isBoca && !isEsofago;
         if (this.tongueGroove) this.tongueGroove.visible = false;
         if (this.tonguePapillae) this.tonguePapillae.visible = false;
-        // Partículas quadradas genéricas fora da Boca: a saliva do
-        // módulo já faz esse papel com sprites desenhados.
-        if (this.particles) this.particles.visible = !isBoca;
+        // Partículas quadradas genéricas fora da Boca/Esôfago: a
+        // saliva/muco dos módulos já faz esse papel com sprites.
+        if (this.particles) this.particles.visible = !isBoca && !isEsofago;
         this.bocaModule?.setActive(isBoca, this._playerZ);
+        this.esofagoModule?.setActive(isEsofago, this._playerZ);
 
-        // Decoração: só o grupo do bioma atual fica visível (o grupo
-        // antigo da Boca foi substituído pelo BocaModule).
+        // Decoração: só o grupo do bioma atual fica visível (os
+        // grupos antigos de Boca/Esôfago foram substituídos pelos
+        // módulos próprios — sem vazamento de dentes no Esôfago).
         for (const [id, g] of Object.entries(this._decorGroups)) {
-            g.visible = id === biome && id !== 'boca';
+            g.visible = id === biome && id !== 'boca' && id !== 'esofago';
         }
         this._reseedDecor(this._playerZ);
 

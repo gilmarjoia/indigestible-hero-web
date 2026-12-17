@@ -19,6 +19,7 @@ import { CORN_W, CORN_H } from './corn.js';
 import { OBSTACLES, OBSTACLE_PALETTE, COIN_MAP } from './obstacles.js';
 import { FLOOR_TILE, WALL_TILE, BOCA_FLOOR_TILE, BOCA_WALL_TILE, BIOME_TILE_PALETTES, TILE_W, TILE_H } from './tiles.js';
 import { BOCA_SCENE_MAPS, BOCA_SCENE_REPEAT } from './bocaScene.js';
+import { ESOFAGO_SCENE_MAPS, ESOFAGO_SCENE_REPEAT } from './esofagoScene.js';
 
 export const PIXEL_W = CORN_W;
 export const PIXEL_H = CORN_H;
@@ -130,6 +131,25 @@ export function getBocaSceneTexture(name) {
         }));
     }
     return _bocaSceneTexCache.get(name);
+}
+
+// ─── Cenário do Esôfago (bioma 02, 2026-12-17) ──────────────
+const _esofagoSceneTexCache = new Map();
+
+/**
+ * Textura de um elemento do cenário do Esôfago (parede do túnel
+ * muscular, pista de tecido, abertura profunda, muco, comida,
+ * obstáculos de tecido — ver esofagoScene.js). Mapas gerados em
+ * dados de texto, NearestFilter como todo o resto.
+ */
+export function getEsofagoSceneTexture(name) {
+    if (!_esofagoSceneTexCache.has(name)) {
+        const def = ESOFAGO_SCENE_MAPS[name];
+        _esofagoSceneTexCache.set(name, _textureFromMap(def, {
+            repeat: !!ESOFAGO_SCENE_REPEAT[name],
+        }));
+    }
+    return _esofagoSceneTexCache.get(name);
 }
 
 // ─── Sprites THREE ──────────────────────────────────────────
