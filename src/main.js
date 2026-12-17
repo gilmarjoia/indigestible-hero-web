@@ -53,9 +53,21 @@ async function init() {
     const pauseOverlay = document.getElementById('pause-overlay');
 
     // 5. Wiring Logic
-    gm.on('stateChange', state => {
-        if (state === GameState.PLAYING) {
+    gm.on('stateChange', (state, prevState) => {
+        if (state === GameState.PLAYING && prevState === GameState.PAUSED) {
+            // RETOMADA de pausa: continua EXATAMENTE de onde parou.
+            // Nada de player.reset()/chunks.start() aqui — era isso
+            // que fazia pausar/retomar reiniciar a corrida do zero
+            // (distância, pontuação, moedas e fase zerados).
             hud.show();
+            hud.setPaused(false);
+            pauseOverlay.classList.add('hidden');
+            audio.resumeBGM();
+        } else if (state === GameState.PLAYING) {
+            // Corrida NOVA (menu → jogar, game over → tentar de novo,
+            // vitória → jogar de novo): reset completo.
+            hud.show();
+            hud.setPaused(false);
             pauseOverlay.classList.add('hidden');
             // O jogador precisa voltar ao início (posição, pista e escala):
             // player.reset() existia mas nunca era chamado — sem isso, após
@@ -69,7 +81,13 @@ async function init() {
             audio.init();
             audio.playBGM();
         } else if (state === GameState.PAUSED) {
+            // Congela tudo: o update do loop já retorna em PAUSED
+            // (jogador, mundo, chunks, efeitos e timers de fase não
+            // avançam); aqui param também BGM e timers do HUD
+            // (banner/dica), que rodam por setTimeout fora do loop.
             pauseOverlay.classList.remove('hidden');
+            hud.setPaused(true);
+            audio.pauseBGM();
         } else if (state === GameState.DEAD) {
             pauseOverlay.classList.add('hidden');
             audio.playSFX('death');
@@ -108,6 +126,15 @@ async function init() {
     pauseOverlay.addEventListener('touchend', (e) => {
         e.preventDefault();
         if (gm.state === GameState.PAUSED) gm.togglePause();
+    });
+
+    // Pausa automática ao trocar de aba/app: sem isso o rAF para,
+    // mas timers do HUD/BGM seguiriam e o retorno poderia dar
+    // salto. Pausa (não retoma sozinho — quem retoma é o jogador).
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden && gm.state === GameState.PLAYING) {
+            gm.togglePause();
+        }
     });
 
     gm.on('biomeChange', ({ biome }) => {

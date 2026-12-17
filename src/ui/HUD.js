@@ -27,9 +27,10 @@ export class HUD {
         this._banner = document.getElementById('phase-banner');
         this._bannerText = document.getElementById('phase-banner-text');
         this._coinsPill = document.getElementById('hud-coins');
-        this._descTimer = null;
-        this._descDelayTimer = null;
-        this._bannerTimer = null;
+        // Timers do HUD (banner/dica) com tempo restante, para
+        // congelarem na pausa: nome → { fn, remaining, startedAt, id }.
+        this._timers = {};
+        this._paused = false;
         this._lastCoins = 0;
 
         // Ícone da moeda no HUD: sprite pixel da moeda (não emoji).
@@ -92,6 +93,56 @@ export class HUD {
     }
 
     /**
+     * Agenda um timer nomeado do HUD. Se estiver pausado, ele só
+     * começa a contar na retomada; setPaused(true) congela o tempo
+     * restante de todos os timers pendentes.
+     */
+    _schedule(name, fn, delay) {
+        this._cancel(name);
+        const t = { fn, remaining: delay, startedAt: 0, id: null };
+        this._timers[name] = t;
+        if (!this._paused) this._arm(name, t);
+    }
+
+    _arm(name, t) {
+        t.startedAt = performance.now();
+        t.id = setTimeout(() => {
+            delete this._timers[name];
+            t.fn();
+        }, t.remaining);
+    }
+
+    _cancel(name) {
+        const t = this._timers[name];
+        if (t) {
+            if (t.id) clearTimeout(t.id);
+            delete this._timers[name];
+        }
+    }
+
+    /** Congela/retoma timers e animações CSS do HUD junto com o jogo. */
+    setPaused(paused) {
+        if (paused === this._paused) return;
+        this._paused = paused;
+        const now = performance.now();
+        for (const [name, t] of Object.entries(this._timers)) {
+            if (paused) {
+                if (t.id) {
+                    clearTimeout(t.id);
+                    t.id = null;
+                    t.remaining = Math.max(0, t.remaining - (now - t.startedAt));
+                }
+            } else if (!t.id) {
+                this._arm(name, t);
+            }
+        }
+        const playState = paused ? 'paused' : '';
+        for (const el of [this._banner, this._phaseDesc, this._coinsPill, this._phase]) {
+            if (el) el.style.animationPlayState = playState;
+        }
+    }
+
+    /**
      * Agenda a dica da fase para DEPOIS do banner do bioma
      * (1,4 s visível + 0,32 s de saída): um anúncio por vez,
      * sem banner, dica e badge competindo no início da fase.
@@ -99,14 +150,14 @@ export class HUD {
      */
     _schedulePhaseDescription(description) {
         if (!this._phaseDesc) return;
-        clearTimeout(this._descTimer);
-        clearTimeout(this._descDelayTimer);
+        this._cancel('desc');
+        this._cancel('descDelay');
         this._phaseDesc.classList.add('hidden');
         if (!description) return;
         this._phaseDesc.textContent = description;
-        this._descDelayTimer = setTimeout(() => {
+        this._schedule('descDelay', () => {
             this._phaseDesc.classList.remove('hidden');
-            this._descTimer = setTimeout(() => {
+            this._schedule('desc', () => {
                 this._phaseDesc.classList.add('hidden');
             }, 3000);
         }, 1750);
@@ -119,15 +170,15 @@ export class HUD {
      */
     _showPhaseBanner(label) {
         if (!this._banner || !label) return;
-        clearTimeout(this._bannerTimer);
+        this._cancel('banner');
         this._bannerText.textContent = `${label}!`;
         this._banner.classList.remove('hidden', 'banner-out');
         this._banner.classList.remove('banner-in');
         void this._banner.offsetWidth; // reinicia a animação
         this._banner.classList.add('banner-in');
-        this._bannerTimer = setTimeout(() => {
+        this._schedule('banner', () => {
             this._banner.classList.add('banner-out');
-            this._bannerTimer = setTimeout(() => {
+            this._schedule('banner', () => {
                 this._banner.classList.add('hidden');
             }, 320);
         }, 1400);

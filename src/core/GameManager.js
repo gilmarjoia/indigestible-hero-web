@@ -54,8 +54,21 @@ export class GameManager {
     on(event, fn) {
         (this._listeners[event] = this._listeners[event] || []).push(fn);
     }
-    _emit(event, data) {
-        (this._listeners[event] || []).forEach(fn => fn(data));
+    _emit(event, data, extra) {
+        (this._listeners[event] || []).forEach(fn => fn(data, extra));
+    }
+
+    /**
+     * Troca de estado emitindo (novoEstado, estadoAnterior).
+     * Quem escuta PRECISA do anterior para distinguir corrida NOVA
+     * (MENU/DEAD/WON → PLAYING, com reset completo) de RETOMADA de
+     * pausa (PAUSED → PLAYING, continua de onde parou, sem reset).
+     */
+    _setState(next) {
+        const prev = this.state;
+        this.state = next;
+        this._emit('stateChange', next, prev);
+        return prev;
     }
 
     /** Duração da fase atual, em segundos (lida do GameConfig). */
@@ -93,19 +106,17 @@ export class GameManager {
     }
 
     startGame() {
-        this.state = GameState.PLAYING;
         this._biomeIdx = 0;
         this._phaseTimer = 0;
         this.biome = BIOME_SEQUENCE[0];
         this.vars.reset();
-        this._emit('stateChange', this.state);
+        this._setState(GameState.PLAYING);
         this._emitBiomeChange();
     }
 
     onPlayerDead() {
         if (this.state !== GameState.PLAYING) return;
-        this.state = GameState.DEAD;
-        this._emit('stateChange', this.state);
+        this._setState(GameState.DEAD);
         this._emit('playerDead', {
             score: this.vars.score,
             coins: this.vars.coinsCollected,
@@ -116,8 +127,7 @@ export class GameManager {
     /** Vitória: o jogador completou a última fase (saida). */
     onPlayerWon() {
         if (this.state !== GameState.PLAYING) return;
-        this.state = GameState.WON;
-        this._emit('stateChange', this.state);
+        this._setState(GameState.WON);
         this._emit('playerWon', {
             score: this.vars.score,
             coins: this.vars.coinsCollected,
@@ -131,11 +141,14 @@ export class GameManager {
 
     togglePause() {
         if (this.state === GameState.PLAYING) {
-            this.state = GameState.PAUSED;
+            this._setState(GameState.PAUSED);
         } else if (this.state === GameState.PAUSED) {
-            this.state = GameState.PLAYING;
+            // Retomada: emite (PLAYING, PAUSED) — NÃO é corrida nova,
+            // nada de reset de jogador/distância/pontuação/fase aqui
+            // nem em quem escuta.
+            this._setState(GameState.PLAYING);
         }
-        this._emit('stateChange', this.state);
+        // Fora de PLAYING/PAUSED, pausar não faz nada (sem emitir).
     }
 
     update(dt) {

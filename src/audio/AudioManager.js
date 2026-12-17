@@ -58,10 +58,25 @@ export class AudioManager {
 
     /** Música de fundo chiptune — sequenciador de 32 passos. */
     playBGM() {
+        this._bgmStep = 0;
+        this._startBGM();
+    }
+
+    /** Pausa a BGM mantendo o passo atual (retomada continua dele). */
+    pauseBGM() {
+        this._stopBGM();
+    }
+
+    /** Retoma a BGM do passo em que pausou, sem reiniciar a música. */
+    resumeBGM() {
+        if (!this._ctx || this._bgmTimer) return;
+        this._startBGM();
+    }
+
+    _startBGM() {
         this._stopBGM();
         if (!this._ctx) return;
 
-        this._bgmStep = 0;
         this._bgmNextTime = this._ctx.currentTime + 0.05;
         // Agenda os passos com lookahead de 0,12 s.
         this._bgmTimer = setInterval(() => {
