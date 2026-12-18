@@ -49,10 +49,12 @@ const hash = n => {
     return x - Math.floor(x);
 };
 
-/** Altura visual da pista de tecido: domo suave, bordas caindo. */
+/** Altura visual do chão do túnel: fundo quase plano do tubo
+ *  muscular, caindo só nas bordas para fundir nas paredes —
+ *  sem o domo de fita arredondada da língua (2026-12-18). */
 function trackProfileY(x) {
-    const edge = smooth((Math.abs(x) - 1.9) / 4.3);
-    return -0.07 - 0.92 * Math.pow(edge, 1.7);
+    const edge = smooth((Math.abs(x) - 2.6) / 3.8);
+    return -0.05 - 0.58 * Math.pow(edge, 1.8);
 }
 
 export class EsofagoModule {
@@ -196,10 +198,10 @@ export class EsofagoModule {
     }
 
     // ─── Pista de tecido muscular ──────────────────────────────
-    // Fita contínua seguindo o traçado, larga perto da câmera e
-    // afinando ao fundo, dobras ondulando presas ao mundo — mesma
-    // técnica da língua, arte e identidade próprias (sem sulco de
-    // língua, sem linhas de faixa).
+    // Fundo contínuo do túnel seguindo o traçado, largo perto da
+    // câmera e afinando ao fundo, ondulação muscular presa ao
+    // mundo. Identidade de esôfago: sem sulco, sem papilas, sem
+    // fita de língua e sem linhas de faixa.
     _buildTrack() {
         this._trackTex = getEsofagoSceneTexture('trackFloor').clone();
         this._trackTex.needsUpdate = true;
@@ -260,9 +262,9 @@ export class EsofagoModule {
         const pos = this.track.geometry.attributes.position;
         const arr = pos.array;
         const { amount } = this.squeezeState;
-        // Onda do músculo presa ao mundo (fase = distância): as
-        // dobras passam na velocidade da corrida. A amplitude só
-        // respira de leve com o tempo, como na língua aprovada.
+        // Onda do músculo presa ao mundo (fase = distância): o
+        // tecido passa na velocidade da corrida. A amplitude só
+        // respira de leve com o tempo.
         const breathe = 0.85 + 0.15 * Math.sin(this._time * 2.0 + 1.0);
         const squeeze = 1 - amount * 0.02;
         for (let r = 0; r <= this._trackRows; r++) {
@@ -283,7 +285,7 @@ export class EsofagoModule {
             }
         }
         pos.needsUpdate = true;
-        // Textura travada no mundo (mesmo sinal verificado na língua).
+        // Textura travada no mundo (offset = distância / tile).
         this._trackTex.offset.y = (playerZ / TRACK_TEX_LENGTH) % 1;
     }
 

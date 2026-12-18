@@ -174,11 +174,23 @@ function buildTunnelWallMap() {
     return { w: W, h: H, rows: toRows(grid), palette: { ...MUSCLE_PALETTE } };
 }
 
-// ─── Pista de tecido muscular ─────────────────────────────────
-// u = largura da pista, v = ao longo do traçado (tile longo,
-// periódico). Dobras transversais irregulares com crista brilhante,
-// manchas assimétricas, bordas em sombra ondulante — NENHUMA linha
-// longitudinal de faixa (as lanes são só lógica, como na língua).
+// ─── Chão do túnel: tecido muscular esofágico ─────────────────
+// Correção 2026-12-18 (feedback do usuário: "o chão do esôfago
+// parece a língua"). A versão anterior lia como língua porque
+// juntava os sinais dela: rosa-magenta vivo da mesma paleta, dobras
+// TRANSVERSAIS com crista brilhante, brilho úmido geral, bordas em
+// sombra de fita arredondada e manchas rosadas de papila.
+//
+// O chão novo é o fundo do próprio túnel muscular, continuação das
+// paredes: vermelho profundo/carmesim mais escuro que a língua,
+// dobras e fibras LONGITUDINAIS correndo na direção da corrida
+// (músculo longitudinal do esôfago), sulcos roxo-escuros entre as
+// dobras, veias serpenteando ao longo do percurso, destaques
+// laranja discretos só em cristas quebradas e muco em filetes
+// longitudinais pontuais — sem sulco central, sem papilas, sem
+// brilho de saliva e sem costura de cor destacando uma "fita"
+// sobre o chão. Tile longo (256×512, ~27 m), periódico em v,
+// assimétrico esquerda/direita, nenhuma linha de faixa.
 function buildTrackFloorMap() {
     const W = 256;
     const H = 512;
@@ -191,46 +203,86 @@ function buildTrackFloorMap() {
         const cellY = Math.floor(cy / 8) % (H / 8);
         const edgeDist = Math.min(u, 1 - u);
 
-        // 4 dobras transversais por tile, espaçamento/profundidade
-        // desiguais, crista serpenteando com u.
-        const folds = [
-            [0.10, 0.95], [0.38, 0.70], [0.63, 1.05], [0.88, 0.62],
-        ];
-        let foldTone = 0;
-        for (const [fv, amp] of folds) {
-            let d = Math.abs(v - fv
-                + Math.sin(u * 9.0 + fv * 40.0) * 0.012
-                + Math.sin(u * 23.0 + fv * 90.0) * 0.005);
-            d = Math.min(d, 1 - d);
-            // Crista clara logo antes do vale escuro da dobra.
-            foldTone += amp * (Math.exp(-((d - 0.030) ** 2) / 0.00045) * 0.55
-                - Math.exp(-(d ** 2) / 0.00030) * 0.75);
-        }
-        // Fibras longitudinais suaves (sem linha reta: fase ondula).
-        const fibre = Math.sin(TAU * (9 * u
-            + 0.20 * Math.sin(TAU * 3 * v + u * 6.0))) * 0.13;
-        const patch = Math.sin(TAU * (2 * v + u * 1.7)
-            + Math.sin(TAU * (3 * v - u * 2.3)) * 1.2) * 0.20;
-        // Borda em sombra de largura ondulante, fases por lado.
-        const edgeWobble = 0.10
-            + (u < 0.5 ? Math.sin(TAU * 3 * v + 0.8) : Math.sin(TAU * 4 * v + 3.4)) * 0.025;
-        const edgeShade = -0.85 * smooth((edgeWobble - edgeDist) / 0.10);
+        // Dobras musculares LONGITUDINAIS: bandas largas correndo
+        // ao longo do túnel, serpenteando devagar com fases
+        // assimétricas — a direção dominante é a da corrida, como
+        // nas paredes, nunca cristas transversais de língua.
+        const bands = Math.sin(TAU * (5 * u
+            + 0.22 * Math.sin(TAU * 2 * v + 0.9)
+            + 0.11 * Math.sin(TAU * 5 * v + u * 7.0)));
+        const bands2 = Math.sin(TAU * (9 * u
+            - 0.18 * Math.sin(TAU * 3 * v + 3.1)
+            + 0.07 * Math.sin(TAU * 7 * v)) + 1.7);
+        // Fibras longitudinais finas entre as dobras.
+        const fibre = Math.sin(TAU * (19 * u
+            + 0.45 * Math.sin(TAU * 2 * v + u * 15.0)
+            + 0.20 * Math.sin(TAU * 6 * v + 1.3)));
+        // Contração transversal só como sombra MUITO quebrada e
+        // fraca, deslocada por u (diagonal irregular, nunca anel
+        // nem crista de dobra de língua).
+        const squeeze = Math.sin(TAU * (4 * v
+            + 0.80 * Math.sin(TAU * 2 * u + 0.4)
+            + 0.35 * Math.sin(TAU * 5 * u + 2.2))) * 0.055;
+        // Manchas largas de tom assimétricas (blocos de pixel).
+        const patch = Math.sin(TAU * (2 * v + u * 1.3)
+            + Math.sin(TAU * (3 * v - u * 1.9)) * 1.1) * 0.16;
+        // Bordas fundindo na sombra roxa das paredes do túnel:
+        // largura larga e ondulante, sem contorno de fita.
+        const edgeWobble = 0.20
+            + (u < 0.5 ? Math.sin(TAU * 3 * v + 0.5) : Math.sin(TAU * 4 * v + 3.0)) * 0.04;
+        const edgeShade = -0.80 * smooth((edgeWobble - edgeDist) / 0.20);
 
-        let tone = 0.16 + foldTone + fibre + patch + edgeShade
-            + (hash(cellX, cellY + 11) - 0.5) * 0.30;
+        // Base bem mais escura que a língua: o tom médio fica no
+        // carmesim profundo, e rosa só aparece em crista rara.
+        let tone = -0.30 + bands * 0.40 + bands2 * 0.20
+            + fibre * 0.09 + squeeze + patch + edgeShade
+            + (hash(cellX, cellY + 11) - 0.5) * 0.28;
+
+        // Veias escuras serpenteando AO LONGO do percurso.
+        const vein = Math.abs(Math.sin(TAU * (7 * u
+            + 0.40 * Math.sin(TAU * 2 * v + u * 12.0)) + 2.4));
+        if (vein < 0.06 && hash(cellX, cellY + 19) > 0.30) tone -= 0.50;
+
         let ch = ramp(tone);
-        // Brilho úmido em traços curtos inclinados nas cristas.
-        if (tone > 0.62 && hash(Math.floor(cx / 6), Math.floor(cy / 6) % 86 + 23) > 0.78) {
-            ch = hash(cellX, cellY + 29) > 0.45 ? 'A' : '9';
+        // Destaque laranja discreto, só em clusters curtos de
+        // crista longitudinal — nada de brilho úmido geral.
+        if (tone > 0.52 && hash(Math.floor(cx / 6), Math.floor(cy / 6) % 86 + 23) > 0.86) {
+            ch = hash(cellX, cellY + 29) > 0.5 ? '9' : 'A';
         }
-        if (tone > 0.88 && hash(Math.floor(cx / 7), Math.floor(cy / 7) % 74 + 37) > 0.92) ch = 'B';
-        // Muco espalhado: manchinhas rosadas pequenas e raras.
-        if (hash(Math.floor(cx / 7), Math.floor(cy / 7) % 74 + 47) > 0.972 && edgeDist > 0.16) {
-            ch = hash(cellX, cellY + 59) > 0.35 ? 'm' : 'M';
+        // Filetes de muco LONGITUDINAIS pontuais escorrendo pelo
+        // fundo do túnel (trechos curtos e raros, quebrados por
+        // hash) — muco de esôfago, não brilho de saliva de boca.
+        const mucusLine = Math.abs(Math.sin(TAU * (3 * u + 0.8)
+            + Math.sin(TAU * 2 * v + 1.1) * 0.7));
+        if (mucusLine < 0.022 && edgeDist > 0.14
+            && hash(cellX, cellY + 61) > 0.78) {
+            // Só o tom sombreado do muco: o tom claro em filete
+            // longitudinal lia como linha pontilhada de faixa na
+            // primeira captura desta correção.
+            ch = 'm';
         }
         return ch;
     });
-    return { w: W, h: H, rows: toRows(grid), palette: { ...MUSCLE_PALETTE } };
+    return {
+        w: W, h: H, rows: toRows(grid),
+        // Paleta própria do chão: mesma família das paredes, um
+        // degrau mais profunda que a língua da Boca (que vive no
+        // rosa-magenta vivo). Crista clara da onda, ponta pálida
+        // da dobra, faixa de passagem e poça de muco continuam
+        // saltando sobre este fundo escuro.
+        palette: {
+            ...MUSCLE_PALETTE,
+            '3': '#6E0D28',
+            '4': '#8E1030',
+            '5': '#A81634',
+            '6': '#B31235',
+            '7': '#C22A44',
+            '8': '#D84A5E',
+            '9': '#E07A45',
+            A: '#E8A05E',
+            B: '#E8C9B0',
+        },
+    };
 }
 
 // ─── Abertura profunda ao fundo ───────────────────────────────
