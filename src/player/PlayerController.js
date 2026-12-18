@@ -78,6 +78,14 @@ export class PlayerController {
         this._slideTimer = 0;
         this._sliding = false;
         this._speed = 0;
+        // Suporte de plataforma (Estômago): quando definido, o chão
+        // deixa de ser fixo em 0,6 e passa a ser consultado por
+        // (laneX, z) — plataforma flutuante ou ácido embaixo. Fora
+        // do Estômago é null e a física é exatamente a de sempre.
+        this.groundProvider = null;
+        this._groundHeight = 0.6; // centro em pé sobre o suporte
+        this._supportId = -1;
+        this._supportType = null;
 
         // Hitbox for AABB collision (half-extents)
         this._halfW = 0.4;
@@ -109,6 +117,12 @@ export class PlayerController {
     get position() { return this.mesh.position; }
     get isGrounded() { return this._onGround; }
     get isSliding() { return this._sliding; }
+    /** Altura lógica do centro (chão normal = 0,6). */
+    get heightY() { return this._heightY; }
+    /** Offset lateral lógico da faixa (-2/0/+2 suavizado). */
+    get laneX() { return this._laneX; }
+    /** Id da plataforma de apoio atual (Estômago), -1 sem apoio. */
+    get supportId() { return this._supportId; }
 
     on(event, fn) {
         (this._listeners[event] = this._listeners[event] || []).push(fn);
@@ -278,7 +292,7 @@ export class PlayerController {
             this._sliding = true;
             this._slideTimer = SLIDE_TIME;
             this.mesh.scale.set(1, 0.45, 1);
-            this._heightY = 0.3;
+            this._heightY = this._groundHeight - 0.3;
             this._emit('slide', null);
         }
     }
@@ -304,15 +318,52 @@ export class PlayerController {
             this._laneX, this._targetX, LANE_LERP * dt
         );
 
-        // Vertical physics (altura lógica acima do chão da pista)
+        // Vertical physics (altura lógica acima do chão da pista).
+        // Com groundProvider (Estômago), o apoio é a plataforma sob
+        // (laneX, z) — ou nenhum apoio sobre o ácido: sair da borda
+        // vira queda de verdade até pousar na próxima plataforma
+        // (ou no ácido, que o módulo transforma em game over).
+        const support = this.groundProvider
+            ? this.groundProvider(this._laneX, z) : null;
+        this._supportId = support?.supported ? support.id : -1;
+        this._supportType = support?.type ?? null;
+        if (support?.supported) this._groundHeight = support.height;
+        else if (!support) this._groundHeight = 0.6;
         const wasAirborne = !this._onGround;
         if (!this._onGround) {
+            const prevHeight = this._heightY;
             this._vy += GRAVITY * dt;
             this._heightY += this._vy * dt;
-            if (this._heightY <= 0.6) {
+            if (support) {
+                // Pouso: caindo e cruzando o topo da plataforma
+                // (tolerância p/ não atravessar em frame longo).
+                if (this._vy <= 0 && support.supported
+                    && this._heightY <= support.height
+                    && prevHeight >= support.height - 0.65) {
+                    this._heightY = support.height;
+                    this._vy = 0;
+                    this._onGround = true;
+                }
+            } else if (this._heightY <= 0.6) {
                 this._heightY = 0.6;
                 this._vy = 0;
                 this._onGround = true;
+            }
+        } else if (support) {
+            if (!support.supported
+                || support.height < this._heightY - 0.45) {
+                // Saiu da borda / plataforma desabou: começa a cair.
+                this._onGround = false;
+                this._vy = 0;
+                if (this._sliding) {
+                    this._sliding = false;
+                    this.mesh.scale.set(1, 1, 1);
+                }
+            } else if (!this._sliding) {
+                // Acompanha o topo (flutuação, sobe/desce, degrau).
+                this._heightY = support.height;
+            } else {
+                this._heightY = support.height - 0.3;
             }
         }
         // Aterrissou: squash achatado por 0,14 s + evento visual
@@ -329,7 +380,7 @@ export class PlayerController {
             if (this._slideTimer <= 0) {
                 this._sliding = false;
                 this.mesh.scale.set(1, 1, 1);
-                this._heightY = 0.6;
+                this._heightY = this._groundHeight;
             }
         }
 
@@ -385,9 +436,15 @@ export class PlayerController {
         // Sombra de contato: segue o grão no chão da pista (curva e
         // morro incluídos) e reage à altura do pulo.
         if (this._shadow) {
+            // Sombra sobre o apoio atual: plataforma no Estômago,
+            // superfície do ácido sobre o vão, chão nos demais.
+            const shadowBase = support
+                ? (support.supported ? support.height - 0.56 : -1.48)
+                : 0.04;
             const h = Math.max(0, this._heightY - 0.6);
             const sc = Math.max(0.45, 1 - h * 0.28);
-            this._shadow.position.set(this.mesh.position.x, groundY + 0.04, z);
+            this._shadow.position.set(
+                this.mesh.position.x, groundY + shadowBase, z);
             this._shadow.scale.set(sc, sc * 0.55, 1);
             this._shadow.material.opacity = Math.max(0.12, 0.35 - h * 0.13);
         }
@@ -425,6 +482,9 @@ export class PlayerController {
         this._sliding = false;
         this._slideTimer = 0;
         this._stepPhase = 0;
+        this._groundHeight = 0.6;
+        this._supportId = -1;
+        this._supportType = null;
         this._squashTimer = 0;
         this._squashKind = null;
         this._frame = 'run0';

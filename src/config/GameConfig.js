@@ -180,7 +180,7 @@ export const GAME_CONFIG = {
             ringColor: 0xE07060,
             lightLevel: 1.2,
             durationSeconds: 30,
-            description: 'Desvie das ondas peristálticas!',
+            description: 'Crista clara: pule! Ponta pendurada: abaixe!',
             obstacleTypes: ['tooth', 'muscleWave', 'wall'],
         },
         estomago: {
@@ -192,7 +192,7 @@ export const GAME_CONFIG = {
             ringColor: 0xF0A040,
             lightLevel: 1.3,
             durationSeconds: 30,
-            description: 'Cuidado com o ácido!',
+            description: 'Pule entre as plataformas!',
             obstacleTypes: ['acidJet', 'foodDebris', 'barrier'],
         },
         intestino_delgado: {

@@ -1,0 +1,920 @@
+/**
+ * EstomagoModule.js — Bioma 03: Estômago (câmara + lago de ácido)
+ *
+ * Implementação (2026-12-17) a partir da arte conceito do usuário:
+ * câmara muscular enorme vermelho/laranja, lago de ácido gástrico
+ * amarelo borbulhante e plataformas orgânicas flutuantes sobre o
+ * ácido. Nova mecânica: pular entre plataformas para não cair no
+ * ácido. Identidade própria — sem dentes/gengiva/língua da Boca,
+ * sem túnel muscular do Esôfago.
+ *
+ * Arquitetura igual aos biomas aprovados: cenário como GEOMETRIA
+ * REAL DO MUNDO ao longo do traçado (curvas/morros), texturas
+ * desenhadas fixas no mundo (uv.v = distância, offset zero),
+ * movimento só da câmera avançando + animação orgânica. Nada de
+ * plano preso à câmera, shader de fluxo ou padrão radial.
+ *
+ * PLATAFORMAS (mecânica principal): sequência determinística gerada
+ * na entrada do bioma (âncora = z da transição), com restrições de
+ * justiça verificáveis (ver getStats): vão máximo entre bordas,
+ * degrau máximo de altura e troca máxima de faixa por pulo — tudo
+ * bem dentro do alcance do pulo existente (vy=8, g=18: 0,89 s no ar,
+ * ápice 1,78 m; a 13,8–17,3 m/s da fase, alcance horizontal de
+ * 12–15 m). Tipos legíveis ANTES de pousar: segura (topo rosado),
+ * móvel (aro dourado, balança lateral), sobe/desce, desabando
+ * (topo pálido rachado, treme e afunda após o toque) e opcional que
+ * some (rota de moedas, nunca o caminho principal). Plataformas de
+ * recuperação largas a cada ~7 pulos. Cair no ácido = game over
+ * existente (morte instantânea, sem vidas).
+ *
+ * Obstáculos dos chunks (acidJet/foodDebris/barrier) são remapeados
+ * em Biomes.js: gêiser com aviso, detrito caindo com sombra e pilha
+ * de detritos. Moedas do módulo marcam o caminho seguro sobre as
+ * plataformas e em arco sobre alguns vãos.
+ */
+import * as THREE from 'three';
+import { getEstomagoSceneTexture, getCoinTexture } from '../sprites/index.js';
+import {
+    trackCenterX, trackElevationY, trackHeading,
+} from '../world/TrackPath.js';
+
+const TAU = Math.PI * 2;
+const ACID_Y = -1.55;          // superfície do ácido (altura lógica)
+const ACID_DEATH_Y = -0.9;     // centro do jogador tocando o ácido
+const PLATFORM_THICKNESS = 1.15;
+const LANES = [-2, 0, 2];
+
+const clamp01 = v => Math.min(1, Math.max(0, v));
+const smooth = v => { const t = clamp01(v); return t * t * (3 - 2 * t); };
+const wrap = (v, span) => ((v % span) + span) % span;
+const hash = n => {
+    const x = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+    return x - Math.floor(x);
+};
+
+/** RNG determinístico (mulberry32) — layout igual em toda corrida. */
+function mulberry32(seed) {
+    let a = seed >>> 0;
+    return () => {
+        a |= 0; a = (a + 0x6D2B79F5) | 0;
+        let t = Math.imul(a ^ (a >>> 15), 1 | a);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+
+/**
+ * Gera a sequência de plataformas do Estômago (s = distância desde a
+ * entrada do bioma). Restrições de justiça embutidas: vão entre
+ * bordas ≤ 4,8 m, degrau de topo ≤ 0,35 m, troca de faixa ≤ 1 por
+ * pulo, recuperação larga a cada ~7 plataformas. Exportado para a
+ * verificação de alcançabilidade ler os números reais.
+ */
+export function generateEstomagoLayout(seed = 20261217, length = 640) {
+    const rng = mulberry32(seed);
+    const platforms = [];
+    const coins = [];
+    let id = 0;
+    const add = (s, laneIdx, halfW, halfL, top, type) => {
+        const p = {
+            id: id++, s, laneIdx, laneX: LANES[laneIdx],
+            halfW, halfL, top, type,
+            phase: rng() * TAU,
+            state: 'idle', stateT: 0, sink: 0,
+        };
+        platforms.push(p);
+        return p;
+    };
+
+    // Entrada segura: plataforma larga cobrindo as 3 faixas — a
+    // transição do Esôfago nunca cai no ácido.
+    let prev = add(6.5, 1, 3.5, 5.5, 0, 'safe');
+    let laneIdx = 1;
+    let top = 0;
+    const typeCycle = [
+        'safe', 'safe', 'moving', 'safe', 'rising', 'safe',
+        'collapsing', 'safe', 'safe', 'moving', 'safe', 'rising',
+    ];
+    let step = 0;
+    while (prev.s < length) {
+        step++;
+        const recovery = step % 7 === 0;
+        const type = recovery ? 'safe' : typeCycle[step % typeCycle.length];
+        // Plataformas LONGAS (9–11 m) com vão de 3,2–4,6 m: o pulo
+        // existente alcança 12–15 m na velocidade da fase, então
+        // plataforma curta espaçada de 7 m era overshoot garantido
+        // (simulação de justiça). Assim, pular da borda pousa na
+        // próxima, e correr sem pular cai no ácido.
+        const halfL = type === 'collapsing' ? 7.0 : 5.4 + rng() * 1.0;
+        const gap = 3.4 + rng() * 1.4;
+        const dz = prev.halfL + gap + halfL;
+        const s = prev.s + dz;
+        if (recovery) {
+            laneIdx = 1;
+        } else {
+            laneIdx = Math.min(2, Math.max(0,
+                laneIdx + (rng() < 0.38 ? (rng() < 0.5 ? -1 : 1) : 0)));
+        }
+        top = Math.min(0.7, Math.max(-0.05,
+            top + (rng() - 0.5) * 0.6));
+        if (Math.abs(top - prev.top) > 0.35) {
+            top = prev.top + Math.sign(top - prev.top) * 0.35;
+        }
+        const halfW = recovery ? 3.4 : (type === 'moving' ? 1.45 : 1.3);
+        const p = add(s, laneIdx, halfW, halfL, top, type);
+
+        // Moeda sobre a plataforma (caminho seguro) na maioria.
+        if (rng() < 0.72) {
+            coins.push({ s, laneX: p.laneX, y: top + 0.85, taken: false });
+        }
+        // Arco de moeda sobre alguns vãos: convida o pulo certo.
+        if (rng() < 0.4) {
+            coins.push({
+                s: prev.s + prev.halfL + gap / 2,
+                laneX: (prev.laneX + p.laneX) / 2,
+                y: Math.max(prev.top, top) + 1.45,
+                taken: false,
+            });
+        }
+        // Plataforma opcional que some, ao lado do caminho, com
+        // moedas: risco/recompensa, nunca obrigatória.
+        if (step % 4 === 2 && !recovery) {
+            const sideIdx = laneIdx === 1 ? (rng() < 0.5 ? 0 : 2)
+                : (laneIdx === 0 ? 2 : 0);
+            const opt = add(s + 4.5, sideIdx, 1.15, 3.0,
+                Math.min(0.85, top + 0.25), 'vanish');
+            for (let k = -1; k <= 1; k++) {
+                coins.push({
+                    s: opt.s + k * 1.5, laneX: opt.laneX,
+                    y: opt.top + 0.85, taken: false,
+                });
+            }
+        }
+        prev = p;
+    }
+    return { platforms, coins };
+}
+
+/** Números de justiça do layout (vão/degrau/faixa máximos). */
+export function estomagoLayoutStats(layout) {
+    const main = layout.platforms
+        .filter(p => p.type !== 'vanish')
+        .sort((a, b) => a.s - b.s);
+    let maxGap = 0;
+    let maxTopStep = 0;
+    let maxLaneShift = 0;
+    for (let i = 1; i < main.length; i++) {
+        const a = main[i - 1];
+        const b = main[i];
+        maxGap = Math.max(maxGap, (b.s - b.halfL) - (a.s + a.halfL));
+        maxTopStep = Math.max(maxTopStep, Math.abs(b.top - a.top));
+        maxLaneShift = Math.max(maxLaneShift,
+            Math.abs(b.laneIdx - a.laneIdx));
+    }
+    const counts = {};
+    for (const p of layout.platforms) {
+        counts[p.type] = (counts[p.type] || 0) + 1;
+    }
+    return {
+        platforms: layout.platforms.length,
+        mainPlatforms: main.length,
+        coins: layout.coins.length,
+        counts,
+        maxGap: +maxGap.toFixed(2),
+        maxTopStep: +maxTopStep.toFixed(2),
+        maxLaneShift,
+    };
+}
+
+export class EstomagoModule {
+    constructor(scene) {
+        this.group = new THREE.Group();
+        this.group.visible = false;
+        scene.add(this.group);
+
+        this.active = false;
+        this._time = 0;
+        this._dummy = new THREE.Object3D();
+        this._anchorZ = 0;
+        this._layout = generateEstomagoLayout();
+        this._acidDead = false;
+        // Ligados pelo main.js: jogador + callbacks de moeda/ácido.
+        this.playerRef = null;
+        this.onCoin = null;
+        this.onAcidDeath = null;
+        this.isPlaying = null;
+
+        this._buildChamber();
+        this._buildAcid();
+        this._buildOpening();
+        this._buildPlatforms();
+        this._buildCoins();
+        this._buildBubbles();
+        this._buildFood();
+        this._buildSideGeysers();
+        this._buildAcidFalls();
+        this._buildSplashes();
+    }
+
+    // ─── Câmara muscular enorme ────────────────────────────────
+    static WALL_TILE = 34;
+    static WALL_NEAR = -16;
+    static WALL_LENGTH = 155;
+    static CENTER_Y = 2.8;
+    static RADIUS_X = 10.6;
+    static RADIUS_Y = 6.9;
+
+    _buildChamber() {
+        const cols = 48;
+        const rows = 120;
+        this._wallCols = cols;
+        this._wallRows = rows;
+        const positions = new Float32Array((rows + 1) * (cols + 1) * 3);
+        const uvs = new Float32Array((rows + 1) * (cols + 1) * 2);
+        const indices = [];
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+                const a = r * (cols + 1) + c;
+                const b = a + cols + 1;
+                indices.push(a, a + 1, b, b, a + 1, b + 1);
+            }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position',
+            new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
+        geo.setAttribute('uv',
+            new THREE.BufferAttribute(uvs, 2).setUsage(THREE.DynamicDrawUsage));
+        geo.setIndex(indices);
+        this._wallTex = getEstomagoSceneTexture('chamberWall');
+        this.chamber = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+            map: this._wallTex, fog: false, side: THREE.DoubleSide,
+        }));
+        this.chamber.name = 'estomago-chamber';
+        this.chamber.frustumCulled = false;
+        this.group.add(this.chamber);
+    }
+
+    _updateChamber(playerZ) {
+        const cols = this._wallCols;
+        const rows = this._wallRows;
+        const pos = this.chamber.geometry.attributes.position.array;
+        const uv = this.chamber.geometry.attributes.uv.array;
+        for (let r = 0; r <= rows; r++) {
+            const localZ = EstomagoModule.WALL_NEAR
+                + (r / rows) * EstomagoModule.WALL_LENGTH;
+            const wz = playerZ + localZ;
+            const cx = trackCenterX(wz);
+            const ey = trackElevationY(wz);
+            const taper = 1 - 0.12 * smooth((localZ - 35) / 95);
+            // Respiração da câmara ancorada na distância (sem deriva
+            // de relógio): a parede ondula devagar ao avançar.
+            const breathe = Math.sin(wz * (TAU / 47) - playerZ * (TAU / 160)) * 0.012;
+            for (let c = 0; c <= cols; c++) {
+                const i = r * (cols + 1) + c;
+                const u = c / cols;
+                const ang = u * TAU;
+                const radius = taper * (1 + breathe
+                    + Math.sin(wz * 0.21 + ang * 3) * 0.045
+                    + Math.sin(wz * 0.09 - ang * 2 + 1.9) * 0.035
+                    + Math.sin(ang * 7 + Math.sin(wz * 0.12) * 1.6) * 0.022);
+                pos[i * 3] = cx + Math.sin(ang) * EstomagoModule.RADIUS_X * radius;
+                pos[i * 3 + 1] = ey + EstomagoModule.CENTER_Y
+                    + Math.cos(ang) * EstomagoModule.RADIUS_Y * radius;
+                pos[i * 3 + 2] = wz;
+                uv[i * 2] = u;
+                uv[i * 2 + 1] = wz / EstomagoModule.WALL_TILE;
+            }
+        }
+        this.chamber.geometry.attributes.position.needsUpdate = true;
+        this.chamber.geometry.attributes.uv.needsUpdate = true;
+    }
+
+    // ─── Lago de ácido ─────────────────────────────────────────
+    static ACID_TILE = 7;
+    static ACID_LENGTH = 185;
+
+    _buildAcid() {
+        this._acidTex = getEstomagoSceneTexture('acid').clone();
+        this._acidTex.needsUpdate = true;
+        const cols = 20;
+        const rows = 100;
+        this._acidCols = cols;
+        this._acidRows = rows;
+        const positions = new Float32Array((rows + 1) * (cols + 1) * 3);
+        const uvs = new Float32Array((rows + 1) * (cols + 1) * 2);
+        const indices = [];
+        for (let r = 0; r < rows; r++) {
+            for (let c = 0; c < cols; c++) {
+                const a = r * (cols + 1) + c;
+                const b = a + cols + 1;
+                indices.push(a, b, a + 1, b, b + 1, a + 1);
+            }
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position',
+            new THREE.BufferAttribute(positions, 3).setUsage(THREE.DynamicDrawUsage));
+        geo.setAttribute('uv',
+            new THREE.BufferAttribute(uvs, 2).setUsage(THREE.DynamicDrawUsage));
+        geo.setIndex(indices);
+        this.acid = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+            map: this._acidTex, fog: false,
+        }));
+        this.acid.name = 'estomago-acid-lake';
+        this.acid.frustumCulled = false;
+        this.group.add(this.acid);
+    }
+
+    _updateAcid(playerZ) {
+        const cols = this._acidCols;
+        const rows = this._acidRows;
+        const pos = this.acid.geometry.attributes.position.array;
+        const uv = this.acid.geometry.attributes.uv.array;
+        for (let r = 0; r <= rows; r++) {
+            const localZ = -14 + (r / rows) * EstomagoModule.ACID_LENGTH;
+            const wz = playerZ + localZ;
+            const cx = trackCenterX(wz);
+            const ey = trackElevationY(wz);
+            for (let c = 0; c <= cols; c++) {
+                const i = r * (cols + 1) + c;
+                const u = c / cols;
+                const x = -9.5 + u * 19;
+                // Ondulação do lago presa ao mundo + respiro leve.
+                const wave = Math.sin(wz * 0.55 + x * 0.5) * 0.045
+                    + Math.sin(wz * 1.15 - x * 0.8 + this._time * 1.6) * 0.028;
+                pos[i * 3] = cx + x;
+                pos[i * 3 + 1] = ey + ACID_Y + wave;
+                pos[i * 3 + 2] = wz;
+                uv[i * 2] = u * 5.0;
+                uv[i * 2 + 1] = wz / EstomagoModule.ACID_TILE;
+            }
+        }
+        this.acid.geometry.attributes.position.needsUpdate = true;
+        this.acid.geometry.attributes.uv.needsUpdate = true;
+        // Textura travada no mundo (offset = distância / tile).
+        this._acidTex.offset.y = (playerZ / EstomagoModule.ACID_TILE) % 1;
+    }
+
+    _buildOpening() {
+        this.opening = new THREE.Mesh(
+            new THREE.PlaneGeometry(30, 22),
+            new THREE.MeshBasicMaterial({
+                map: getEstomagoSceneTexture('opening'), fog: false,
+            }),
+        );
+        this.opening.name = 'estomago-deep-opening';
+        this.opening.frustumCulled = false;
+        this.group.add(this.opening);
+    }
+
+    _updateOpening(playerZ) {
+        const z = playerZ + 56;
+        this.opening.position.set(
+            trackCenterX(z), trackElevationY(z) + 2.6, z);
+        this.opening.rotation.set(0, Math.PI + trackHeading(z), 0);
+    }
+
+    // ─── Plataformas flutuantes ────────────────────────────────
+    _platformGeometry() {
+        // Cilindro orgânico irregular: raio ondulado por ângulo,
+        // base afunilada (ilha de tecido sobre o ácido).
+        const geo = new THREE.CylinderGeometry(1, 0.78, 1, 20, 1);
+        const pos = geo.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+            const x = pos.getX(i);
+            const z = pos.getZ(i);
+            const r = Math.sqrt(x * x + z * z);
+            if (r < 0.01) continue;
+            const ang = Math.atan2(z, x);
+            const wobble = 1 + Math.sin(ang * 3 + 1.2) * 0.07
+                + Math.sin(ang * 5 - 0.6) * 0.05
+                + Math.sin(ang * 8 + 2.4) * 0.03;
+            pos.setX(i, x * wobble);
+            pos.setZ(i, z * wobble);
+        }
+        geo.computeVertexNormals();
+        return geo;
+    }
+
+    _platformMaterials(kind, transparent = false) {
+        const topName = kind === 'collapsing' ? 'platformTopCracked'
+            : kind === 'moving' ? 'platformTopMoving' : 'platformTop';
+        const sideName = kind === 'collapsing'
+            ? 'platformSideCracked' : 'platformSide';
+        const opts = { fog: false, transparent, opacity: 1 };
+        // Grupos do CylinderGeometry: lateral, tampa, base.
+        return [
+            new THREE.MeshBasicMaterial({
+                map: getEstomagoSceneTexture(sideName), ...opts,
+            }),
+            new THREE.MeshBasicMaterial({
+                map: getEstomagoSceneTexture(topName), ...opts,
+            }),
+            new THREE.MeshBasicMaterial({
+                map: getEstomagoSceneTexture(sideName), ...opts,
+            }),
+        ];
+    }
+
+    _buildPlatforms() {
+        const geo = this._platformGeometry();
+        this._platMats = {
+            safe: this._platformMaterials('safe'),
+            rising: this._platformMaterials('safe'),
+            moving: this._platformMaterials('moving'),
+            collapsing: this._platformMaterials('collapsing'),
+        };
+        this._platformPool = [];
+        for (let i = 0; i < 26; i++) {
+            const mesh = new THREE.Mesh(geo, this._platMats.safe);
+            mesh.name = `estomago-platform-${i}`;
+            mesh.frustumCulled = false;
+            mesh.visible = false;
+            this.group.add(mesh);
+            this._platformPool.push(mesh);
+        }
+        // Opcionais que somem: materiais próprios p/ opacidade.
+        this._vanishPool = [];
+        for (let i = 0; i < 8; i++) {
+            const mesh = new THREE.Mesh(
+                geo, this._platformMaterials('moving', true));
+            mesh.name = `estomago-vanish-platform-${i}`;
+            mesh.frustumCulled = false;
+            mesh.visible = false;
+            this.group.add(mesh);
+            this._vanishPool.push(mesh);
+        }
+    }
+
+    /** Centro lateral atual (móvel balança; demais fixos). */
+    _platformCenterX(p) {
+        return p.laneX + (p.type === 'moving'
+            ? Math.sin(this._time * 0.85 + p.phase) * 0.75 : 0);
+    }
+
+    /** Topo atual (flutuação + sobe/desce − afundamento). */
+    _platformTop(p) {
+        let top = p.top + Math.sin(this._time * 1.3 + p.phase) * 0.045;
+        if (p.type === 'rising') {
+            top += Math.sin(this._time * 0.9 + p.phase) * 0.18;
+        }
+        if (p.type === 'collapsing') top -= p.sink;
+        return top;
+    }
+
+    /** Fase da plataforma que some: 0 visível … 1 sumida. */
+    _vanishPhase(p) {
+        return wrap(this._time * 0.22 + p.phase / TAU, 1);
+    }
+
+    _platformSolid(p) {
+        if (p.type === 'vanish') return this._vanishPhase(p) < 0.58;
+        if (p.type === 'collapsing' && p.sink > 1.15) return false;
+        return true;
+    }
+
+    /**
+     * Suporte sob o jogador (coordenadas de pista). Retorna
+     * { supported, height, id, type, top } — height é a altura
+     * lógica do CENTRO do jogador em pé sobre a plataforma
+     * (topo + 0,6, como o chão dos outros biomas). Sem plataforma:
+     * supported=false e height = nível de morte no ácido.
+     */
+    supportAt(laneX, z) {
+        if (!this.active) return null;
+        const s = z - this._anchorZ;
+        let best = null;
+        for (const p of this._layout.platforms) {
+            if (Math.abs(s - p.s) > p.halfL + 0.28) continue;
+            if (Math.abs(laneX - this._platformCenterX(p)) > p.halfW + 0.22) continue;
+            if (!this._platformSolid(p)) continue;
+            const top = this._platformTop(p);
+            if (!best || top > best.top) {
+                best = {
+                    supported: true, height: top + 0.6,
+                    id: p.id, type: p.type, top,
+                };
+            }
+        }
+        return best || {
+            supported: false, height: ACID_DEATH_Y, id: -1,
+            type: 'acid', top: ACID_Y,
+        };
+    }
+
+    _updatePlatforms(playerZ) {
+        const playerS = playerZ - this._anchorZ;
+        const visible = this._layout.platforms
+            .filter(p => p.s > playerS - 20 && p.s < playerS + 108)
+            .sort((a, b) => a.s - b.s);
+        let poolIdx = 0;
+        let vanishIdx = 0;
+        for (const p of visible) {
+            const isVanish = p.type === 'vanish';
+            const mesh = isVanish
+                ? this._vanishPool[vanishIdx++]
+                : this._platformPool[poolIdx++];
+            if (!mesh) continue;
+            if (!isVanish) mesh.material = this._platMats[p.type];
+            const z = this._anchorZ + p.s;
+            const top = this._platformTop(p);
+            let shakeX = 0;
+            if (p.type === 'collapsing' && p.state === 'warning') {
+                shakeX = Math.sin(this._time * 46 + p.phase) * 0.045;
+            }
+            mesh.position.set(
+                trackCenterX(z) + this._platformCenterX(p) + shakeX,
+                trackElevationY(z) + top - PLATFORM_THICKNESS / 2,
+                z,
+            );
+            mesh.rotation.set(0, trackHeading(z), 0);
+            mesh.scale.set(p.halfW, PLATFORM_THICKNESS, p.halfL);
+            mesh.visible = true;
+            if (isVanish) {
+                // Pisca de aviso antes de sumir; some de verdade.
+                const phase = this._vanishPhase(p);
+                let opacity = 1;
+                if (phase >= 0.62) opacity = 0;
+                else if (phase >= 0.48) {
+                    opacity = Math.floor(this._time * 9) % 2 === 0 ? 0.35 : 0.9;
+                }
+                for (const m of mesh.material) m.opacity = opacity;
+                mesh.visible = opacity > 0;
+            }
+        }
+        for (let i = poolIdx; i < this._platformPool.length; i++) {
+            this._platformPool[i].visible = false;
+        }
+        for (let i = vanishIdx; i < this._vanishPool.length; i++) {
+            this._vanishPool[i].visible = false;
+        }
+    }
+
+    // ─── Moedas do caminho seguro ──────────────────────────────
+    _buildCoins() {
+        this._coinPool = [];
+        const tex = getCoinTexture();
+        for (let i = 0; i < 36; i++) {
+            const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+                map: tex, transparent: true, alphaTest: 0.5, fog: false,
+            }));
+            sprite.scale.set(0.58, 0.58, 1);
+            sprite.visible = false;
+            sprite.frustumCulled = false;
+            this.group.add(sprite);
+            this._coinPool.push(sprite);
+        }
+    }
+
+    _updateCoins(playerZ) {
+        const playerS = playerZ - this._anchorZ;
+        const player = this.playerRef;
+        const playing = this.isPlaying ? this.isPlaying() : false;
+        let idx = 0;
+        for (const coin of this._layout.coins) {
+            if (coin.taken) continue;
+            if (coin.s < playerS - 1.6 || coin.s > playerS + 95) continue;
+            // Coleta (mesma tolerância generosa dos chunks).
+            if (playing && player
+                && Math.abs(coin.s - playerS) < 0.8
+                && Math.abs(coin.laneX - player.laneX) < 0.9
+                && Math.abs(coin.y - player.heightY) < 1.0) {
+                coin.taken = true;
+                const z = this._anchorZ + coin.s;
+                this.onCoin?.(new THREE.Vector3(
+                    trackCenterX(z) + coin.laneX,
+                    trackElevationY(z) + coin.y, z,
+                ));
+                continue;
+            }
+            const sprite = this._coinPool[idx++];
+            if (!sprite) break;
+            const z = this._anchorZ + coin.s;
+            sprite.position.set(
+                trackCenterX(z) + coin.laneX,
+                trackElevationY(z) + coin.y
+                    + Math.sin(this._time * 2.4 + coin.s) * 0.06,
+                z,
+            );
+            // Giro retrô em 8 passos, como as moedas dos chunks.
+            const step = Math.floor(this._time * 9 + coin.s) % 8;
+            sprite.scale.x = 0.58 * [1, 0.55, 0.18, 0.55][step % 4];
+            sprite.visible = true;
+        }
+        for (let i = idx; i < this._coinPool.length; i++) {
+            this._coinPool[i].visible = false;
+        }
+    }
+
+    // ─── Bolhas do ácido ───────────────────────────────────────
+    _buildBubbles() {
+        const N = 42;
+        this.bubbles = new THREE.InstancedMesh(
+            new THREE.PlaneGeometry(1, 1),
+            new THREE.MeshBasicMaterial({
+                map: getEstomagoSceneTexture('bubble'),
+                transparent: true, alphaTest: 0.08, depthWrite: false,
+                fog: false, side: THREE.DoubleSide,
+            }),
+            N,
+        );
+        this.bubbles.name = 'estomago-acid-bubbles';
+        this.bubbles.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.bubbles.frustumCulled = false;
+        this._bubbleData = [];
+        for (let i = 0; i < N; i++) {
+            this._bubbleData.push({
+                x: (hash(i * 3.7) - 0.5) * 15,
+                zOff: hash(i * 5.9) * 175,
+                phase: hash(i * 7.3),
+                speed: 0.14 + hash(i * 9.1) * 0.16,
+                size: 0.3 + hash(i * 11.7) * 0.55,
+            });
+        }
+        this.group.add(this.bubbles);
+    }
+
+    _updateBubbles(playerZ) {
+        const dummy = this._dummy;
+        for (let i = 0; i < this._bubbleData.length; i++) {
+            const d = this._bubbleData[i];
+            const z = playerZ + 2 + wrap(d.zOff - playerZ, 175);
+            const p = wrap(this._time * d.speed + d.phase, 1);
+            // Cresce na superfície, sobe um pouco e estoura.
+            const grow = p < 0.75 ? 0.35 + (p / 0.75) * 0.75 : 1.1 - (p - 0.75) * 2.6;
+            const s = Math.max(0.001, d.size * grow);
+            dummy.position.set(
+                trackCenterX(z) + d.x,
+                trackElevationY(z) + ACID_Y + 0.10 + p * 0.55,
+                z,
+            );
+            dummy.rotation.set(0, Math.PI + trackHeading(z), 0);
+            dummy.scale.set(s, s, 1);
+            dummy.updateMatrix();
+            this.bubbles.setMatrixAt(i, dummy.matrix);
+        }
+        this.bubbles.instanceMatrix.needsUpdate = true;
+    }
+
+    // ─── Detritos de comida flutuando (decoração) ──────────────
+    _buildFood() {
+        this.food = [];
+        for (let v = 0; v < 2; v++) {
+            const mesh = new THREE.InstancedMesh(
+                new THREE.PlaneGeometry(1, 1),
+                new THREE.MeshBasicMaterial({
+                    map: getEstomagoSceneTexture(`debris${v}`),
+                    transparent: true, alphaTest: 0.1, depthWrite: false,
+                    fog: false, side: THREE.DoubleSide, opacity: 0.92,
+                }),
+                9,
+            );
+            mesh.name = `estomago-food-debris-${v}`;
+            mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            mesh.frustumCulled = false;
+            this.group.add(mesh);
+            this.food.push(mesh);
+        }
+        this._foodData = [];
+        for (let i = 0; i < 18; i++) {
+            const side = hash(i * 13.3) > 0.5 ? 1 : -1;
+            this._foodData.push({
+                x: side * (3.6 + hash(i * 3.9) * 3.4),
+                y: 0.6 + hash(i * 5.1) * 3.6,
+                zOff: hash(i * 7.7) * 175,
+                phase: hash(i * 9.3) * TAU,
+                size: 0.55 + hash(i * 11.1) * 0.7,
+                spin: (hash(i * 15.7) - 0.5) * 0.7,
+            });
+        }
+    }
+
+    _updateFood(playerZ) {
+        const dummy = this._dummy;
+        const counts = [0, 0];
+        for (let i = 0; i < this._foodData.length; i++) {
+            const d = this._foodData[i];
+            const z = playerZ + 3 + wrap(d.zOff - playerZ, 175);
+            dummy.position.set(
+                trackCenterX(z) + d.x + Math.sin(this._time * 0.6 + d.phase) * 0.25,
+                trackElevationY(z) + d.y + Math.sin(this._time * 0.9 + d.phase * 1.6) * 0.22,
+                z,
+            );
+            dummy.rotation.set(0, Math.PI + trackHeading(z),
+                Math.sin(this._time * d.spin + d.phase) * 0.45);
+            dummy.scale.set(d.size, d.size * 0.88, 1);
+            dummy.updateMatrix();
+            this.food[i % 2].setMatrixAt(counts[i % 2]++, dummy.matrix);
+        }
+        for (const mesh of this.food) mesh.instanceMatrix.needsUpdate = true;
+    }
+
+    // ─── Gêiseres laterais (decoração, fora das faixas) ────────
+    _buildSideGeysers() {
+        this._geysers = [];
+        const geo = new THREE.CylinderGeometry(0.42, 0.62, 1, 12, 1, true);
+        geo.translate(0, 0.5, 0); // base na origem, cresce p/ cima
+        const mat = new THREE.MeshBasicMaterial({
+            map: getEstomagoSceneTexture('geyser'),
+            fog: false, side: THREE.DoubleSide,
+            transparent: true, opacity: 0.94,
+        });
+        for (let i = 0; i < 6; i++) {
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.frustumCulled = false;
+            this.group.add(mesh);
+            this._geysers.push({
+                mesh,
+                side: i % 2 === 0 ? -1 : 1,
+                x: 5.4 + hash(i * 4.3) * 1.6,
+                zOff: hash(i * 6.1) * 170,
+                phase: hash(i * 8.7),
+            });
+        }
+    }
+
+    _updateSideGeysers(playerZ) {
+        for (const g of this._geysers) {
+            const z = playerZ + 4 + wrap(g.zOff - playerZ, 170);
+            const cycle = wrap(this._time * 0.16 + g.phase, 1);
+            // Aviso (bolha crescendo) → erupção → repouso.
+            let h = 0.25;
+            if (cycle > 0.55 && cycle < 0.8) {
+                h = 0.25 + smooth((cycle - 0.55) / 0.12) * 3.4
+                    * (1 - smooth((cycle - 0.72) / 0.08));
+            } else if (cycle >= 0.4 && cycle <= 0.55) {
+                h = 0.25 + (cycle - 0.4) * 2.2;
+            }
+            g.mesh.position.set(
+                trackCenterX(z) + g.side * g.x,
+                trackElevationY(z) + ACID_Y,
+                z,
+            );
+            g.mesh.scale.set(1, Math.max(0.05, h), 1);
+        }
+    }
+
+    // ─── Quedas de ácido nas paredes ───────────────────────────
+    _buildAcidFalls() {
+        this._falls = [];
+        const geo = new THREE.PlaneGeometry(1.15, 5.6);
+        const fallTex = getEstomagoSceneTexture('geyser').clone();
+        fallTex.needsUpdate = true;
+        fallTex.repeat.set(1, 3);
+        const mat = new THREE.MeshBasicMaterial({
+            map: fallTex,
+            fog: false, side: THREE.DoubleSide,
+            transparent: true, opacity: 0.62,
+        });
+        for (let i = 0; i < 4; i++) {
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.frustumCulled = false;
+            this.group.add(mesh);
+            this._falls.push({
+                mesh,
+                side: i % 2 === 0 ? 1 : -1,
+                zOff: 18 + i * 44 + hash(i * 3.3) * 16,
+            });
+        }
+    }
+
+    _updateAcidFalls(playerZ) {
+        for (const f of this._falls) {
+            const z = playerZ + 4 + wrap(f.zOff - playerZ, 176);
+            f.mesh.position.set(
+                trackCenterX(z) + f.side * 8.6,
+                trackElevationY(z) + 1.35,
+                z,
+            );
+            f.mesh.rotation.set(0, Math.PI + trackHeading(z) - f.side * 1.05, 0);
+        }
+    }
+
+    // ─── Respingos no lago ─────────────────────────────────────
+    _buildSplashes() {
+        const N = 24;
+        this.splashes = new THREE.InstancedMesh(
+            new THREE.CircleGeometry(0.5, 14),
+            new THREE.MeshBasicMaterial({
+                color: 0xFFF3B0, transparent: true, opacity: 0.4,
+                depthWrite: false, fog: false,
+            }),
+            N,
+        );
+        this.splashes.name = 'estomago-acid-splashes';
+        this.splashes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.splashes.frustumCulled = false;
+        this._splashData = [];
+        for (let i = 0; i < N; i++) {
+            this._splashData.push({
+                x: (hash(i * 4.9) - 0.5) * 14,
+                zOff: hash(i * 6.7) * 175,
+                phase: hash(i * 8.3),
+            });
+        }
+        this.group.add(this.splashes);
+    }
+
+    _updateSplashes(playerZ) {
+        const dummy = this._dummy;
+        for (let i = 0; i < this._splashData.length; i++) {
+            const d = this._splashData[i];
+            const z = playerZ + 2 + wrap(d.zOff - playerZ, 175);
+            const p = wrap(this._time * 0.35 + d.phase, 1);
+            const s = 0.3 + p * 1.5;
+            dummy.position.set(
+                trackCenterX(z) + d.x,
+                trackElevationY(z) + ACID_Y + 0.07,
+                z,
+            );
+            dummy.rotation.set(-Math.PI / 2, 0, 0);
+            dummy.scale.set(s, s, 1);
+            dummy.updateMatrix();
+            this.splashes.setMatrixAt(i, dummy.matrix);
+        }
+        this.splashes.instanceMatrix.needsUpdate = true;
+    }
+
+    // ─── Mecânica: desabamento + queda no ácido ────────────────
+    _updateMechanics(playerZ, dt) {
+        const player = this.playerRef;
+        const playing = this.isPlaying ? this.isPlaying() : false;
+        const playerS = playerZ - this._anchorZ;
+
+        for (const p of this._layout.platforms) {
+            if (p.type !== 'collapsing') continue;
+            if (p.state === 'idle') {
+                if (playing && player && player.isGrounded
+                    && player.supportId === p.id) {
+                    p.state = 'warning';
+                    p.stateT = 0;
+                }
+            } else if (p.state === 'warning') {
+                p.stateT += dt;
+                if (p.stateT >= 0.38) {
+                    p.state = 'sinking';
+                    p.stateT = 0;
+                }
+            } else if (p.state === 'sinking') {
+                p.sink = Math.min(1.6, p.sink + dt * 2.6);
+            }
+            // Recicla atrás do jogador (prova/repetição limpas).
+            if (p.s < playerS - 24 && p.state !== 'idle') {
+                p.state = 'idle';
+                p.stateT = 0;
+                p.sink = 0;
+            }
+        }
+
+        if (playing && player) {
+            if (player.heightY > 0.2) this._acidDead = false;
+            if (!this._acidDead && player.heightY <= ACID_DEATH_Y + 0.02) {
+                this._acidDead = true;
+                this.onAcidDeath?.(player.position.clone());
+            }
+        }
+    }
+
+    setActive(active, playerZ = 0) {
+        const wasActive = this.active;
+        this.active = active;
+        this.group.visible = active;
+        if (active && !wasActive) {
+            // Âncora na entrada: plataforma inicial segura sob o
+            // jogador, layout e moedas resetados a cada visita.
+            this._anchorZ = playerZ - 4;
+            this._layout = generateEstomagoLayout();
+            this._acidDead = false;
+        }
+        if (active) this.update(playerZ, 0, 8);
+    }
+
+    update(playerZ, dt = 0, speed = 8) {
+        if (!this.active) return;
+        this._time += dt;
+        this._updateChamber(playerZ);
+        this._updateAcid(playerZ);
+        this._updateOpening(playerZ);
+        this._updateMechanics(playerZ, dt);
+        this._updatePlatforms(playerZ);
+        this._updateCoins(playerZ);
+        this._updateBubbles(playerZ);
+        this._updateFood(playerZ);
+        this._updateSideGeysers(playerZ);
+        this._updateAcidFalls(playerZ);
+        this._updateSplashes(playerZ);
+    }
+
+    getStats() {
+        let meshes = 0;
+        this.group.traverse(o => { if (o.isMesh) meshes++; });
+        return {
+            meshes,
+            layers: ['chamber', 'acidLake', 'platforms', 'coins',
+                'bubbles', 'foodDebris', 'sideGeysers', 'acidFalls'],
+            wallTexOffset: [this._wallTex.offset.x, this._wallTex.offset.y],
+            acidTexOffset: [this._acidTex.offset.x, this._acidTex.offset.y],
+            anchorZ: this._anchorZ,
+            layout: estomagoLayoutStats(this._layout),
+        };
+    }
+}

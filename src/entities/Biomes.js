@@ -27,7 +27,8 @@
  */
 import * as THREE from 'three';
 import { createToonMaterial } from '../rendering/ToonMaterial.js';
-import { getObstacleTexture, getObstacleDef, getBocaSceneTexture, getEsofagoSceneTexture } from '../sprites/index.js';
+import { getObstacleTexture, getObstacleDef, getBocaSceneTexture, getEsofagoSceneTexture, getEstomagoSceneTexture } from '../sprites/index.js';
+import { trackCenterX } from '../world/TrackPath.js';
 
 // ─── Geometry cache (só para o molar 3D da decoração) ────────
 const _geoCache = {};
@@ -400,48 +401,182 @@ class MuscleWaveObstacle {
 }
 
 class AcidJetObstacle {
+    // GÊISER DE ÁCIDO (Estômago, único bioma com acidJet): monte de
+    // bolhas cresce como AVISO (~1,1 s), depois a coluna de ácido
+    // eruptiona por ~0,9 s. AABB original (hw .35, hh .9) só está
+    // ativo durante a erupção — no aviso/repouso dá para passar.
+    // Leitura: monte borbulhando = vai eruptir nesta faixa.
     constructor(scene) {
-        // Jato de ácido verde brilhante (coluna que alarga para baixo).
-        this.mesh = _makeSprite('acidJet');
+        this.mesh = new THREE.Group();
+        const columnGeo = cachedGeo('geyserColumn', () => {
+            const g = new THREE.CylinderGeometry(0.34, 0.5, 1, 12, 1, true);
+            g.translate(0, 0.5, 0);
+            return g;
+        });
+        this._column = new THREE.Mesh(columnGeo, new THREE.MeshBasicMaterial({
+            map: getEstomagoSceneTexture('geyser'),
+            fog: false, side: THREE.DoubleSide,
+            transparent: true, opacity: 0.96,
+        }));
+        this._mound = new THREE.Mesh(
+            cachedGeo('geyserMound', () => new THREE.SphereGeometry(0.55, 12, 8)),
+            new THREE.MeshBasicMaterial({
+                map: getEstomagoSceneTexture('acid'), fog: false,
+            }),
+        );
+        this._ring = new THREE.Mesh(
+            cachedGeo('geyserRing', () => new THREE.CircleGeometry(0.8, 16)),
+            new THREE.MeshBasicMaterial({
+                color: 0xFFF3B0, transparent: true, opacity: 0.5,
+                depthWrite: false, fog: false,
+            }),
+        );
+        this._ring.rotation.x = -Math.PI / 2;
+        this.mesh.add(this._column, this._mound, this._ring);
+        this.mesh.visible = false;
         this.aabb = { x: 0, y: 0, z: 0, hw: 0.35, hh: 0.9, hd: 0.35 };
+        this.variant = 'acidGeyser';
         scene.add(this.mesh);
     }
     activate(pos) {
         this.mesh.position.copy(pos);
-        this._groundY = pos.y - 0.6; // elevação da pista no spawn
-        this.mesh.position.y = this._groundY + 1.0;
+        this._groundY = pos.y - 0.6;
+        this.mesh.position.y = this._groundY;
         this.mesh.visible = true;
+        this._erupting = false;
         this._sync();
     }
     deactivate() { this.mesh.visible = false; }
-    update() { this._sync(); }
+    update(ctx = {}) {
+        // Ciclo determinístico por posição: aviso → erupção → repouso.
+        const cycle = ((ctx.time ?? 0) + this.mesh.position.z * 0.61) % 3.4;
+        const warn = cycle < 1.1 ? cycle / 1.1 : 0;
+        let height = 0.02;
+        this._erupting = false;
+        if (cycle >= 1.1 && cycle < 2.0) {
+            const p = (cycle - 1.1) / 0.9;
+            height = 3.7 * Math.min(1, p / 0.18)
+                * (1 - Math.max(0, (p - 0.75) / 0.25) * 0.85);
+            this._erupting = height > 1.6;
+        } else if (cycle >= 2.0 && cycle < 2.4) {
+            height = 0.55 * (1 - (cycle - 2.0) / 0.4);
+        }
+        // Coluna nasce no ácido (abaixo das plataformas).
+        this._column.position.y = -1.55;
+        this._column.scale.set(1, Math.max(0.02, height), 1);
+        this._column.visible = height > 0.05;
+        // Monte de aviso borbulhando na superfície/plataforma.
+        const moundS = 0.45 + warn * 0.85
+            + Math.sin((ctx.time ?? 0) * 10 + this.mesh.position.z) * 0.06 * warn;
+        this._mound.position.y = 0.12;
+        this._mound.scale.set(moundS, moundS * 0.42, moundS);
+        this._mound.visible = cycle < 1.1 || cycle >= 2.4;
+        this._ring.position.y = 0.06;
+        const ringS = 0.5 + warn * 0.9;
+        this._ring.scale.set(ringS, ringS, 1);
+        this._ring.material.opacity = cycle < 1.1 ? 0.25 + warn * 0.45 : 0.12;
+        this._sync();
+    }
     _sync() {
         this.aabb.x = this.mesh.position.x;
-        this.aabb.y = this.mesh.position.y;
+        // Sem erupção, AABB fora do caminho (aviso não mata).
+        this.aabb.y = this._groundY + (this._erupting ? 1.0 : -4);
         this.aabb.z = this.mesh.position.z;
     }
 }
 
 class FoodDebrisObstacle {
+    // Estômago: DETRITO CAINDO com sombra crescente na plataforma
+    // (aviso de onde vai bater) — desvia de faixa ou pula. Nos
+    // outros biomas, o pedaço girando original. AABB igual.
     constructor(scene) {
         this.mesh = _makeSprite('foodDebris');
         this.aabb = { x: 0, y: 0, z: 0, hw: 0.4, hh: 0.4, hd: 0.4 };
-        scene.add(this.mesh);
+        this._biome = null;
+        this._shadow = new THREE.Mesh(
+            cachedGeo('debrisShadow', () => new THREE.CircleGeometry(0.5, 14)),
+            new THREE.MeshBasicMaterial({
+                color: 0x2A050B, transparent: true, opacity: 0,
+                depthWrite: false, fog: false,
+            }),
+        );
+        this._shadow.rotation.x = -Math.PI / 2;
+        this._shadow.visible = false;
+        scene.add(this.mesh, this._shadow);
     }
-    activate(pos) {
+    get variant() { return this._biome === 'estomago' ? 'fallingDebris' : 'foodDebris'; }
+    activate(pos, ctx = {}) {
+        this._biome = ctx.biome ?? null;
         this.mesh.position.copy(pos);
-        this._groundY = pos.y - 0.6; // elevação da pista no spawn
+        this._groundY = pos.y - 0.6;
         this.mesh.position.y = this._groundY + 0.5;
         this.mesh.visible = true;
+        this._applyVariant();
         this._sync();
     }
-    deactivate() { this.mesh.visible = false; }
-    update() {
-        // Giro em passos de 30° (retrô) — rotação do sprite no plano.
-        this._spinTick = (this._spinTick ?? 0) + 1;
-        if (this._spinTick >= 4) {
-            this._spinTick = 0;
-            this.mesh.material.rotation += Math.PI / 6;
+    _applyVariant() {
+        if (this._biome === 'estomago') {
+            const v = Math.abs(Math.round(this.mesh.position.z)) % 2;
+            this.mesh.material.map = getEstomagoSceneTexture(`debris${v}`);
+            this.mesh.scale.set(1.05, 0.92, 1);
+            this._shadow.visible = true;
+        } else {
+            const def = getObstacleDef('foodDebris');
+            this.mesh.material.map = getObstacleTexture('foodDebris');
+            this.mesh.scale.set(def.spriteW, def.spriteH, 1);
+            this._shadow.visible = false;
+        }
+        this.mesh.material.rotation = 0;
+    }
+    deactivate() {
+        this.mesh.visible = false;
+        this._shadow.visible = false;
+    }
+    update(ctx = {}) {
+        if (ctx.biome && ctx.biome !== this._biome) {
+            this._biome = ctx.biome;
+            this._applyVariant();
+        }
+        if (this._biome === 'estomago') {
+            // Ciclo: cai (0–1,15 s), pousado (1,15–2,2 s), some e
+            // recomeça. Sombra cresce conforme aproxima do pouso.
+            const cycle = ((ctx.time ?? 0) + this.mesh.position.z * 0.47) % 2.8;
+            let y;
+            let shadowP;
+            if (cycle < 1.15) {
+                const p = cycle / 1.15;
+                y = 4.3 - p * p * 3.75;
+                shadowP = p;
+            } else if (cycle < 2.2) {
+                y = 0.55;
+                shadowP = 1;
+            } else {
+                y = 4.3;
+                shadowP = 0;
+            }
+            this.mesh.position.y = this._groundY + y;
+            this.mesh.material.rotation = Math.sin((ctx.time ?? 0) * 3
+                + this.mesh.position.z) * 0.18;
+            // Sombra sobre a plataforma sob o detrito (ou no ácido).
+            const laneX = this.mesh.position.x
+                - trackCenterX(this.mesh.position.z);
+            const support = ctx.estomago?.supportAt(
+                laneX, this.mesh.position.z);
+            const shadowY = support?.supported
+                ? support.top + 0.04 : -1.46;
+            this._shadow.position.set(
+                this.mesh.position.x, this._groundY + shadowY,
+                this.mesh.position.z);
+            const ss = 0.35 + shadowP * 0.85;
+            this._shadow.scale.set(ss, ss, 1);
+            this._shadow.material.opacity = 0.12 + shadowP * 0.42;
+        } else {
+            this._spinTick = (this._spinTick ?? 0) + 1;
+            if (this._spinTick >= 4) {
+                this._spinTick = 0;
+                this.mesh.material.rotation += Math.PI / 6;
+            }
+            this.mesh.position.y = this._groundY + 0.5;
         }
         this._sync();
     }
@@ -699,21 +834,42 @@ class WallObstacle {
 }
 
 class BarrierObstacle {
-    // Barreira listrada BAIXA (0,7 m): pula por cima ou desvia.
+    // Barreira BAIXA (0,7 m): pula por cima ou desvia. No Estômago
+    // vira PILHA DE DETRITOS com ácido escorrendo; mesmo AABB.
     constructor(scene) {
         this.mesh = _makeSprite('barrier');
         this.aabb = { x: 0, y: 0, z: 0, hw: 0.8, hh: 0.35, hd: 0.3 };
+        this._biome = null;
         scene.add(this.mesh);
     }
-    activate(pos) {
+    get variant() { return this._biome === 'estomago' ? 'debrisPile' : 'barrier'; }
+    activate(pos, ctx = {}) {
+        this._biome = ctx.biome ?? null;
         this.mesh.position.copy(pos);
-        this._groundY = pos.y - 0.6; // elevação da pista no spawn
+        this._groundY = pos.y - 0.6;
         this.mesh.position.y = this._groundY + 0.35;
         this.mesh.visible = true;
+        this._applyVariant();
         this._sync();
     }
+    _applyVariant() {
+        if (this._biome === 'estomago') {
+            this.mesh.material.map = getEstomagoSceneTexture('debrisPile');
+            this.mesh.scale.set(2.0, 1.0, 1);
+        } else {
+            const def = getObstacleDef('barrier');
+            this.mesh.material.map = getObstacleTexture('barrier');
+            this.mesh.scale.set(def.spriteW, def.spriteH, 1);
+        }
+    }
     deactivate() { this.mesh.visible = false; }
-    update() { this._sync(); }
+    update(ctx = {}) {
+        if (ctx.biome && ctx.biome !== this._biome) {
+            this._biome = ctx.biome;
+            this._applyVariant();
+        }
+        this._sync();
+    }
     _sync() {
         this.aabb.x = this.mesh.position.x;
         this.aabb.y = this._groundY + 0.35;

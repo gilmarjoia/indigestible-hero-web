@@ -46,6 +46,25 @@ async function init() {
 
     const chunks = new ChunkManager(scn.scene, loader, gm, effects);
 
+    // Estômago: plataformas flutuantes viram o chão do jogador
+    // (groundProvider), moedas do módulo contam como as dos chunks
+    // e cair no ácido aciona o game over existente.
+    const estomago = scn.estomagoModule;
+    estomago.playerRef = player;
+    estomago.isPlaying = () => gm.state === GameState.PLAYING;
+    estomago.onCoin = (pos) => {
+        gm.vars.addCoin();
+        audio.playSFX('coin');
+        effects.coinCollect(pos);
+    };
+    estomago.onAcidDeath = (pos) => {
+        effects.splash(pos, 'drop', 14, 1.4);
+        gm.onPlayerDead();
+    };
+    player.groundProvider = (laneX, z) => (
+        estomago.active ? estomago.supportAt(laneX, z) : null
+    );
+
     // 4. UI
     const hud = new HUD(gm);
     const menu = new MainMenu(gm, () => player.applySkin());
@@ -159,7 +178,7 @@ async function init() {
     gm.on('playerDead', () => effects.deathBurst(player.position));
 
     // Contexto reutilizado dos obstáculos dinâmicos (sem alocação/frame).
-    const obstacleContext = { dt: 0, time: 0, biome: 'boca', chew: null, playerZ: 0, squeeze: null };
+    const obstacleContext = { dt: 0, time: 0, biome: 'boca', chew: null, playerZ: 0, squeeze: null, estomago: scn.estomagoModule };
 
     // 6. Registration with Loop
     loop.register({

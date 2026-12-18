@@ -24,6 +24,7 @@ import { createMolarMesh } from '../entities/Biomes.js';
 import { getTileTexture } from '../sprites/index.js';
 import { BocaModule } from '../biomes/BocaModule.js';
 import { EsofagoModule } from '../biomes/EsofagoModule.js';
+import { EstomagoModule } from '../biomes/EstomagoModule.js';
 import {
     trackCenterX, trackElevationY, trackHeading, trackCurvature,
 } from '../world/TrackPath.js';
@@ -117,6 +118,9 @@ export class SceneManager {
         // peristaltismo, muco). Ativado só no Esôfago — Boca e os
         // demais biomas não mudam.
         this.esofagoModule = new EsofagoModule(this.scene);
+        // Módulo independente do bioma Estômago (câmara + lago de
+        // ácido + plataformas flutuantes). Ativado só no Estômago.
+        this.estomagoModule = new EstomagoModule(this.scene);
         this._applyCameraAspect(this.camera.aspect);
 
         this.setBiome('boca');
@@ -531,10 +535,13 @@ export class SceneManager {
         // é o atraso que faz a curva "varrer" a tela em vez de a
         // pista parecer sempre reta em frente ao jogador.
         const centerHere = trackCenterX(pz);
+        // Estômago: câmera mais alta para ler plataformas/ácido e
+        // não ficar atrás da plataforma em primeiro plano.
+        const camLift = this._currentBiome === 'estomago' ? 0.95 : 0;
         const desiredPos = new THREE.Vector3(
             centerHere - (centerHere - trackCenterX(pz - 8)) * 0.30
                 + laneOffset * 0.35,
-trackElevationY(pz) + 2.05
+trackElevationY(pz) + 2.05 + camLift
                 + (trackElevationY(pz - 6) - trackElevationY(pz)) * 0.3
                 // Bob de passo preso à distância (não ao relógio):
                 // sobe/desce com as passadas, reforçando que é o
@@ -551,7 +558,8 @@ trackElevationY(pz) + 2.05
             // Elevação do lookahead amortecida: olhar o topo do morro
             // inteiro jogava o grão para fora do quadro na subida.
             trackElevationY(pz)
-                + (trackElevationY(lookZ) - trackElevationY(pz)) * 0.45 + 1.0,
+                + (trackElevationY(lookZ) - trackElevationY(pz)) * 0.45 + 1.0
+                + (this._currentBiome === 'estomago' ? 0.25 : 0),
             lookZ,
         );
         this.camera.lookAt(lookAt);
@@ -591,6 +599,10 @@ trackElevationY(pz) + 2.05
             // Esôfago: túnel muscular + pista de tecido do módulo
             // próprio; cenário genérico escondido e não atualizado.
             this.esofagoModule.update(playerZ, dt, speed);
+        } else if (this._currentBiome === 'estomago') {
+            // Estômago: câmara + lago de ácido + plataformas do
+            // módulo próprio; cenário genérico escondido.
+            this.estomagoModule.update(playerZ, dt, speed);
         } else {
             // Chão genérico deformado pelo traçado (curva + morro);
             // o tile de pixel rola com a distância para o padrão ficar
@@ -688,7 +700,7 @@ trackElevationY(pz) + 2.05
         this.scene.background.setHex(colors.fog);
         // Boca e Esôfago têm cenário próprio desenhado: fundo quase
         // preto e fog bem leve, para não lavar a paleta pixel art.
-        const ownScene = biome === 'boca' || biome === 'esofago';
+        const ownScene = biome === 'boca' || biome === 'esofago' || biome === 'estomago';
         this.scene.background.multiplyScalar(ownScene ? 0.18 : 0.55);
         this.scene.fog.density = ownScene ? 0.0055 : 0.01;
         this.hemiLight.color.setHex(colors.ambient);
@@ -724,25 +736,27 @@ trackElevationY(pz) + 2.05
         // o cenário genérico volta exatamente como era.
         const isBoca = biome === 'boca';
         const isEsofago = biome === 'esofago';
+        const isEstomago = biome === 'estomago';
         // Na Boca e no Esôfago o túnel genérico some: o cenário é
         // dos módulos próprios (cavidade da boca / túnel muscular).
-        if (this.tunnel) this.tunnel.visible = !isBoca && !isEsofago;
-        if (this.track) this.track.visible = !isBoca && !isEsofago;
-        if (this.rings) this.rings.visible = !isBoca && !isEsofago;
-        if (this.papillae) this.papillae.visible = !isBoca && !isEsofago;
+        if (this.tunnel) this.tunnel.visible = !isBoca && !isEsofago && !isEstomago;
+        if (this.track) this.track.visible = !isBoca && !isEsofago && !isEstomago;
+        if (this.rings) this.rings.visible = !isBoca && !isEsofago && !isEstomago;
+        if (this.papillae) this.papillae.visible = !isBoca && !isEsofago && !isEstomago;
         if (this.tongueGroove) this.tongueGroove.visible = false;
         if (this.tonguePapillae) this.tonguePapillae.visible = false;
         // Partículas quadradas genéricas fora da Boca/Esôfago: a
         // saliva/muco dos módulos já faz esse papel com sprites.
-        if (this.particles) this.particles.visible = !isBoca && !isEsofago;
+        if (this.particles) this.particles.visible = !isBoca && !isEsofago && !isEstomago;
         this.bocaModule?.setActive(isBoca, this._playerZ);
         this.esofagoModule?.setActive(isEsofago, this._playerZ);
+        this.estomagoModule?.setActive(isEstomago, this._playerZ);
 
         // Decoração: só o grupo do bioma atual fica visível (os
         // grupos antigos de Boca/Esôfago foram substituídos pelos
         // módulos próprios — sem vazamento de dentes no Esôfago).
         for (const [id, g] of Object.entries(this._decorGroups)) {
-            g.visible = id === biome && id !== 'boca' && id !== 'esofago';
+            g.visible = id === biome && id !== 'boca' && id !== 'esofago' && id !== 'estomago';
         }
         this._reseedDecor(this._playerZ);
 

@@ -20,6 +20,7 @@ import { OBSTACLES, OBSTACLE_PALETTE, COIN_MAP } from './obstacles.js';
 import { FLOOR_TILE, WALL_TILE, BOCA_FLOOR_TILE, BOCA_WALL_TILE, BIOME_TILE_PALETTES, TILE_W, TILE_H } from './tiles.js';
 import { BOCA_SCENE_MAPS, BOCA_SCENE_REPEAT } from './bocaScene.js';
 import { ESOFAGO_SCENE_MAPS, ESOFAGO_SCENE_REPEAT } from './esofagoScene.js';
+import { ESTOMAGO_SCENE_MAPS, ESTOMAGO_SCENE_REPEAT } from './estomagoScene.js';
 
 export const PIXEL_W = CORN_W;
 export const PIXEL_H = CORN_H;
@@ -150,6 +151,24 @@ export function getEsofagoSceneTexture(name) {
         }));
     }
     return _esofagoSceneTexCache.get(name);
+}
+
+// ─── Cenário do Estômago (bioma 03, 2026-12-17) ─────────────
+const _estomagoSceneTexCache = new Map();
+
+/**
+ * Textura de um elemento do cenário do Estômago (parede da câmara,
+ * lago de ácido, plataformas, gêiser, detritos — ver
+ * estomagoScene.js). Mapas gerados em dados de texto, NearestFilter.
+ */
+export function getEstomagoSceneTexture(name) {
+    if (!_estomagoSceneTexCache.has(name)) {
+        const def = ESTOMAGO_SCENE_MAPS[name];
+        _estomagoSceneTexCache.set(name, _textureFromMap(def, {
+            repeat: !!ESTOMAGO_SCENE_REPEAT[name],
+        }));
+    }
+    return _estomagoSceneTexCache.get(name);
 }
 
 // ─── Sprites THREE ──────────────────────────────────────────

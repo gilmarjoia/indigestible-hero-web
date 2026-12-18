@@ -105,8 +105,26 @@ export class ChunkManager {
         // sem isso, moedas atrás do jogador continuariam somando missCoin.
         if (this._gm.state !== GameState.PLAYING) return;
 
+        // Estômago: moedas e obstáculos são do módulo do bioma
+        // (plataformas/moedas do caminho seguro/gêiseres remapeados).
+        // Moedas dos chunks somem aqui (não indicam o caminho sobre
+        // o ácido) e obstáculos de outros biomas (dente, onda,
+        // parede, língua) nunca vazam para a câmara — só os tipos
+        // do Estômago (acidJet/foodDebris/barrier) ficam ativos.
+        const inEstomago = this._gm.biome === 'estomago';
+        const ESTOMAGO_TYPES = ['acidJet', 'foodDebris', 'barrier'];
+
         // Coin / obstacle update + collision
         this._coinPool.forEachActive(coin => {
+            coin.mesh.visible = !inEstomago;
+            if (inEstomago) {
+                // Recicla sem contar como perdida (não era coletável).
+                if (coin.mesh.position.z < playerZ - 3) {
+                    this._coinPool.release(coin);
+                    coin.deactivate();
+                }
+                return;
+            }
             coin.update();
             if (player.collidesAABB(coin.aabb)) {
                 this._gm.vars.addCoin();
@@ -127,6 +145,20 @@ export class ChunkManager {
 
         this._obstaclePools.forEach(pool => {
             pool.forEachActive(obs => {
+                if (inEstomago && !ESTOMAGO_TYPES.includes(obs._chunkType)) {
+                    // Resíduo de outro bioma: invisível e sem colisão
+                    // dentro do Estômago (recicla normalmente abaixo
+                    // quando ficar para trás — ver _spawnNext).
+                    obs.mesh.visible = false;
+                    if (obs.mesh.position.z < playerZ - SPAWN_BEHIND) {
+                        pool.release(obs);
+                        obs.deactivate();
+                    }
+                    return;
+                }
+                if (obs.mesh.visible === false && obs._chunkType) {
+                    obs.mesh.visible = true;
+                }
                 obs.update?.(context);
                 if (player.collidesAABB(obs.aabb)) {
                     this._gm.onPlayerDead();
@@ -200,6 +232,7 @@ export class ChunkManager {
         // pista (groundY = pos.y - 0,6) e soma sua altura lógica.
         for (const o of (chunk.obstacles || [])) {
             const obs = this._obstaclePoolFor(o.type || 'generic').acquire();
+            obs._chunkType = o.type || 'generic';
             obs._fxPassed = false; // efeito de passagem ainda não disparou
             obs.activate(
                 trackToWorld(this._laneX(o.lane), 0.6, startZ + o.z, this._spawnPos),
