@@ -22,17 +22,17 @@
         {
             "type": "tooth",
             "lane": 1,
-            "z": 26
+            "z": 28
         },
         {
             "type": "muscleWave",
             "lane": 0,
-            "z": 36
+            "z": 38
         },
         {
             "type": "muscleWave",
             "lane": 2,
-            "z": 36
+            "z": 38
         },
         {
             "type": "tooth",

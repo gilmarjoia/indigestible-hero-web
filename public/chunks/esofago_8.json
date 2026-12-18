@@ -2,7 +2,7 @@
     "id": "esofago_8",
     "biome": "esofago",
     "difficultyTag": 5,
-    "length": 55,
+    "length": 58,
     "obstacles": [
         {
             "type": "tooth",
@@ -37,7 +37,7 @@
         {
             "type": "tooth",
             "lane": 1,
-            "z": 50
+            "z": 53
         }
     ],
     "coins": [

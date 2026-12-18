@@ -22,12 +22,12 @@
         {
             "type": "muscleWave",
             "lane": 2,
-            "z": 30
+            "z": 32
         },
         {
             "type": "tooth",
             "lane": 1,
-            "z": 40
+            "z": 42
         }
     ],
     "coins": [

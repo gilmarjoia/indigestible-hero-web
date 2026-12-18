@@ -397,17 +397,26 @@ function buildTissueFoldMap() {
         const fold = Math.sin(lx * 13.0 + ny * 17.0
             + Math.sin(ny * 7.0) * 1.4);
         const fold2 = Math.sin(lx * 23.0 - ny * 11.0);
-        let tone = 0.30 - lx * 0.55 + fold * 0.26 + fold2 * 0.10
+        // Corpo mais escuro e roxo que a onda (legibilidade
+        // 2026-12-17): quem chama o olho é a PONTA pálida e o vão
+        // claro embaixo dela, não o corpo.
+        let tone = 0.08 - lx * 0.55 + fold * 0.26 + fold2 * 0.10
             - smooth((0.46 - ny) / 0.46) * 1.05
             - smooth((ny - 0.82) / 0.18) * 0.32
             + (hash(Math.floor(x / 6), Math.floor(y / 8)) - 0.5) * 0.30;
         let ch = ramp(tone);
         if (tone > 0.68 && hash(Math.floor(x / 8), Math.floor(y / 10)) > 0.86) ch = '9';
         if (lx < -halfW * 0.45 && ny > 0.50 && ny < 0.90
-            && hash(Math.floor(x / 7), Math.floor(y / 9)) > 0.93) ch = 'A';
+            && hash(Math.floor(x / 7), Math.floor(y / 9)) > 0.97) ch = '9';
         // Muco escorrendo num filete lateral fino.
         if (Math.abs(lx - halfW * 0.55) < 0.045 && ny > 0.45 && ny < 0.94
             && hash(Math.floor(x / 5), Math.floor(y / 12)) > 0.45) ch = 'M';
+        // ARO PÁLIDO DA PONTA (legibilidade): faixa clara de muco
+        // contornando a ponta livre — é a linha que separa "vão
+        // por baixo" de "tecido". Leitura: pendurado com ponta
+        // clara e vão embaixo = ABAIXAR.
+        if (ny > 0.90 && ny <= 0.955) ch = hash(Math.floor(x/6),9) > 0.25 ? '8' : '7';
+        if (ny > 0.955) ch = hash(Math.floor(x/5),11) > 0.3 ? 'B' : 'M';
         return ch;
     });
     // Borda do corpo/ponta em roxo-magenta escuro, NUNCA preto:
@@ -441,30 +450,39 @@ function buildPeristalticWaveMap() {
         const ny = y / (H - 1); // 0 topo … 1 base
         // Silhueta da crista: corcovas desiguais, bordas descendo
         // para fundir na pista dos lados.
-        const crest = 0.16
-            + Math.sin(u * 12.0 + 0.8) * 0.07
-            + Math.sin(u * 23.0 + 2.6) * 0.045
-            + Math.pow(Math.abs(u - 0.5) * 2, 2.4) * 0.38;
+        const crest = 0.10
+            + Math.sin(u * 12.0 + 0.8) * 0.05
+            + Math.sin(u * 23.0 + 2.6) * 0.03
+            + Math.pow(Math.abs(u - 0.5) * 2, 2.4) * 0.26;
         if (ny < crest) return '.';
         const depth = (ny - crest) / Math.max(0.05, 1 - crest);
         // Bandas de dobra seguindo a crista.
         const band = Math.sin(depth * 16.0 - u * 5.0
             + Math.sin(u * 9.0) * 1.1);
-        let tone = 0.42 - depth * 0.55 + band * 0.20
+        let tone = 0.16 - depth * 0.48 + band * 0.16 + (Math.sin(u * 44.0) > 0.72 ? 0.30 : 0)
             + (hash(Math.floor(x / 8), Math.floor(y / 8)) - 0.5) * 0.26;
         let ch = ramp(tone);
-        // Brilho laranja na crista, quebrado.
-        if (depth < 0.09 && hash(Math.floor(x / 7), Math.floor(y / 5)) > 0.45) {
-            ch = hash(Math.floor(x / 7), 3) > 0.45 ? 'A' : '9';
+        // CRISTA CLARA GROSSA (legibilidade 2026-12-17): faixa
+        // creme/laranja contínua no topo + sulco escuro logo
+        // abaixo. É a assinatura da onda: barreira baixa no chão
+        // com topo claro = PULAR. Nenhum outro obstáculo do
+        // Esôfago tem essa faixa.
+        if (depth < 0.18) {
+            ch = depth < 0.08
+                ? (hash(Math.floor(x / 9), 3) > 0.35 ? 'B' : 'A')
+                : (hash(Math.floor(x / 8), 4) > 0.4 ? 'A' : '9');
+        } else if (depth < 0.27) {
+            ch = '2';
         }
-        if (depth < 0.08 && hash(Math.floor(x / 12), 5) > 0.7) ch = 'B';
+        // Base escura enraizada: fecha a silhueta contra a pista.
+        if (depth > 0.86) ch = depth > 0.94 ? '1' : '2';
         // Muco na face da onda.
         if (hash(Math.floor(x / 8), Math.floor(y / 7)) > 0.965 && depth > 0.2) ch = 'm';
         return ch;
     });
     return {
         w: W, h: H, rows: toRows(addOutline(grid)),
-        palette: { ...MUSCLE_PALETTE },
+        palette: { ...MUSCLE_PALETTE, K: '#3D0A24' },
     };
 }
 
@@ -484,15 +502,16 @@ function buildTissueWallMap() {
         // Dobras verticais profundas + luz no centro-esquerda.
         const fold = Math.sin(u * 26.0 + Math.sin(ny * 7.0) * 1.3);
         const fold2 = Math.sin(u * 47.0 - ny * 4.0);
-        let tone = 0.22 - Math.abs(u - 0.38) * 0.55
-            + fold * 0.26 + fold2 * 0.10
+        let tone = 0.10 - Math.abs(u - 0.38) * 0.45
+            + fold * 0.34 + fold2 * 0.12
             - smooth((ny - 0.80) / 0.20) * 0.30
             + (hash(Math.floor(x / 7), Math.floor(y / 8)) - 0.5) * 0.26;
         let ch = ramp(tone);
-        if (ny - top < 0.07 && hash(Math.floor(x / 9), Math.floor(y / 6)) > 0.4) {
-            ch = hash(Math.floor(x / 6), 2) > 0.5 ? '9' : '8';
-        }
-        if (tone > 0.60 && hash(Math.floor(x / 10), Math.floor(y / 10)) > 0.65) ch = 'A';
+        // Topo ESCURO (legibilidade): a parede não tem crista
+        // clara de pular nem ponta pálida de abaixar — é massa
+        // alta de colunas verticais fechando a faixa = DESVIAR.
+        if (ny - top < 0.09) ch = hash(Math.floor(x / 8), 2) > 0.4 ? '2' : '3';
+        if (tone > 0.62 && hash(Math.floor(x / 10), Math.floor(y / 10)) > 0.8) ch = '8';
         // Filetes de muco descendo pelas dobras.
         if (Math.abs(Math.sin(u * 26.0 + 1.57)) < 0.10 && ny > 0.25
             && hash(Math.floor(x / 6), Math.floor(y / 14)) > 0.45) ch = 'M';
@@ -500,7 +519,7 @@ function buildTissueWallMap() {
     });
     return {
         w: W, h: H, rows: toRows(addOutline(grid)),
-        palette: { ...MUSCLE_PALETTE },
+        palette: { ...MUSCLE_PALETTE, K: '#3D0A24' },
     };
 }
 

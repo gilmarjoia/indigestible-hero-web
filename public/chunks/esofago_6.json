@@ -22,12 +22,12 @@
         {
             "type": "tooth",
             "lane": 1,
-            "z": 38
+            "z": 40
         },
         {
             "type": "wall",
             "lane": 0,
-            "z": 38
+            "z": 40
         }
     ],
     "coins": [

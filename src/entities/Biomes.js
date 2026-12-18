@@ -136,7 +136,19 @@ class ToothObstacle {
         );
         this._shadow.rotation.x = -Math.PI / 2;
         this._shadow.visible = false;
-        scene.add(this.mesh, this._shadow);
+        // Faixa clara no chão sob a dobra (Esôfago): o "corredor"
+        // de passagem por baixo, acende com o aviso. É o sinal
+        // oposto ao da onda (sombra larga e quente no chão).
+        this._gapLight = new THREE.Mesh(
+            cachedGeo('foldGapLight', () => new THREE.CircleGeometry(0.5, 16)),
+            new THREE.MeshBasicMaterial({
+                color: 0xFFD9C0, transparent: true, opacity: 0,
+                depthWrite: false,
+            }),
+        );
+        this._gapLight.rotation.x = -Math.PI / 2;
+        this._gapLight.visible = false;
+        scene.add(this.mesh, this._shadow, this._gapLight);
     }
     /** Variante visual atual (tooth na Boca / tissueFold no Esôfago). */
     get variant() { return this._variant; }
@@ -157,7 +169,12 @@ class ToothObstacle {
             // não vira cortina gigante ao passar pela câmera.
             // alphaTest baixo permite desvanecer ao passar o jogador
             // (ver update); só visual: AABB e altura lógica intactos.
-            this.mesh.center.set(0.5, 0.156);
+            // Ponta a 0,66 m do chão (legibilidade 2026-12-17):
+            // antes o sprite descia até 0,30 m e o vão de deslizar
+            // era invisível — parecia parede. Agora o vão livre
+            // embaixo da ponta pálida lê de longe. AABB intacto
+            // (fundo do AABB a 0,60 m, logo abaixo da ponta).
+            this.mesh.center.set(0.5, 0.10);
             this.mesh.scale.set(2.0, 6.4, 1);
             this.mesh.material.alphaTest = 0.02;
             this.mesh.material.opacity = 1;
@@ -169,6 +186,7 @@ class ToothObstacle {
             this.mesh.material.opacity = 1;
         }
         this._shadow.visible = biome === 'boca' || biome === 'esofago';
+        this._gapLight.visible = biome === 'esofago';
     }
     activate(pos, ctx = {}) {
         this._biome = ctx.biome ?? null;
@@ -184,6 +202,7 @@ class ToothObstacle {
     deactivate() {
         this.mesh.visible = false;
         this._shadow.visible = false;
+        this._gapLight.visible = false;
     }
     update(ctx = {}) {
         // Transição de fase: obstáculos gerados ainda na Boca podem
@@ -214,14 +233,23 @@ class ToothObstacle {
             const fade = _cameraFade(dist);
             this.mesh.material.opacity = fade;
             this.mesh.visible = fade > 0.01;
+            // Balanço pendurado (lento) + tremida de aviso (rápida
+            // só de perto): movimento de coisa pendurada, oposto
+            // ao baixar da crista da onda.
             this.mesh.position.x = this._baseX
+                + Math.sin((ctx.time ?? 0) * 2.2 + this.mesh.position.z) * 0.07 * warn
                 + (warn > 0.55
                     ? Math.sin((ctx.time ?? 0) * 48 + this.mesh.position.z) * 0.03 * warn
                     : 0);
+            // Sombra ESTREITA e alongada sob a ponta + faixa clara
+            // central = corredor de passagem. A onda usa sombra
+            // LARGA e quente: avisos opostos, sem confundir.
             this._shadow.position.set(this._baseX, this._groundY + 0.05, this.mesh.position.z);
-            const s = 0.55 + warn * 0.65;
-            this._shadow.scale.set(s, s, 1);
-            this._shadow.material.opacity = (0.15 + warn * 0.40) * fade;
+            this._shadow.scale.set(0.55 + warn * 0.40, 1.05 + warn * 0.95, 1);
+            this._shadow.material.opacity = (0.16 + warn * 0.38) * fade;
+            this._gapLight.position.set(this._baseX, this._groundY + 0.07, this.mesh.position.z);
+            this._gapLight.scale.set(0.50 + warn * 0.30, 1.15 + warn * 1.05, 1);
+            this._gapLight.material.opacity = warn * 0.34 * fade;
             this.mesh.material.color.setHex(0xffffff);
         } else if (this._biome === 'boca' && ctx.chew) {
             const { amount, warning } = ctx.chew;
@@ -289,8 +317,10 @@ class MuscleWaveObstacle {
         this._variant = variant;
         if (variant === 'peristalticWave') {
             this.mesh.material.map = getEsofagoSceneTexture('peristalticWave');
-            this.mesh.center.set(0.5, 0.72);
-            this.mesh.scale.set(3.7, 2.0, 1);
+            // Escala/centro dinâmicos no update: base sempre
+            // enraizada no chão e crista seguindo o AABB.
+            this.mesh.center.set(0.5, 0.94);
+            this.mesh.scale.set(3.9, 1.7, 1);
             this.mesh.material.alphaTest = 0.02;
             this.mesh.material.opacity = 1;
         } else {
@@ -325,21 +355,40 @@ class MuscleWaveObstacle {
             this._applyVariant(this._biome);
         }
         this._phase += 0.025;
-        // Balanço em degraus (retrô): 5 posições, não seno suave.
-        this.mesh.position.y = this._groundY + 1.5 + (Math.round(Math.sin(this._phase) * 4) / 4) * 0.5;
         if (this._variant === 'peristalticWave') {
-            // Aviso da contração maior: sombra cresce/escurece na
-            // pista e a crista alarga conforme o jogador se aproxima.
+            // LEGIBILIDADE/JUSTIÇA (2026-12-17): o balanço aleatório
+            // antigo punha o topo do AABB entre 1,4 e 2,4 m — com o
+            // ápice do pulo a 2,38 m, pular a onda era impossível
+            // metade do tempo, sem aviso. Agora a crista BAIXA de
+            // forma determinística na aproximação (alta e larga de
+            // longe, baixa e pulável a partir de 8 m): o baixar da
+            // crista clara É o aviso de "pula". Extensões do AABB
+            // intactas; só a fase do balanço virou leitura.
             const dist = this.mesh.position.z - (ctx.playerZ ?? this.mesh.position.z - 30);
             const warn = Math.max(0, Math.min(1, 1 - dist / 28));
-            this.mesh.scale.set(3.7 * (1 + warn * 0.10), 2.0 * (1 + warn * 0.08), 1);
+            const bob = Math.max(-1, Math.min(1, (dist - 18) / 10)) * 0.5;
+            this.mesh.position.y = this._groundY + 1.5 + bob;
+            // Visual: base enraizada (-0,20) e crista a 1,80+bob —
+            // silhueta baixa e larga, nunca parede nem pendurada.
+            const vh = 2.0 + bob;
+            this.mesh.center.set(0.5, (1.7 + bob) / vh);
+            this.mesh.scale.set(3.9 * (1 + warn * 0.06), vh, 1);
+            // Sombra LARGA e quente no chão (oposta à faixa clara
+            // estreita da dobra): barreira no chão = pular.
             this._shadow.position.set(this._baseX, this._groundY + 0.05, this.mesh.position.z);
-            const s = 1.1 + warn * 1.5;
-            this._shadow.scale.set(s * 1.5, s * 0.7, 1);
+            this._shadow.scale.set(1.7 + warn * 1.7, 0.60 + warn * 0.55, 1);
+            this._shadow.material.color.setHex(0x4A1503);
             const fade = _cameraFade(dist);
             this.mesh.material.opacity = fade;
             this.mesh.visible = fade > 0.01;
-            this._shadow.material.opacity = (0.12 + warn * 0.38) * fade;
+            this._shadow.material.opacity = (0.16 + warn * 0.40) * fade;
+            // Crista pisca quente quando já está baixa/pulável.
+            const ready = dist < 14 && dist > 0;
+            const flash = ready && Math.floor((ctx.time ?? 0) * 6) % 2 === 0;
+            this.mesh.material.color.setHex(flash ? 0xFFF0D0 : 0xffffff);
+        } else {
+            // Balanço em degraus (retrô): 5 posições, não seno suave.
+            this.mesh.position.y = this._groundY + 1.5 + (Math.round(Math.sin(this._phase) * 4) / 4) * 0.5;
         }
         this._sync();
     }
@@ -576,7 +625,17 @@ class WallObstacle {
         this.mesh = _makeSprite('wall');
         this.aabb = { x: 0, y: 0, z: 0, hw: 0.8, hh: 1.2, hd: 0.25 };
         this._biome = null;
-        scene.add(this.mesh);
+        this._baseX = 0;
+        this._shadow = new THREE.Mesh(
+            cachedGeo('wallShadow', () => new THREE.CircleGeometry(0.9, 16)),
+            new THREE.MeshBasicMaterial({
+                color: 0x1D0210, transparent: true, opacity: 0,
+                depthWrite: false,
+            }),
+        );
+        this._shadow.rotation.x = -Math.PI / 2;
+        this._shadow.visible = false;
+        scene.add(this.mesh, this._shadow);
     }
     get variant() { return this._variant; }
     _applyVariant(biome) {
@@ -584,7 +643,7 @@ class WallObstacle {
         if (this._variant === 'tissueWall') {
             this.mesh.material.map = getEsofagoSceneTexture('tissueWall');
             this.mesh.center.set(0.5, 0.5);
-            this.mesh.scale.set(1.9, 2.9, 1);
+            this.mesh.scale.set(2.2, 2.9, 1);
             this.mesh.material.alphaTest = 0.02;
             this.mesh.material.opacity = 1;
         } else {
@@ -595,9 +654,11 @@ class WallObstacle {
             this.mesh.material.alphaTest = 0.5;
             this.mesh.material.opacity = 1;
         }
+        this._shadow.visible = this._variant === 'tissueWall';
     }
     activate(pos, ctx = {}) {
         this._biome = ctx.biome ?? null;
+        this._baseX = pos.x;
         this._applyVariant(this._biome);
         this.mesh.position.copy(pos);
         this._groundY = pos.y - 0.6; // elevação da pista no spawn
@@ -605,7 +666,10 @@ class WallObstacle {
         this.mesh.visible = true;
         this._sync();
     }
-    deactivate() { this.mesh.visible = false; }
+    deactivate() {
+        this.mesh.visible = false;
+        this._shadow.visible = false;
+    }
     update(ctx = {}) {
         if (ctx.biome && ctx.biome !== this._biome) {
             this._biome = ctx.biome;
@@ -614,9 +678,16 @@ class WallObstacle {
         if (this._variant === 'tissueWall') {
             const dist = this.mesh.position.z
                 - (ctx.playerZ ?? this.mesh.position.z - 30);
+            const warn = Math.max(0, Math.min(1, 1 - dist / 26));
+            // Aviso da parede: alarga (fecha a faixa) e sombra
+            // escura larga — sem crista clara nem faixa de passagem.
+            this.mesh.scale.set(2.2 * (1 + warn * 0.10), 2.9, 1);
+            this._shadow.position.set(this._baseX, this._groundY + 0.05, this.mesh.position.z);
+            this._shadow.scale.set(1.15 + warn * 0.85, 0.75 + warn * 0.55, 1);
             const fade = _cameraFade(dist);
             this.mesh.material.opacity = fade;
             this.mesh.visible = fade > 0.01;
+            this._shadow.material.opacity = (0.14 + warn * 0.36) * fade;
         }
         this._sync();
     }
