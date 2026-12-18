@@ -118,21 +118,35 @@ function buildTunnelWallMap() {
             + 0.16 * Math.sin(TAU * 5 * v + u * 9.0)));
         const bands2 = Math.sin(TAU * (13 * u
             - 0.22 * Math.sin(TAU * 3 * v + 4.0)) + 2.1);
-        // Contrações transversais irregulares (o peristaltismo
-        // desenhado na parede): cristas quebradas, nunca anel fechado
-        // em ritmo regular — a fase muda com u.
+        // Contrações transversais MUITO quebradas (correção da
+        // auditoria 2026-12-17: nada de anéis/espiral concêntrica):
+        // amplitude baixa, fase deslocada forte com u (a crista vira
+        // diagonal irregular, nunca fecha em volta) e amplitude
+        // modulada por setor assimétrico — trechos da volta quase
+        // não têm banda transversal. Quem manda são as dobras
+        // LONGITUDINAIS acima.
+        const sector = 0.25 + 0.75 * Math.abs(
+            Math.sin(Math.PI * u + 0.9 + Math.sin(TAU * 2 * v) * 0.6));
         const squeeze = Math.sin(TAU * (4 * v
-            + 0.35 * Math.sin(TAU * 2 * u + 0.7)
-            + 0.18 * Math.sin(TAU * 5 * u + 2.9)));
+            + 0.95 * Math.sin(TAU * 2 * u + 0.7)
+            + 0.50 * Math.sin(TAU * 5 * u + 2.9)
+            + 0.30 * Math.sin(TAU * 3 * v - u * 11.0))) * sector;
         const squeeze2 = Math.sin(TAU * (9 * v
-            + 0.28 * Math.sin(TAU * 3 * u + 5.1)) + 1.4);
+            + 0.85 * Math.sin(TAU * 3 * u + 5.1)
+            + 0.40 * Math.sin(TAU * 7 * u + 1.2)) + 1.4) * sector;
+        // Fibras longitudinais finas correndo pelo túnel, fase
+        // serpenteando com v — reforçam a direção da viagem e
+        // quebram qualquer leitura de anel.
+        const fibre = Math.sin(TAU * (21 * u
+            + 0.55 * Math.sin(TAU * 2 * v + u * 17.0)
+            + 0.25 * Math.sin(TAU * 6 * v + 2.0)));
 
         // Luz: laterais e topo recebem mais; o fundo do túnel
         // (u≈0,5, atrás da pista) fica em sombra roxa.
         const sideLight = 0.30 + 0.42 * Math.abs(Math.sin(u * Math.PI));
         const topLight = u < 0.14 || u > 0.86 ? -0.10 : 0;
-        let tone = bands * 0.34 + bands2 * 0.16
-            + squeeze * 0.30 + squeeze2 * 0.13
+        let tone = bands * 0.44 + bands2 * 0.22 + fibre * 0.10
+            + squeeze * 0.10 + squeeze2 * 0.05
             + sideLight - 0.42 + topLight
             + (hash(cellX, cellY + 7) - 0.5) * 0.34;
 
@@ -241,24 +255,26 @@ function buildOpeningMap() {
         const dy = (ny - 0.44) / 0.24;
         const ang = Math.atan2(dy, dx);
         const r0 = Math.sqrt(dx * dx + dy * dy);
-        const warp = Math.sin(ang * 2 + 1.9) * 0.20
-            + Math.sin(ang * 5 - 0.4) * 0.09
-            + Math.sin(ang * 8 + 3.1) * 0.04
-            + Math.sin(ny * 19 + nx * 3.7) * 0.035;
+        const warp = Math.sin(ang * 2 + 1.9) * 0.34
+            + Math.sin(ang * 5 - 0.4) * 0.16
+            + Math.sin(ang * 8 + 3.1) * 0.07
+            + Math.sin(ny * 19 + nx * 3.7) * 0.06
+            + Math.sin(ny * 7.0 - nx * 9.0) * 0.08;
         const r = r0 + warp * (0.35 + r0);
         if (r < 1.30) {
             const depth = r
-                + Math.sin(ang * 3 + 0.6) * 0.20
-                + Math.sin(ang * 7 - 1.8) * 0.06
-                + (dx > 0 ? dx * 0.12 : -dx * 0.03)
-                + (hash(Math.floor(cx / 10), Math.floor(cy / 10)) - 0.5) * 0.10;
+                + Math.sin(ang * 3 + 0.6) * 0.38
+                + Math.sin(ang * 7 - 1.8) * 0.14
+                + Math.sin(ang * 11 + ny * 6.0) * 0.07
+                + (dx > 0 ? dx * 0.20 : -dx * 0.05)
+                + (hash(Math.floor(cx / 10), Math.floor(cy / 10)) - 0.5) * 0.22;
             if (depth < 0.36) ch = '0';
             else if (depth < 0.55) ch = '1';
             else if (depth < 0.72) ch = '2';
             else if (depth < 0.88) ch = '3';
-            else if (depth < 1.02) ch = '5';
-            else if (depth < 1.16) ch = '6';
-            else ch = '7';
+            else if (depth < 1.02) ch = '4';
+            else if (depth < 1.16) ch = '5';
+            else ch = '5';
             // Luz molhada em trechos curtos da borda inferior.
             if (dy > 0.32 && dx < 0.30 && r > 0.55 && r < 1.18
                 && hash(Math.floor(cx / 14), Math.floor(cy / 6)) > 0.42) {
@@ -334,9 +350,12 @@ function buildFoodChunkMap(variant = 0) {
     });
     return {
         w: W, h: H, rows: toRows(addOutline(grid)),
+        // Paleta apagada (correção da auditoria 2026-12-17):
+        // decoração leve, sem contorno preto nem cores sólidas de
+        // obstáculo — combinada com opacidade no EsofagoModule.
         palette: {
-            K: '#3D1A04', H: '#FFE9B8', Y: '#F2C230',
-            O: '#D9822B', o: '#9E5518', G: '#7FA83C',
+            K: '#8A5A30', H: '#F7E3C0', Y: '#E8C87A',
+            O: '#D9A05E', o: '#B07F45', G: '#A9BC7E',
         },
     };
 }
@@ -348,53 +367,64 @@ function buildFoodChunkMap(variant = 0) {
 // Sprite alto (32×128): a raiz some dentro do teto em qualquer
 // ângulo; a ponta marca o AABB de sempre.
 function buildTissueFoldMap() {
-    const W = 48;
+    const W = 96;
     const H = 128;
     const grid = makeGrid(W, H, (x, y) => {
         const nx = (x - (W - 1) / 2) / (W / 2);
         const ny = y / (H - 1); // 0 topo (raiz) … 1 ponta
-        // Silhueta: raiz larga, pescoço, bulbo e ponta arredondada,
-        // com ondulação assimétrica nas bordas.
+        // Silhueta (correção da auditoria 2026-12-17, iterada após
+        // captura): raiz SÓLIDA em leque de largura total até a
+        // borda superior — sem recorte, sem dither, sem franja — e
+        // ombros longos em declive fundindo no teto/paredes. O
+        // corpo é bem mais estreito que o leque e curva com sway,
+        // para não ler como coluna vertical reta. O sprite é
+        // posicionado com a raiz bem dentro do teto do túnel.
         let halfW;
-        // Raiz em faixa larga de tecido (largura total do sprite)
-        // fundindo no teto; corpo mais estreito pendurado dela.
-        if (ny < 0.22) halfW = 1.02;
-        else if (ny < 0.40) halfW = 1.02 - (ny - 0.22) * 1.15;
-        else if (ny < 0.74) halfW = 0.81 - (ny - 0.40) * 0.10
-            + Math.sin(ny * 17.0) * 0.055;
-        else halfW = 0.78 * Math.sqrt(Math.max(0.10,
-            1 - ((ny - 0.74) / 0.30) ** 2));
-        const sway = Math.sin(ny * 5.5) * 0.13 * ny;
+        if (ny < 0.10) halfW = 1.02;
+        else if (ny < 0.46) halfW = 1.02 - (ny - 0.10) * 1.85;
+        else if (ny < 0.82) halfW = 0.35 - (ny - 0.46) * 0.10
+            + Math.sin(ny * 15.0) * 0.03;
+        else halfW = 0.32 * Math.sqrt(Math.max(0.08,
+            1 - ((ny - 0.82) / 0.22) ** 2));
+        const sway = Math.sin(ny * 4.6 + 0.4) * 0.16 * ny
+            + ny * ny * 0.08;
         if (Math.abs(nx - sway) > halfW) return '.';
         const lx = nx - sway;
-        // Topo irregular: a raiz termina em recortes de tecido
-        // (não corte reto), escurecendo para fundir no teto.
-        const topCut = 0.10 + Math.abs(Math.sin(nx * 7.0 + 1.0)) * 0.10
-            + hash(Math.floor(x / 6), 3) * 0.05;
-        if (ny < topCut) return '.';
-        // Dissolução em dither acima da raiz: a junção com o teto
-        // vira tecido se desfazendo, sem borda reta de sprite.
-        if (ny < 0.26 && hash(x * 3 + 1, y * 3 + 7) > 0.15 + (ny / 0.26) * 0.85) {
-            return '.';
-        }
-        // Dobras verticais do tecido + luz à esquerda.
-        const fold = Math.sin(lx * 11.0 + Math.sin(ny * 9.0) * 1.2);
-        const rings = Math.sin(ny * 34.0 + Math.abs(lx) * 2.0);
-        let tone = 0.30 - lx * 0.55 + fold * 0.18 + rings * 0.13
-            - smooth((0.34 - ny) / 0.24) * 0.45
-            - smooth((ny - 0.78) / 0.22) * 0.35
-            + (hash(Math.floor(x / 6), Math.floor(y / 8)) - 0.5) * 0.26;
+        // Dobras DIAGONAIS fortes + luz à esquerda; a raiz escurece
+        // em direção ao teto (sombra roxa, nunca preto) para fundir
+        // com a parede do túnel atrás dela. Brilho laranja só em
+        // clusters pequenos, nunca faixa vertical larga.
+        const fold = Math.sin(lx * 13.0 + ny * 17.0
+            + Math.sin(ny * 7.0) * 1.4);
+        const fold2 = Math.sin(lx * 23.0 - ny * 11.0);
+        let tone = 0.30 - lx * 0.55 + fold * 0.26 + fold2 * 0.10
+            - smooth((0.46 - ny) / 0.46) * 1.05
+            - smooth((ny - 0.82) / 0.18) * 0.32
+            + (hash(Math.floor(x / 6), Math.floor(y / 8)) - 0.5) * 0.30;
         let ch = ramp(tone);
-        if (tone > 0.58 && hash(Math.floor(x / 8), Math.floor(y / 10)) > 0.6) ch = '9';
-        if (lx < -halfW * 0.45 && ny > 0.35 && ny < 0.85
-            && hash(Math.floor(x / 7), Math.floor(y / 9)) > 0.55) ch = 'A';
-        // Muco escorrendo num filete lateral.
-        if (Math.abs(lx - halfW * 0.55) < 0.07 && ny > 0.30 && ny < 0.92
-            && hash(Math.floor(x / 5), Math.floor(y / 12)) > 0.3) ch = 'M';
+        if (tone > 0.68 && hash(Math.floor(x / 8), Math.floor(y / 10)) > 0.86) ch = '9';
+        if (lx < -halfW * 0.45 && ny > 0.50 && ny < 0.90
+            && hash(Math.floor(x / 7), Math.floor(y / 9)) > 0.93) ch = 'A';
+        // Muco escorrendo num filete lateral fino.
+        if (Math.abs(lx - halfW * 0.55) < 0.045 && ny > 0.45 && ny < 0.94
+            && hash(Math.floor(x / 5), Math.floor(y / 12)) > 0.45) ch = 'M';
         return ch;
     });
+    // Borda do corpo/ponta em roxo-magenta escuro, NUNCA preto:
+    // contorno preto desenhava placa/cortina com moldura (prova
+    // anterior). Tecido funde no túnel; quem separa é o tom.
+    const outlined = grid.map(row => row.slice());
+    for (let y = Math.floor(H * 0.58); y < H; y++) {
+        for (let x = 0; x < W; x++) {
+            if (grid[y][x] === '.') continue;
+            const edge = x === 0 || y === H - 1 || x === W - 1
+                || grid[y - 1][x] === '.' || grid[y + 1][x] === '.'
+                || grid[y][x - 1] === '.' || grid[y][x + 1] === '.';
+            if (edge) outlined[y][x] = '2';
+        }
+    }
     return {
-        w: W, h: H, rows: toRows(addOutline(grid)),
+        w: W, h: H, rows: toRows(outlined),
         palette: { ...MUSCLE_PALETTE },
     };
 }

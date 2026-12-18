@@ -98,6 +98,13 @@ function _makeSprite(type) {
     return sprite;
 }
 
+// Desvanece obstáculo do Esôfago depois que ele passa o jogador e
+// antes de encostar na câmera (5,75 m atrás): billboard cruzando o
+// plano da câmera vira cortina gigante. Só visual; AABB intacto.
+function _cameraFade(dist) {
+    return Math.max(0, Math.min(1, (dist + 3.2) / 2.6));
+}
+
 // ─── Obstacle types (sprites) ───────────────────────────────
 
 class ToothObstacle {
@@ -143,12 +150,23 @@ class ToothObstacle {
         this._variant = biome === 'esofago' ? 'tissueFold' : 'tooth';
         if (this._variant === 'tissueFold') {
             this.mesh.material.map = getEsofagoSceneTexture('tissueFold');
-            this.mesh.center.set(0.5, 0.125);
-            this.mesh.scale.set(2.0, 7.6, 1);
+            // Raiz sólida bem dentro do teto (auditoria 2026-12-17:
+            // sem franja preta nem vão). Iteração da prova: sprite
+            // menor (2,5 × 6,6 m; antes 3,6 × 8,6) — a ponta fica
+            // na mesma altura e a raiz ainda entra no teto, mas ele
+            // não vira cortina gigante ao passar pela câmera.
+            // alphaTest baixo permite desvanecer ao passar o jogador
+            // (ver update); só visual: AABB e altura lógica intactos.
+            this.mesh.center.set(0.5, 0.156);
+            this.mesh.scale.set(2.0, 6.4, 1);
+            this.mesh.material.alphaTest = 0.02;
+            this.mesh.material.opacity = 1;
         } else {
             this.mesh.material.map = getBocaSceneTexture('obstacleTooth');
             this.mesh.center.set(0.5, 0.5);
             this.mesh.scale.set(this._baseScaleX, this._baseScaleY, 1);
+            this.mesh.material.alphaTest = 0.5;
+            this.mesh.material.opacity = 1;
         }
         this._shadow.visible = biome === 'boca' || biome === 'esofago';
     }
@@ -185,17 +203,25 @@ class ToothObstacle {
             const dist = this.mesh.position.z - (ctx.playerZ ?? this.mesh.position.z - 30);
             const warn = Math.max(0, Math.min(1, 1 - dist / 26));
             this.mesh.position.y = this._groundY + 1.3;
-            const pulse = 1 + warn * 0.20
+            const pulse = 1 + warn * 0.14
                 + Math.sin((ctx.time ?? 0) * 6 + this.mesh.position.z) * 0.03 * warn;
-            this.mesh.scale.set(2.0 * pulse, 7.6, 1);
+            this.mesh.scale.set(2.0 * pulse, 6.4, 1);
+            // Passou o jogador, desvanece antes de encostar na
+            // câmera (5,75 m atrás dele): sem isso o billboard
+            // cruza o plano da câmera e vira cortina rosa cobrindo
+            // metade da tela (prova anterior). AABB intacto — a
+            // colisão já ficou para trás quando o fade começa.
+            const fade = _cameraFade(dist);
+            this.mesh.material.opacity = fade;
+            this.mesh.visible = fade > 0.01;
             this.mesh.position.x = this._baseX
                 + (warn > 0.55
                     ? Math.sin((ctx.time ?? 0) * 48 + this.mesh.position.z) * 0.03 * warn
                     : 0);
             this._shadow.position.set(this._baseX, this._groundY + 0.05, this.mesh.position.z);
-            const s = 0.8 + warn * 1.0;
+            const s = 0.55 + warn * 0.65;
             this._shadow.scale.set(s, s, 1);
-            this._shadow.material.opacity = 0.15 + warn * 0.40;
+            this._shadow.material.opacity = (0.15 + warn * 0.40) * fade;
             this.mesh.material.color.setHex(0xffffff);
         } else if (this._biome === 'boca' && ctx.chew) {
             const { amount, warning } = ctx.chew;
@@ -265,11 +291,15 @@ class MuscleWaveObstacle {
             this.mesh.material.map = getEsofagoSceneTexture('peristalticWave');
             this.mesh.center.set(0.5, 0.72);
             this.mesh.scale.set(3.7, 2.0, 1);
+            this.mesh.material.alphaTest = 0.02;
+            this.mesh.material.opacity = 1;
         } else {
             const def = getObstacleDef(variant);
             this.mesh.material.map = getObstacleTexture(variant);
             this.mesh.center.set(0.5, 0.5);
             this.mesh.scale.set(def.spriteW, def.spriteH, 1);
+            this.mesh.material.alphaTest = 0.5;
+            this.mesh.material.opacity = 1;
         }
         this._shadow.visible = variant === 'peristalticWave';
     }
@@ -306,7 +336,10 @@ class MuscleWaveObstacle {
             this._shadow.position.set(this._baseX, this._groundY + 0.05, this.mesh.position.z);
             const s = 1.1 + warn * 1.5;
             this._shadow.scale.set(s * 1.5, s * 0.7, 1);
-            this._shadow.material.opacity = 0.12 + warn * 0.38;
+            const fade = _cameraFade(dist);
+            this.mesh.material.opacity = fade;
+            this.mesh.visible = fade > 0.01;
+            this._shadow.material.opacity = (0.12 + warn * 0.38) * fade;
         }
         this._sync();
     }
@@ -552,11 +585,15 @@ class WallObstacle {
             this.mesh.material.map = getEsofagoSceneTexture('tissueWall');
             this.mesh.center.set(0.5, 0.5);
             this.mesh.scale.set(1.9, 2.9, 1);
+            this.mesh.material.alphaTest = 0.02;
+            this.mesh.material.opacity = 1;
         } else {
             const def = getObstacleDef('wall');
             this.mesh.material.map = getObstacleTexture('wall');
             this.mesh.center.set(0.5, 0.5);
             this.mesh.scale.set(def.spriteW, def.spriteH, 1);
+            this.mesh.material.alphaTest = 0.5;
+            this.mesh.material.opacity = 1;
         }
     }
     activate(pos, ctx = {}) {
@@ -573,6 +610,13 @@ class WallObstacle {
         if (ctx.biome && ctx.biome !== this._biome) {
             this._biome = ctx.biome;
             this._applyVariant(this._biome);
+        }
+        if (this._variant === 'tissueWall') {
+            const dist = this.mesh.position.z
+                - (ctx.playerZ ?? this.mesh.position.z - 30);
+            const fade = _cameraFade(dist);
+            this.mesh.material.opacity = fade;
+            this.mesh.visible = fade > 0.01;
         }
         this._sync();
     }

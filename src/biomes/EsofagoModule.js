@@ -150,18 +150,38 @@ export class EsofagoModule {
                 const sinA = Math.sin(ang);
                 const cosA = Math.cos(ang);
                 // Irregularidade orgânica presa ao mundo (assimétrica:
-                // esquerda ≠ direita) + estreitamento da crista com
-                // deformação por ângulo (nunca anel perfeito) + ciclo
-                // de contração apertando o túnel inteiro.
+                // esquerda ≠ direita) + crista peristáltica QUEBRADA
+                // por ângulo (correção da auditoria 2026-12-17: nada
+                // de anel/espiral concêntrica) — a fase da crista
+                // desloca forte com o ângulo e a amplitude some em
+                // setores inteiros da volta, então a contração viaja
+                // como onda diagonal irregular, nunca como alvo.
+                // Cristas LONGITUDINAIS presas ao mundo reforçam a
+                // direção da viagem e quebram a concentricidade.
+                const crestSector = 0.20 + 0.80 * Math.pow(
+                    Math.abs(Math.sin(ang * 1.5 + 1.1
+                        + Math.sin(wz * 0.05) * 0.8)), 1.5);
                 const crest = Math.pow(
-                    Math.max(0, Math.sin(crestPhase + Math.sin(ang * 2 + 0.6) * 0.35)),
+                    Math.max(0, Math.sin(crestPhase
+                        + Math.sin(ang * 2 + 0.6) * 1.15
+                        + Math.sin(ang * 5 - 0.8) * 0.40)),
                     3,
-                );
-                const radius = taper
+                ) * crestSector;
+                const longRidge = Math.sin(ang * 9
+                    + Math.sin(wz * 0.16) * 1.4 + Math.sin(ang * 3) * 0.8) * 0.020
+                    + Math.sin(ang * 15 - wz * 0.05 + 1.9) * 0.009;
+                // Guarda perto da câmera + piso de raio (iteração da
+                // prova): a contração nunca estreita o trecho ao
+                // redor da câmera/jogador nem invade a pista — o
+                // aperto acontece à frente, visível como onda, e o
+                // raio jamais cai abaixo de 90% do nominal.
+                const nearGuard = smooth((localZ - 2) / 16);
+                const radius = Math.max(0.90, taper
                     * (1 + Math.sin(wz * 0.31 + ang * 3) * 0.035
                         + Math.sin(wz * 0.13 - ang * 2 + 1.7) * 0.025
-                        - crest * 0.055
-                        - amount * 0.045);
+                        + longRidge
+                        - crest * 0.036 * nearGuard
+                        - amount * 0.035 * nearGuard));
                 pos[i * 3] = cx + sinA * EsofagoModule.RADIUS_X * radius;
                 pos[i * 3 + 1] = ey + EsofagoModule.CENTER_Y
                     + cosA * EsofagoModule.RADIUS_Y * radius;
@@ -382,7 +402,14 @@ export class EsofagoModule {
                 new THREE.PlaneGeometry(1, 1),
                 new THREE.MeshBasicMaterial({
                     map: getEsofagoSceneTexture(`foodChunk${v}`),
-                    alphaTest: 0.5,
+                    // Decoração leve (auditoria 2026-12-17): pequena,
+                    // translúcida e sem profundidade — nunca lê como
+                    // obstáculo sólido que mata. Sem colisão, como
+                    // sempre foi.
+                    transparent: true,
+                    opacity: 0.52,
+                    alphaTest: 0.08,
+                    depthWrite: false,
                     fog: false,
                     side: THREE.DoubleSide,
                 }),
@@ -396,12 +423,22 @@ export class EsofagoModule {
         }
         this._foodData = [];
         for (let i = 0; i < FOOD_COUNT; i++) {
+            // Fora da altura/centro das faixas: a maioria junto às
+            // paredes, o resto alto junto ao teto — decoração nas
+            // bordas do túnel, nunca no caminho de leitura do
+            // jogador (auditoria 2026-12-17).
+            const nearWall = hash(i * 17.9) < 0.72;
+            const side = hash(i * 19.3) > 0.5 ? 1 : -1;
             this._foodData.push({
-                x: -3.4 + hash(i * 3.9) * 6.8,
-                y: 0.8 + hash(i * 5.1) * 2.9,
+                x: nearWall
+                    ? side * (3.0 + hash(i * 3.9) * 1.7)
+                    : (hash(i * 3.9) - 0.5) * 3.4,
+                y: nearWall
+                    ? 1.3 + hash(i * 5.1) * 3.4
+                    : 4.3 + hash(i * 5.1) * 1.3,
                 zOff: hash(i * 7.3) * 175,
                 phase: hash(i * 9.7) * TAU,
-                size: 0.34 + hash(i * 11.3) * 0.38,
+                size: 0.15 + hash(i * 11.3) * 0.16,
                 spin: (hash(i * 13.7) - 0.5) * 0.9,
             });
         }
@@ -472,7 +509,7 @@ export class EsofagoModule {
         for (let i = 0; i < this._wallFoldData.length; i++) {
             const d = this._wallFoldData[i];
             const variant = i % 2;
-            const z = playerZ - 3 + wrap(d.offset - playerZ, this._wallFoldSpan);
+            const z = playerZ + 2 + wrap(d.offset - playerZ, this._wallFoldSpan);
             // Centro embutido na parede: a silhueta sobrepõe a parede
             // atrás dela, sem ilha flutuante separada do tecido.
             const wallX = EsofagoModule.RADIUS_X
@@ -525,7 +562,7 @@ export class EsofagoModule {
         const dummy = this._dummy;
         for (let i = 0; i < this._streakData.length; i++) {
             const d = this._streakData[i];
-            const z = playerZ - 3 + wrap(d.offset - playerZ, this._streakSpan);
+            const z = playerZ + 2 + wrap(d.offset - playerZ, this._streakSpan);
             const wallX = EsofagoModule.RADIUS_X
                 * Math.sqrt(Math.max(0.05,
                     1 - ((d.y - EsofagoModule.CENTER_Y) / EsofagoModule.RADIUS_Y) ** 2));
