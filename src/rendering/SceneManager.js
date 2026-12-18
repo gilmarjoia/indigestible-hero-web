@@ -640,12 +640,29 @@ trackElevationY(pz) + 2.05 + camLift
             for (const biome of [tr.from, tr.to]) {
                 this._updateBiomeScenery(biome, playerZ, dt, speed);
             }
-            // Passagem orgânica some atrás do jogador; a moldura
-            // da mandíbula da Boca desvanece ao sair dela.
+            // Passagem orgânica: o esfíncter ABRE ao aproximar
+            // (dobras afastam radialmente do centro, como músculo
+            // relaxando) e desvanece logo ao cruzar — some ANTES
+            // de encostar na câmera (que vem ~5,75 m atrás do
+            // jogador), para os gomos não voltarem grandes nos
+            // cantos inferiores competindo com a fase nova.
+            // A moldura da mandíbula da Boca desvanece ao sair dela.
             const past = playerZ - tr.boundaryZ;
-            const gateFade = past <= 2 ? 1
-                : Math.max(0, 1 - (past - 2) / 6);
-            for (const m of this._gateMats) m.opacity = gateFade;
+            const openRaw = Math.min(1, Math.max(0, (past + 8) / 10));
+            const open = openRaw * openRaw * (3 - 2 * openRaw);
+            for (const rec of this._gateParts) {
+                rec.mesh.position.set(
+                    rec.base.x + rec.dir.x * open * rec.openDist,
+                    rec.base.y + rec.dir.y * open * rec.openDist,
+                    rec.base.z,
+                );
+            }
+            const gateFade = past <= -0.5 ? 1
+                : Math.max(0, 1 - (past + 0.5) / 3);
+            for (const m of this._gateMats) {
+                m.opacity = gateFade;
+                m.depthWrite = gateFade >= 1;
+            }
             this._gate.visible = gateFade > 0;
             if (tr.frameMats.length) {
                 const frameFade = past <= 0 ? 1
@@ -802,78 +819,208 @@ trackElevationY(pz) + 2.05 + camLift
         return a + (b - a) * this._transitionProgress(playerZ);
     }
 
+    /**
+     * Textura pixel de TECIDO MUSCULAR da passagem, desenhada em
+     * runtime como dados (canvas 32×32 ampliado, NearestFilter):
+     * dobras onduladas, manchas em blocos, sombra roxa e brilho
+     * úmido. A paleta é da família de tecido do bioma vizinho —
+     * nunca o tile de parede genérico (o do Estômago é
+     * laranja-marrom e fazia os gomos lerem como pedras/cocos).
+     */
+    _gateTissueTexture(palette, seed) {
+        const S = 32;
+        const canvas = document.createElement('canvas');
+        canvas.width = S; canvas.height = S;
+        const ctx = canvas.getContext('2d');
+        for (let y = 0; y < S; y++) {
+            for (let x = 0; x < S; x++) {
+                // Dobras: bandas onduladas + ruído em blocos 3×3.
+                const fold = Math.sin((x + Math.sin(y * 0.55 + seed) * 2.2)
+                    * 1.15 + seed * 3.1);
+                const block = decorHash(
+                    Math.floor(x / 2) * 17.3 + Math.floor(y / 2) * 29.7
+                    + seed * 101.3);
+                const tone = fold * 0.5 + (block - 0.5) * 0.9;
+                let color = palette[1];
+                if (tone < -0.45) color = palette[0];
+                else if (tone > 0.78) color = palette[3];
+                else if (tone > 0.42) color = palette[2];
+                // Brilho úmido esparso, em cluster curto.
+                if (block > 0.96 && fold > 0.3) color = palette[4];
+                ctx.fillStyle = color;
+                ctx.fillRect(x, y, 1, 1);
+            }
+        }
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.magFilter = THREE.NearestFilter;
+        tex.minFilter = THREE.NearestFilter;
+        tex.generateMipmaps = false;
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.colorSpace = THREE.SRGBColorSpace;
+        return tex;
+    }
+
+    /** Paleta de tecido da passagem por bioma vizinho. */
+    static GATE_TISSUE = {
+        boca: ['#6E0A24', '#A81634', '#D12A4E', '#F0566E', '#FFB3C1'],
+        esofago: ['#560A24', '#8A102C', '#B81E3E', '#D63A50', '#FF9A7A'],
+        estomago: ['#5E0B1E', '#8E1428', '#B91C2E', '#D63A2F', '#FF9A5C'],
+        intestino_delgado: ['#6E1A45', '#A82A63', '#D94F86', '#F080B0', '#FFC4D6'],
+        intestino_grosso: ['#4A1F33', '#7E2F4A', '#A8485E', '#7FBF62', '#D8F5A0'],
+        saida: ['#7A4250', '#B06A72', '#D9A0A0', '#F2D5C4', '#FFF3D6'],
+    };
+
     /** Passagem orgânica (esfíncter de tecido) da fronteira. */
     _buildPassageGate() {
         this._gate = new THREE.Group();
         this._gate.visible = false;
-        // Textura pixel de tecido nos gomos (tile de parede de
-        // cada bioma, trocado em _showPassageGate): sem ela os
-        // gomos liam como pedras lisas fora do estilo do jogo.
-        this._gateMats = [0xffffff, 0xffffff, 0x9a7b84].map(color =>
-            new THREE.MeshBasicMaterial({ color }));
-        for (const m of this._gateMats) {
-            m.transparent = true;
-            m.opacity = 1;
-            m.depthWrite = true;
+        this._gateParts = [];
+        // Três variantes de tecido: lado de origem, lado de
+        // destino e lábio interno mais escuro. As texturas são
+        // trocadas em _showPassageGate conforme os biomas.
+        this._gateMats = [0, 1, 2].map(() => new THREE.MeshBasicMaterial({
+            color: 0xffffff, transparent: true, opacity: 1,
+            depthWrite: true, side: THREE.DoubleSide,
+        }));
+
+        const CY = 2.7; // centro vertical da abertura
+        const addPart = (mesh, dirX, dirY, openDist) => {
+            const len = Math.hypot(dirX, dirY) || 1;
+            this._gateParts.push({
+                mesh,
+                base: mesh.position.clone(),
+                dir: { x: dirX / len, y: dirY / len },
+                openDist,
+            });
+            this._gate.add(mesh);
+        };
+
+        // Fundo contínuo do esfíncter: anel elíptico irregular
+        // atrás das dobras, para não haver vão entre gomos nem
+        // silhueta de pedras separadas — é uma parede de tecido
+        // com abertura, não um colar de esferas.
+        {
+            const SEG = 72;
+            const positions = [];
+            const uvs = [];
+            const indices = [];
+            for (let i = 0; i <= SEG; i++) {
+                const ang = (i / SEG) * Math.PI * 2;
+                const wob = 1 + (decorHash(i * 2.9) - 0.5) * 0.10
+                    + Math.sin(ang * 3 + 1.3) * 0.035;
+                const cos = Math.cos(ang); const sin = Math.sin(ang);
+                // Borda interna (abertura) e externa (some na parede).
+                positions.push(cos * 4.55 * wob, CY + sin * 2.95 * wob, -0.85);
+                positions.push(cos * 7.6 * wob, CY + sin * 5.4 * wob, -1.35);
+                uvs.push(i / SEG * 10, 0, i / SEG * 10, 1.6);
+                if (i < SEG) {
+                    const a = i * 2;
+                    indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+                }
+            }
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position',
+                new THREE.Float32BufferAttribute(positions, 3));
+            geo.setAttribute('uv',
+                new THREE.Float32BufferAttribute(uvs, 2));
+            geo.setIndex(indices);
+            const backing = new THREE.Mesh(geo, this._gateMats[2]);
+            addPart(backing, 0, 0, 0);
         }
-        // Anel de gomos irregulares (assimétrico, sem ritmo nem
-        // espelhamento): lê como esfíncter/passagem de tecido,
-        // não como portal geométrico.
-        const blobGeo = new THREE.SphereGeometry(1, 10, 8);
-        const N = 30;
-        for (let i = 0; i < N; i++) {
-            const ang = (i / N) * Math.PI * 2
-                + (decorHash(i * 3.1) - 0.5) * 0.16;
-            const rx = 5.65 + (decorHash(i * 5.7) - 0.5) * 0.7;
-            const ry = 3.65 + (decorHash(i * 7.9) - 0.5) * 0.55;
-            const blob = new THREE.Mesh(blobGeo, this._gateMats[i % 3]);
-            blob.position.set(
-                Math.cos(ang) * rx,
-                2.7 + Math.sin(ang) * ry,
-                (decorHash(i * 9.3) - 0.5) * 1.1,
-            );
-            const s = 0.52 + decorHash(i * 4.9) * 0.42;
-            blob.scale.set(s * 1.25, s, s * 1.5);
-            blob.rotation.set(
-                decorHash(i * 6.3) * 0.8, decorHash(i * 8.1) * 0.8, ang);
-            this._gate.add(blob);
-        }
-        // Lábio interno do esfíncter.
+
+        // Dobras musculares sobrepostas e alongadas no sentido
+        // tangencial (como feixes do esfíncter), com tamanho,
+        // profundidade e ângulo irregulares — sem ritmo de anel
+        // de pedras. Duas fileiras: externa maior e interna menor
+        // convergindo para a abertura.
+        const foldGeo = new THREE.SphereGeometry(1, 12, 9);
+        const rows = [
+            { n: 30, rx: 5.75, ry: 3.75, len: 1.9, thick: 0.64, z: -0.25 },
+            { n: 26, rx: 5.05, ry: 3.25, len: 1.55, thick: 0.52, z: 0.22 },
+        ];
+        rows.forEach((row, rowIdx) => {
+            for (let i = 0; i < row.n; i++) {
+                const ang = (i / row.n) * Math.PI * 2
+                    + (decorHash(i * 3.1 + rowIdx * 40) - 0.5) * 0.14
+                    + rowIdx * 0.13;
+                const rx = row.rx + (decorHash(i * 5.7 + rowIdx) - 0.5) * 0.55;
+                const ry = row.ry + (decorHash(i * 7.9 + rowIdx) - 0.5) * 0.42;
+                const fold = new THREE.Mesh(
+                    foldGeo, this._gateMats[(i + rowIdx) % 2]);
+                fold.position.set(
+                    Math.cos(ang) * rx,
+                    CY + Math.sin(ang) * ry,
+                    row.z + (decorHash(i * 9.3 + rowIdx) - 0.5) * 0.55,
+                );
+                const len = row.len * (0.82 + decorHash(i * 4.9) * 0.45);
+                const thick = row.thick * (0.85 + decorHash(i * 6.7) * 0.4);
+                fold.scale.set(len, thick, thick * 1.25);
+                // Eixo longo tangencial à abertura, com torção leve.
+                fold.rotation.set(
+                    (decorHash(i * 6.3) - 0.5) * 0.5,
+                    (decorHash(i * 8.1) - 0.5) * 0.5,
+                    ang + Math.PI / 2 + (decorHash(i * 3.7) - 0.5) * 0.35,
+                );
+                addPart(fold, Math.cos(ang), Math.sin(ang),
+                    rowIdx === 0 ? 1.15 : 1.55);
+            }
+        });
+
+        // Lábio interno do esfíncter: toro achatado de tecido
+        // escuro marcando a borda da abertura.
         const lip = new THREE.Mesh(
-            new THREE.TorusGeometry(5.15, 0.38, 8, 28),
+            new THREE.TorusGeometry(4.85, 0.34, 8, 36),
             this._gateMats[2],
         );
-        lip.position.y = 2.7;
-        lip.scale.set(1.08, 0.72, 1);
-        this._gate.add(lip);
-        // Fios de muco pendurados no topo da passagem.
-        const strandGeo = new THREE.ConeGeometry(0.14, 1.5, 6);
-        for (let i = 0; i < 7; i++) {
+        lip.position.set(0, CY, 0.28);
+        lip.scale.set(1.02, 0.66, 1);
+        addPart(lip, 0, 0, 0);
+
+        // Fios de muco pendurados no topo, fora do centro da
+        // abertura (não viram pilar na vista do destino).
+        const strandGeo = new THREE.ConeGeometry(0.11, 1.25, 6);
+        for (const sx of [-3.3, -2.0, 2.0, 3.3]) {
             const strand = new THREE.Mesh(strandGeo, this._gateMats[1]);
             strand.position.set(
-                -3.4 + i * 1.15 + (decorHash(i * 11.3) - 0.5) * 0.5,
-                5.7 - Math.abs(i - 3) * 0.22,
-                (decorHash(i * 13.7) - 0.5) * 0.8,
+                sx + (decorHash(sx * 11.3) - 0.5) * 0.4,
+                5.55 - Math.abs(sx) * 0.16,
+                (decorHash(sx * 13.7) - 0.5) * 0.6,
             );
             strand.rotation.x = Math.PI;
-            strand.scale.y = 0.7 + decorHash(i * 15.1) * 0.8;
-            this._gate.add(strand);
+            strand.scale.y = 0.75 + decorHash(sx * 15.1) * 0.6;
+            addPart(strand, Math.sign(sx), 0.55, 1.3);
         }
         this.scene.add(this._gate);
     }
 
     _showPassageGate(from, to, boundaryZ) {
-        // Gomos alternam a cor de tecido dos dois biomas: a
-        // passagem pertence aos dois lados da fronteira.
-        const texFrom = getTileTexture(from, 'wall').clone();
-        texFrom.repeat.set(2, 2); texFrom.needsUpdate = true;
-        const texTo = getTileTexture(to, 'wall').clone();
-        texTo.repeat.set(2, 2); texTo.needsUpdate = true;
+        // Tecido dos dois lados da fronteira, na família de cor
+        // de cada bioma vizinho; lábio/fundo mais escuros.
+        const palFrom = SceneManager.GATE_TISSUE[from]
+            || SceneManager.GATE_TISSUE.boca;
+        const palTo = SceneManager.GATE_TISSUE[to]
+            || SceneManager.GATE_TISSUE.boca;
+        const texFrom = this._gateTissueTexture(palFrom, 1);
+        texFrom.repeat.set(3, 2);
+        const texTo = this._gateTissueTexture(palTo, 2);
+        texTo.repeat.set(3, 2);
+        const texLip = this._gateTissueTexture(
+            [palFrom[0], palFrom[1], palFrom[2], palTo[2], palTo[3]], 3);
+        texLip.repeat.set(3, 1);
         this._gateMats[0].map = texFrom;
         this._gateMats[1].map = texTo;
-        this._gateMats[2].map = texFrom;
-        for (const m of this._gateMats) m.needsUpdate = true;
-        for (const m of this._gateMats) m.opacity = 1;
+        this._gateMats[2].map = texLip;
+        for (const m of this._gateMats) {
+            m.opacity = 1;
+            m.depthWrite = true;
+            m.needsUpdate = true;
+        }
+        // Dobras de volta à posição fechada (a abertura é
+        // animada em updateTunnel conforme a aproximação).
+        for (const rec of this._gateParts) {
+            rec.mesh.position.copy(rec.base);
+        }
         this._gate.position.set(
             trackCenterX(boundaryZ),
             trackElevationY(boundaryZ),

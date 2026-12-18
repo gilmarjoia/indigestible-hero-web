@@ -174,6 +174,7 @@ async function init() {
             // No Estômago quem garante é a plataforma de entrada
             // longa, mesmo cruzando no ar.
             chunks.setSafeWindow(player.position.z, SAFE_WINDOW_METERS);
+            chunks.setGateClearWindow(player.position.z);
             if (biome !== 'estomago') player.ensureSafeLanding();
         }
         audio.playSFX('biome');
@@ -217,6 +218,9 @@ async function init() {
                 if (scn.prepareTransition(
                     gm.nextBiome, boundaryZ, player.position.z)) {
                     chunks.setSafeWindow(boundaryZ, SAFE_WINDOW_METERS);
+                    // Vista livre pela passagem: sem obstáculo
+                    // alto/pendurado nos metros finais.
+                    chunks.setGateClearWindow(boundaryZ);
                     preparedForBiome = gm.nextBiome;
                 }
             }

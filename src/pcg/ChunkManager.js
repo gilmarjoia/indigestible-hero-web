@@ -55,6 +55,13 @@ export class ChunkManager {
         // colide (nem nasce) antes deste z. Ver setSafeWindow.
         this._safeUntilZ = -Infinity;
         this._safeFromZ = -Infinity;
+        // Janela de abertura da passagem: nenhum obstáculo ALTO
+        // ou pendurado nos metros finais antes da fronteira, para
+        // o destino ficar visível e livre através do esfíncter
+        // (auditoria 2026-12-18: dobra pendurada lia como pilar
+        // bloqueando o centro da abertura). Ver setGateClearWindow.
+        this._gateClearFromZ = -Infinity;
+        this._gateClearUntilZ = -Infinity;
 
         this._spawnPos = new THREE.Vector3(); // reutilizado no spawn
     }
@@ -87,6 +94,43 @@ export class ChunkManager {
     /** Fim (z) da janela de segurança atual — sonda de verificação. */
     get safeUntilZ() { return this._safeUntilZ; }
 
+    /**
+     * Abertura da passagem livre: nos últimos `before` metros
+     * antes da fronteira, obstáculos altos/pendurados (dobra,
+     * dente, parede, vilosidade, gêiser, detrito caindo, gás)
+     * são removidos e nenhum novo nasce — o jogador vê o destino
+     * através do esfíncter sem um pilar no centro da abertura.
+     * Obstáculos baixos (onda, poça, barreira, bactéria) e
+     * moedas continuam: não é um trecho vazio, é só a vista
+     * desobstruída. Chamado no preparo da transição (~34 m
+     * antes), quando os removidos ainda estão longe.
+     */
+    setGateClearWindow(boundaryZ, before = 16) {
+        this._gateClearFromZ = boundaryZ - before;
+        this._gateClearUntilZ = boundaryZ;
+        this._obstaclePools.forEach(pool => {
+            pool.forEachActive(obs => {
+                const z = obs.mesh.position.z;
+                if (ChunkManager.TALL_TYPES.has(obs._chunkType)
+                    && z >= this._gateClearFromZ
+                    && z < this._gateClearUntilZ) {
+                    obs._safeCleared = true;
+                    obs.mesh.visible = false;
+                }
+            });
+        });
+    }
+
+    /** Tipos altos/pendurados que bloqueiam a vista da passagem. */
+    static TALL_TYPES = new Set([
+        'tooth', 'wall', 'villus', 'acidJet', 'foodDebris', 'gasBurst',
+    ]);
+
+    /** Janela de abertura atual — sonda de verificação. */
+    get gateClearWindow() {
+        return { fromZ: this._gateClearFromZ, untilZ: this._gateClearUntilZ };
+    }
+
     /** Pool do tipo (criado sob demanda, 8 instâncias pré-alocadas). */
     _obstaclePoolFor(type) {
         let pool = this._obstaclePools.get(type);
@@ -112,6 +156,8 @@ export class ChunkManager {
         // é marcada em setSafeWindow a cada fronteira).
         this._safeFromZ = startZ - 2;
         this._safeUntilZ = startZ + 18;
+        this._gateClearFromZ = -Infinity;
+        this._gateClearUntilZ = -Infinity;
 
         // Pre-spawn initial chunks
         for (let i = 0; i < ACTIVE_CHUNKS; i++) {
@@ -282,6 +328,12 @@ export class ChunkManager {
             // dela (moedas continuam — indicam o caminho).
             const oz = startZ + o.z;
             if (oz >= this._safeFromZ && oz < this._safeUntilZ) continue;
+            // Abertura da passagem: obstáculo alto não nasce nos
+            // metros finais antes da fronteira (ver
+            // setGateClearWindow); baixos e moedas continuam.
+            if (ChunkManager.TALL_TYPES.has(o.type || 'generic')
+                && oz >= this._gateClearFromZ
+                && oz < this._gateClearUntilZ) continue;
             const obs = this._obstaclePoolFor(o.type || 'generic').acquire();
             obs._chunkType = o.type || 'generic';
             obs._safeCleared = false;
