@@ -123,6 +123,19 @@ export class SceneManager {
         this.estomagoModule = new EstomagoModule(this.scene);
         this._applyCameraAspect(this.camera.aspect);
 
+        // Transição suave entre fases: o próximo bioma é
+        // pré-ativado à frente da fronteira e os dois cenários são
+        // costurados por planos de clipping do MUNDO (anterior
+        // atrás da costura, próximo à frente), com uma passagem
+        // orgânica (esfíncter de tecido) marcando a fronteira e
+        // fog/fundo/luz/câmera interpolando ao longo da travessia.
+        // Nada de plano preso à câmera nem corte seco de cenário.
+        if (renderer?.renderer) {
+            renderer.renderer.localClippingEnabled = true;
+        }
+        this._transition = null;
+        this._buildPassageGate();
+
         this.setBiome('boca');
 
         window.addEventListener('resize', () => this._onResize());
@@ -474,8 +487,8 @@ export class SceneManager {
     }
 
     /** Recicla itens de decoração que ficaram para trás. */
-    _wrapDecor(playerZ) {
-        const group = this._decorGroups[this._currentBiome];
+    _wrapDecor(playerZ, biome = this._currentBiome) {
+        const group = this._decorGroups[biome];
         if (!group) return;
         for (const m of group.children) {
             if (m === this._villi || m === this._exitDisc) continue;
@@ -487,9 +500,9 @@ export class SceneManager {
             }
         }
         // Vilosidades (instanciadas): recalcula matrizes com wrap.
-        if (this._currentBiome === 'intestino_delgado') this._updateVilli(playerZ);
+        if (biome === 'intestino_delgado') this._updateVilli(playerZ);
         // Disco da Saída: sempre 170 m à frente.
-        if (this._currentBiome === 'saida' && this._exitDisc) {
+        if (biome === 'saida' && this._exitDisc) {
             this._exitDisc.position.z = playerZ + 170;
             this._exitDisc.position.x = trackCenterX(playerZ + 170);
             this._exitDisc.position.y = 1 + trackElevationY(playerZ + 170);
@@ -536,8 +549,9 @@ export class SceneManager {
         // pista parecer sempre reta em frente ao jogador.
         const centerHere = trackCenterX(pz);
         // Estômago: câmera mais alta para ler plataformas/ácido e
-        // não ficar atrás da plataforma em primeiro plano.
-        const camLift = this._currentBiome === 'estomago' ? 0.95 : 0;
+        // não ficar atrás da plataforma em primeiro plano. Na
+        // transição o lift interpola (sem salto de câmera).
+        const camLift = this._biomeCamLift(pz);
         const desiredPos = new THREE.Vector3(
             centerHere - (centerHere - trackCenterX(pz - 8)) * 0.30
                 + laneOffset * 0.35,
@@ -559,7 +573,7 @@ trackElevationY(pz) + 2.05 + camLift
             // inteiro jogava o grão para fora do quadro na subida.
             trackElevationY(pz)
                 + (trackElevationY(lookZ) - trackElevationY(pz)) * 0.45 + 1.0
-                + (this._currentBiome === 'estomago' ? 0.25 : 0),
+                + this._biomeCamLift(pz) * 0.26,
             lookZ,
         );
         this.camera.lookAt(lookAt);
@@ -577,6 +591,29 @@ trackElevationY(pz) + 2.05 + camLift
         );
     }
 
+    /** Atualiza o cenário de UM bioma (módulo próprio ou genérico). */
+    _updateBiomeScenery(biome, playerZ, dt, speed) {
+        if (biome === 'boca') {
+            this.bocaModule.update(playerZ, dt, speed);
+        } else if (biome === 'esofago') {
+            this.esofagoModule.update(playerZ, dt, speed);
+        } else if (biome === 'estomago') {
+            this.estomagoModule.update(playerZ, dt, speed);
+        } else {
+            // Chão genérico deformado pelo traçado (curva + morro);
+            // o tile de pixel rola com a distância para o padrão
+            // ficar travado no mundo. Sinal negativo: com o plano
+            // em playerZ+100 e uv.y invertido pela rotação, é ele
+            // que trava o padrão; o positivo rolava a ~2×.
+            this.track.position.z = playerZ + 100;
+            this._deformTrack(playerZ);
+            this.tongueGroove.position.z = playerZ + 100;
+            this._floorTex.offset.y = (-(playerZ + 100) / FLOOR_TILE_WORLD) % 1;
+            this._updateRings(playerZ);
+            this._updatePapillae(playerZ);
+        }
+    }
+
     /** Advance tunnel/track/rings/decor to follow player. */
     updateTunnel(playerZ, dt = 0, speed = 8) {
         this._playerZ = playerZ;
@@ -590,36 +627,43 @@ trackElevationY(pz) + 2.05 + camLift
         this._tunnelTex.offset.y = (this.tunnel.position.z
             / (this._currentBiome === 'boca' ? 400 / 36 : TUNNEL_TILE_WORLD)) % 1;
 
-        if (this._currentBiome === 'boca') {
-            // Boca: o módulo próprio cuida da língua, dos dentes e da
-            // saliva; o cenário genérico (chão/anéis/papilas) fica
-            // escondido e nem é atualizado (fluidez).
-            this.bocaModule.update(playerZ, dt, speed);
-        } else if (this._currentBiome === 'esofago') {
-            // Esôfago: túnel muscular + pista de tecido do módulo
-            // próprio; cenário genérico escondido e não atualizado.
-            this.esofagoModule.update(playerZ, dt, speed);
-        } else if (this._currentBiome === 'estomago') {
-            // Estômago: câmara + lago de ácido + plataformas do
-            // módulo próprio; cenário genérico escondido.
-            this.estomagoModule.update(playerZ, dt, speed);
+        if (this._transition) {
+            // Travessia: os DOIS cenários vivem e avançam como
+            // geometria do mundo, costurados na fronteira pelos
+            // planos de clipping (ver prepareTransition). Fog,
+            // fundo, luzes e lift de câmera interpolam pela
+            // distância percorrida na janela da transição.
+            const tr = this._transition;
+            const t = this._transitionProgress(playerZ);
+            this._applyAtmosphere(
+                this._atmosphere(tr.from), this._atmosphere(tr.to), t);
+            for (const biome of [tr.from, tr.to]) {
+                this._updateBiomeScenery(biome, playerZ, dt, speed);
+            }
+            // Passagem orgânica some atrás do jogador; a moldura
+            // da mandíbula da Boca desvanece ao sair dela.
+            const past = playerZ - tr.boundaryZ;
+            const gateFade = past <= 2 ? 1
+                : Math.max(0, 1 - (past - 2) / 6);
+            for (const m of this._gateMats) m.opacity = gateFade;
+            this._gate.visible = gateFade > 0;
+            if (tr.frameMats.length) {
+                const frameFade = past <= 0 ? 1
+                    : Math.max(0, 1 - past / 14);
+                for (const rec of tr.frameMats) {
+                    rec.mat.opacity = rec.opacity * frameFade;
+                }
+            }
+            this._updateParticles(playerZ);
+            this._wrapDecor(playerZ, tr.from);
+            this._wrapDecor(playerZ, tr.to);
+            if (playerZ >= tr.endZ) this._finishTransition();
         } else {
-            // Chão genérico deformado pelo traçado (curva + morro);
-            // o tile de pixel rola com a distância para o padrão ficar
-            // travado no mundo.
-            this.track.position.z = playerZ + 100;
-            this._deformTrack(playerZ);
-            this.tongueGroove.position.z = playerZ + 100;
-            // Sinal negativo: com o plano em playerZ+100 e uv.y
-            // invertido pela rotação, é ele que trava o padrão no
-            // mundo; o sinal positivo rolava o chão a ~2× a corrida.
-            this._floorTex.offset.y = (-(playerZ + 100) / FLOOR_TILE_WORLD) % 1;
-
-            this._updateRings(playerZ);
-            this._updatePapillae(playerZ);
+            this._updateBiomeScenery(
+                this._currentBiome, playerZ, dt, speed);
+            this._updateParticles(playerZ);
+            this._wrapDecor(playerZ);
         }
-        this._updateParticles(playerZ);
-        this._wrapDecor(playerZ);
 
         // Bolhas flutuando (ácido e gás), sobre a elevação da pista.
         for (const b of this._bobbers) {
@@ -684,37 +728,309 @@ trackElevationY(pz) + 2.05 + camLift
         pos.needsUpdate = true;
     }
 
-    /** Switch biome atmosphere (fog + lights + tunnel/track/ring colors + decor). */
-    setBiome(biome) {
-        this._currentBiome = biome;
+    // ─── Transição suave entre fases ───────────────────────────
+    // Antes a troca era corte seco: cenário, fog, fundo e câmera
+    // trocavam num frame, e cruzar pulando para o Estômago podia
+    // cair direto no ácido (feedback do usuário). Agora:
+    //  1. prepareTransition() é chamado ~2,4 s ANTES da fronteira:
+    //     o próximo bioma nasce à frente, costurado ao atual por
+    //     planos de clipping do mundo na fronteira (anterior atrás,
+    //     próximo à frente) — o jogador VÊ o destino através da
+    //     passagem orgânica e corre até ele, sem corte.
+    //  2. setBiome() na fronteira só troca a lógica (mecânica do
+    //     Estômago liga/desliga); o visual continua costurado.
+    //  3. Fog/fundo/luzes/lift de câmera interpolam pela distância
+    //     de 34 m antes até 20 m depois da fronteira.
+    //  4. _finishTransition() desfaz clipping/passagem e desliga
+    //     o bioma anterior. Geometria real do mundo o tempo todo:
+    //     nada preso à câmera, sem shader de fluxo, sem caleidoscópio.
+    static OWN_SCENE = new Set(['boca', 'esofago', 'estomago']);
+    static TRANSITION_BEFORE = 34; // m de aproximação interpolando
+    static TRANSITION_AFTER = 20;  // m depois da fronteira até fechar
+
+    _isOwnScene(biome) { return SceneManager.OWN_SCENE.has(biome); }
+
+    /** Atmosfera alvo de um bioma (fog/fundo/luzes/lift). */
+    _atmosphere(biome) {
+        const colors = BIOME_COLORS[biome] || BIOME_COLORS.boca;
+        const cfg = GAME_CONFIG.biomes[biome] || {};
+        const own = this._isOwnScene(biome);
+        // Fundo = fog escurecido; biomas com cenário próprio têm
+        // fundo quase preto e fog bem leve (fog forte lavava a
+        // paleta pixel art num gradiente suave — direção de arte).
+        const bg = new THREE.Color(colors.fog)
+            .multiplyScalar(own ? 0.18 : 0.55);
+        return {
+            fog: new THREE.Color(colors.fog),
+            bg,
+            density: own ? 0.0055 : 0.01,
+            hemi: new THREE.Color(colors.ambient),
+            ambient: cfg.lightLevel ? cfg.lightLevel * 0.22 : 0.3,
+            exit: biome === 'saida' ? 60 : 0,
+            camLift: biome === 'estomago' ? 0.95 : 0,
+        };
+    }
+
+    _applyAtmosphere(a, b, t) {
+        this.scene.fog.color.copy(a.fog).lerp(b.fog, t);
+        this.scene.background.copy(a.bg).lerp(b.bg, t);
+        this.scene.fog.density = a.density + (b.density - a.density) * t;
+        this.hemiLight.color.copy(a.hemi).lerp(b.hemi, t);
+        this.ambientLight.intensity = a.ambient + (b.ambient - a.ambient) * t;
+        this.dirLight.intensity = 1.2;
+        this.exitLight.intensity = a.exit + (b.exit - a.exit) * t;
+    }
+
+    /** Progresso 0–1 da transição na distância playerZ. */
+    _transitionProgress(playerZ) {
+        const tr = this._transition;
+        if (!tr) return 1;
+        const start = tr.boundaryZ - SceneManager.TRANSITION_BEFORE;
+        const span = SceneManager.TRANSITION_BEFORE
+            + SceneManager.TRANSITION_AFTER;
+        const raw = Math.min(1, Math.max(0, (playerZ - start) / span));
+        return raw * raw * (3 - 2 * raw); // smoothstep
+    }
+
+    /** Lift de câmera do bioma, interpolado na transição. */
+    _biomeCamLift(playerZ) {
+        if (!this._transition) {
+            return this._currentBiome === 'estomago' ? 0.95 : 0;
+        }
+        const a = this._atmosphere(this._transition.from).camLift;
+        const b = this._atmosphere(this._transition.to).camLift;
+        return a + (b - a) * this._transitionProgress(playerZ);
+    }
+
+    /** Passagem orgânica (esfíncter de tecido) da fronteira. */
+    _buildPassageGate() {
+        this._gate = new THREE.Group();
+        this._gate.visible = false;
+        // Textura pixel de tecido nos gomos (tile de parede de
+        // cada bioma, trocado em _showPassageGate): sem ela os
+        // gomos liam como pedras lisas fora do estilo do jogo.
+        this._gateMats = [0xffffff, 0xffffff, 0x9a7b84].map(color =>
+            new THREE.MeshBasicMaterial({ color }));
+        for (const m of this._gateMats) {
+            m.transparent = true;
+            m.opacity = 1;
+            m.depthWrite = true;
+        }
+        // Anel de gomos irregulares (assimétrico, sem ritmo nem
+        // espelhamento): lê como esfíncter/passagem de tecido,
+        // não como portal geométrico.
+        const blobGeo = new THREE.SphereGeometry(1, 10, 8);
+        const N = 30;
+        for (let i = 0; i < N; i++) {
+            const ang = (i / N) * Math.PI * 2
+                + (decorHash(i * 3.1) - 0.5) * 0.16;
+            const rx = 5.65 + (decorHash(i * 5.7) - 0.5) * 0.7;
+            const ry = 3.65 + (decorHash(i * 7.9) - 0.5) * 0.55;
+            const blob = new THREE.Mesh(blobGeo, this._gateMats[i % 3]);
+            blob.position.set(
+                Math.cos(ang) * rx,
+                2.7 + Math.sin(ang) * ry,
+                (decorHash(i * 9.3) - 0.5) * 1.1,
+            );
+            const s = 0.52 + decorHash(i * 4.9) * 0.42;
+            blob.scale.set(s * 1.25, s, s * 1.5);
+            blob.rotation.set(
+                decorHash(i * 6.3) * 0.8, decorHash(i * 8.1) * 0.8, ang);
+            this._gate.add(blob);
+        }
+        // Lábio interno do esfíncter.
+        const lip = new THREE.Mesh(
+            new THREE.TorusGeometry(5.15, 0.38, 8, 28),
+            this._gateMats[2],
+        );
+        lip.position.y = 2.7;
+        lip.scale.set(1.08, 0.72, 1);
+        this._gate.add(lip);
+        // Fios de muco pendurados no topo da passagem.
+        const strandGeo = new THREE.ConeGeometry(0.14, 1.5, 6);
+        for (let i = 0; i < 7; i++) {
+            const strand = new THREE.Mesh(strandGeo, this._gateMats[1]);
+            strand.position.set(
+                -3.4 + i * 1.15 + (decorHash(i * 11.3) - 0.5) * 0.5,
+                5.7 - Math.abs(i - 3) * 0.22,
+                (decorHash(i * 13.7) - 0.5) * 0.8,
+            );
+            strand.rotation.x = Math.PI;
+            strand.scale.y = 0.7 + decorHash(i * 15.1) * 0.8;
+            this._gate.add(strand);
+        }
+        this.scene.add(this._gate);
+    }
+
+    _showPassageGate(from, to, boundaryZ) {
+        // Gomos alternam a cor de tecido dos dois biomas: a
+        // passagem pertence aos dois lados da fronteira.
+        const texFrom = getTileTexture(from, 'wall').clone();
+        texFrom.repeat.set(2, 2); texFrom.needsUpdate = true;
+        const texTo = getTileTexture(to, 'wall').clone();
+        texTo.repeat.set(2, 2); texTo.needsUpdate = true;
+        this._gateMats[0].map = texFrom;
+        this._gateMats[1].map = texTo;
+        this._gateMats[2].map = texFrom;
+        for (const m of this._gateMats) m.needsUpdate = true;
+        for (const m of this._gateMats) m.opacity = 1;
+        this._gate.position.set(
+            trackCenterX(boundaryZ),
+            trackElevationY(boundaryZ),
+            boundaryZ,
+        );
+        this._gate.rotation.set(0, trackHeading(boundaryZ), 0);
+        this._gate.visible = true;
+    }
+
+    /** Objetos de cenário de um bioma (para clipping/visibilidade). */
+    _biomeSceneryObjects(biome) {
+        if (biome === 'boca') return [this.bocaModule.group];
+        if (biome === 'esofago') return [this.esofagoModule.group];
+        if (biome === 'estomago') return [this.estomagoModule.group];
+        return [
+            this.tunnel, this.track, this.rings, this.papillae,
+            this.particles, this._decorGroups[biome],
+        ].filter(Boolean);
+    }
+
+    /** Aplica plano de clipping aos materiais dos objetos. */
+    _clipObjects(objects, plane, clipped) {
+        for (const obj of objects) {
+            obj?.traverse?.(node => {
+                const mats = Array.isArray(node.material)
+                    ? node.material : (node.material ? [node.material] : []);
+                for (const mat of mats) {
+                    if (clipped.some(rec => rec.mat === mat)) continue;
+                    clipped.push({ mat, planes: mat.clippingPlanes });
+                    mat.clippingPlanes = [plane];
+                    mat.needsUpdate = true;
+                }
+            });
+        }
+    }
+
+    _restoreClipping(clipped) {
+        for (const rec of clipped || []) {
+            rec.mat.clippingPlanes = rec.planes;
+            rec.mat.needsUpdate = true;
+        }
+    }
+
+    /**
+     * Pré-ativa o próximo bioma à frente da fronteira estimada.
+     * Chamado pelo main ~2,4 s antes da troca de fase.
+     */
+    prepareTransition(toBiome, boundaryZ, playerZ) {
+        const from = this._currentBiome;
+        if (!toBiome || toBiome === from) return false;
+        if (this._transition?.to === toBiome) return true;
+        if (this._transition) this._finishTransition(true);
+
+        const seamZ = boundaryZ;
+        const clipped = [];
+        const prevPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), seamZ);
+        const nextPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -seamZ);
+        const fromOwn = this._isOwnScene(from);
+        const toOwn = this._isOwnScene(toBiome);
+
+        // Costura: anterior só atrás da fronteira, próximo só à
+        // frente. Genérico→genérico compartilha túnel/chão (um
+        // mesh só): costura só a decoração e troca o tile na
+        // fronteira, com a passagem cobrindo a troca.
+        if (fromOwn || toOwn) {
+            this._clipObjects(this._biomeSceneryObjects(from), prevPlane, clipped);
+            this._clipObjects(this._biomeSceneryObjects(toBiome), nextPlane, clipped);
+        } else {
+            this._clipObjects([this._decorGroups[from]], prevPlane, clipped);
+            this._clipObjects([this._decorGroups[toBiome]], nextPlane, clipped);
+        }
+
+        // Ativa os dois lados. Estômago entra só no visual
+        // (mecânica liga na fronteira); saindo do Estômago a
+        // mecânica continua até a fronteira.
+        if (from === 'boca') this.bocaModule.setActive(true, playerZ);
+        if (from === 'esofago') this.esofagoModule.setActive(true, playerZ);
+        if (from === 'estomago') {
+            this.estomagoModule.setActive(true, playerZ);
+        }
+        if (toBiome === 'boca') this.bocaModule.setActive(true, playerZ);
+        if (toBiome === 'esofago') this.esofagoModule.setActive(true, playerZ);
+        if (toBiome === 'estomago') {
+            this.estomagoModule.setActive(true, boundaryZ, { mechanics: false });
+        }
+        // Cenário genérico visível se algum lado é genérico; tile
+        // do destino já aplicado quando ele é o lado genérico
+        // (o lado anterior próprio está costurado atrás).
+        const genericVisible = !fromOwn || !toOwn;
+        for (const obj of [this.tunnel, this.track, this.rings,
+            this.papillae, this.particles]) {
+            if (obj) obj.visible = genericVisible;
+        }
+        this.tongueGroove.visible = false;
+        this.tonguePapillae.visible = false;
+        if (!toOwn && fromOwn) this._applyBiomeTextures(toBiome);
+        for (const [id, g] of Object.entries(this._decorGroups)) {
+            g.visible = (id === from || id === toBiome)
+                && !this._isOwnScene(id);
+        }
+        this._reseedDecor(playerZ);
+
+        // Moldura da mandíbula da Boca: desvanece depois da
+        // fronteira em vez de sumir num frame.
+        const frameMats = [];
+        if (from === 'boca') {
+            this.bocaModule._frame.visible = true;
+            this.bocaModule._frame.traverse(node => {
+                const mats = Array.isArray(node.material)
+                    ? node.material : (node.material ? [node.material] : []);
+                for (const mat of mats) {
+                    if (frameMats.some(rec => rec.mat === mat)) continue;
+                    frameMats.push({
+                        mat, opacity: mat.opacity,
+                        transparent: mat.transparent,
+                    });
+                    mat.transparent = true;
+                }
+            });
+        }
+
+        this._transition = {
+            from, to: toBiome, boundaryZ, seamZ,
+            endZ: boundaryZ + SceneManager.TRANSITION_AFTER,
+            finalized: false, clipped, frameMats,
+        };
+        this._showPassageGate(from, toBiome, boundaryZ);
+        return true;
+    }
+
+    /** Fecha a transição: desfaz costura/passagem, desliga o anterior. */
+    _finishTransition(immediate = false) {
+        const tr = this._transition;
+        if (!tr) return;
+        this._restoreClipping(tr.clipped);
+        for (const rec of tr.frameMats) {
+            rec.mat.opacity = rec.opacity;
+            rec.mat.transparent = rec.transparent;
+        }
+        this._gate.visible = false;
+        this._transition = null;
+        // Estado final = bioma destino, exatamente como setBiome.
+        this._currentBiome = tr.to;
+        this._applyAtmosphere(
+            this._atmosphere(tr.to), this._atmosphere(tr.to), 0);
+        this._applyBiomeTextures(tr.to);
+        this._applyBiomeVisibility(tr.to);
+        this._reseedDecor(this._playerZ);
+    }
+
+    /** Tiles/cores do cenário genérico para um bioma. */
+    _applyBiomeTextures(biome) {
         const colors = BIOME_COLORS[biome];
         if (!colors) return;
         const cfg = GAME_CONFIG.biomes[biome] || {};
-
-        this.scene.fog.color.setHex(colors.fog);
-        // Fundo = fog escurecido: o túnel some num vermelho profundo.
-        // Boca (correção visual 2026-12-15): fundo quase preto (a
-        // garganta desenhada cuida da profundidade) e fog BEM leve —
-        // o fog forte lavava a paleta pixel art num gradiente suave,
-        // que a direção de arte proíbe. Os outros biomas não mudam.
-        this.scene.background.setHex(colors.fog);
-        // Boca e Esôfago têm cenário próprio desenhado: fundo quase
-        // preto e fog bem leve, para não lavar a paleta pixel art.
-        const ownScene = biome === 'boca' || biome === 'esofago' || biome === 'estomago';
-        this.scene.background.multiplyScalar(ownScene ? 0.18 : 0.55);
-        this.scene.fog.density = ownScene ? 0.0055 : 0.01;
-        this.hemiLight.color.setHex(colors.ambient);
-        this.ambientLight.intensity = cfg.lightLevel ? cfg.lightLevel * 0.22 : 0.3;
-        this.dirLight.intensity = 1.2;
-
-        // Cores do cenário da fase. Chão e túnel usam o TILE DE PIXEL
-        // do bioma (a cor já vem na paleta do tile — o material fica
-        // branco para não tingir duas vezes); anéis e papilas usam a
-        // cor do GameConfig, como antes.
         if (this.tunnelMat) {
             this._tunnelTex = getTileTexture(biome, 'wall');
-            // Boca: tile maior (fibras menos ruidosas, parede da boca);
-            // demais biomas mantêm o repeat original.
             if (biome === 'boca') this._tunnelTex.repeat.set(4, 36);
             else this._tunnelTex.repeat.set(10, 100);
             this.tunnelMat.map = this._tunnelTex;
@@ -727,41 +1043,86 @@ trackElevationY(pz) + 2.05 + camLift
         if (this.ringMat) this.ringMat.color.setHex(cfg.ringColor ?? colors.ambient);
         if (this.papillaMat) {
             this.papillaMat.color.setHex(cfg.floorColor ?? colors.fog);
-            this.papillaMat.color.multiplyScalar(0.65); // papilas mais escuras que o chão
+            this.papillaMat.color.multiplyScalar(0.65);
         }
+    }
 
-        // Boca: o módulo próprio (língua ondulante + mandíbula que
-        // mastiga + saliva) substitui o chão/anéis/papilas genéricos
-        // e a antiga decoração de molares soltos. Nos outros biomas,
-        // o cenário genérico volta exatamente como era.
+    /** Visibilidade/módulos de um único bioma (estado estável). */
+    _applyBiomeVisibility(biome) {
         const isBoca = biome === 'boca';
         const isEsofago = biome === 'esofago';
         const isEstomago = biome === 'estomago';
-        // Na Boca e no Esôfago o túnel genérico some: o cenário é
-        // dos módulos próprios (cavidade da boca / túnel muscular).
-        if (this.tunnel) this.tunnel.visible = !isBoca && !isEsofago && !isEstomago;
-        if (this.track) this.track.visible = !isBoca && !isEsofago && !isEstomago;
-        if (this.rings) this.rings.visible = !isBoca && !isEsofago && !isEstomago;
-        if (this.papillae) this.papillae.visible = !isBoca && !isEsofago && !isEstomago;
-        if (this.tongueGroove) this.tongueGroove.visible = false;
-        if (this.tonguePapillae) this.tonguePapillae.visible = false;
-        // Partículas quadradas genéricas fora da Boca/Esôfago: a
-        // saliva/muco dos módulos já faz esse papel com sprites.
-        if (this.particles) this.particles.visible = !isBoca && !isEsofago && !isEstomago;
+        const generic = !isBoca && !isEsofago && !isEstomago;
+        if (this.tunnel) this.tunnel.visible = generic;
+        if (this.track) this.track.visible = generic;
+        if (this.rings) this.rings.visible = generic;
+        if (this.papillae) this.papillae.visible = generic;
+        this.tongueGroove.visible = false;
+        this.tonguePapillae.visible = false;
+        if (this.particles) this.particles.visible = generic;
         this.bocaModule?.setActive(isBoca, this._playerZ);
         this.esofagoModule?.setActive(isEsofago, this._playerZ);
         this.estomagoModule?.setActive(isEstomago, this._playerZ);
-
-        // Decoração: só o grupo do bioma atual fica visível (os
-        // grupos antigos de Boca/Esôfago foram substituídos pelos
-        // módulos próprios — sem vazamento de dentes no Esôfago).
         for (const [id, g] of Object.entries(this._decorGroups)) {
-            g.visible = id === biome && id !== 'boca' && id !== 'esofago' && id !== 'estomago';
+            g.visible = id === biome && !this._isOwnScene(id);
         }
-        this._reseedDecor(this._playerZ);
+    }
 
-        // Saída: luz branca forte no fim do túnel.
-        this.exitLight.intensity = biome === 'saida' ? 60 : 0;
+    /**
+     * Troca de bioma. Se a transição foi preparada, isto só troca
+     * a LÓGICA na fronteira (mecânica do Estômago liga/desliga) e
+     * o visual costurado continua até fechar atrás do jogador.
+     * Sem preparo (início de corrida, menu), troca imediata como
+     * antes — e desfaz qualquer transição pendente.
+     */
+    setBiome(biome, playerZ = this._playerZ) {
+        if (!BIOME_COLORS[biome]) return;
+        this._playerZ = playerZ;
+        const tr = this._transition;
+        if (tr && tr.to === biome && !tr.finalized) {
+            tr.finalized = true;
+            this._currentBiome = biome;
+            if (biome === 'estomago') {
+                this.estomagoModule.setMechanicsActive(true);
+            }
+            if (tr.from === 'estomago') {
+                this.estomagoModule.setMechanicsActive(false);
+            }
+            // Genérico→genérico: tile troca na fronteira, sob a
+            // passagem orgânica.
+            if (!this._isOwnScene(tr.from) && !this._isOwnScene(biome)) {
+                this._applyBiomeTextures(biome);
+            }
+            return;
+        }
+        if (tr) {
+            // Troca não preparada no meio de uma transição (ex.:
+            // morte e reinício): desfaz tudo e aplica o destino.
+            this._restoreClipping(tr.clipped);
+            for (const rec of tr.frameMats) {
+                rec.mat.opacity = rec.opacity;
+                rec.mat.transparent = rec.transparent;
+            }
+            this._gate.visible = false;
+            this._transition = null;
+        }
+        this._currentBiome = biome;
+        this._applyAtmosphere(
+            this._atmosphere(biome), this._atmosphere(biome), 0);
+        this._applyBiomeTextures(biome);
+        this._applyBiomeVisibility(biome);
+        this._reseedDecor(playerZ);
+    }
+
+    /** Estado da transição (sonda de verificação). */
+    get transitionState() {
+        const tr = this._transition;
+        if (!tr) return null;
+        return {
+            from: tr.from, to: tr.to, boundaryZ: tr.boundaryZ,
+            endZ: tr.endZ, finalized: tr.finalized,
+            progress: +this._transitionProgress(this._playerZ).toFixed(3),
+        };
     }
 
     _applyCameraAspect(aspect) {

@@ -30,9 +30,19 @@ const RETRO_FPS = 12;
 const quantize12 = v => Math.round(v * RETRO_FPS) / RETRO_FPS;
 
 const LANES = [-2, 0, 2];
-const LANE_LERP = 8;    // units/s for lateral smoothing
+const LANE_LERP = 8;    // units/s for lateral smoothing (no chão)
+// Controle aéreo (pedido do usuário jogando): no ar a troca de
+// faixa responde mais rápido que no chão — o comando durante o
+// salto tem que pousar na faixa escolhida, não "chegar depois".
+const AIR_LANE_LERP = 15;
 const JUMP_VY = 8;    // initial vertical velocity
 const GRAVITY = -18;  // m/s²
+// Queda rápida: comando de descer durante o salto multiplica a
+// gravidade e impõe velocidade mínima de descida — o grão "mergulha"
+// para o chão em vez de completar o arco do pulo.
+const FAST_FALL_GRAVITY_MULT = 3.4;
+const FAST_FALL_MIN_VY = -15; // m/s (descida imediata ao comandar)
+const FAST_FALL_MAX_VY = -24; // teto de velocidade de queda
 const SLIDE_TIME = 0.6;  // seconds
 
 export class PlayerController {
@@ -77,6 +87,7 @@ export class PlayerController {
         this._onGround = true;
         this._slideTimer = 0;
         this._sliding = false;
+        this._fastFalling = false; // queda rápida comandada no ar
         this._speed = 0;
         // Suporte de plataforma (Estômago): quando definido, o chão
         // deixa de ser fixo em 0,6 e passa a ser consultado por
@@ -117,6 +128,11 @@ export class PlayerController {
     get position() { return this.mesh.position; }
     get isGrounded() { return this._onGround; }
     get isSliding() { return this._sliding; }
+    get isFastFalling() { return this._fastFalling; }
+    /** Velocidade vertical lógica (m/s; negativa = caindo). */
+    get vy() { return this._vy; }
+    /** Índice da faixa alvo (0/1/2). */
+    get laneIdx() { return this._laneIdx; }
     /** Altura lógica do centro (chão normal = 0,6). */
     get heightY() { return this._heightY; }
     /** Offset lateral lógico da faixa (-2/0/+2 suavizado). */
@@ -280,6 +296,7 @@ export class PlayerController {
         if (this._onGround && !this._sliding) {
             this._vy = JUMP_VY;
             this._onGround = false;
+            this._fastFalling = false;
             // Estica no pulo (squash & stretch retrô).
             this._squashTimer = 0.18;
             this._squashKind = 'jump';
@@ -287,13 +304,54 @@ export class PlayerController {
         }
     }
 
+    /**
+     * Comando de descer/abaixar (seta baixo, S, Ctrl, swipe p/ baixo).
+     * No chão: deslize de sempre. NO AR: queda rápida — o grão
+     * mergulha para o chão na hora (pedido do usuário). O pouso é
+     * firme (squash + efeito de impacto), SEM deslizar sozinho:
+     * previsível e seguro sobre plataforma do Estômago (deslizar
+     * sem pedir poderia jogar o jogador para fora da borda).
+     * Sobre o ácido sem plataforma continua sendo queda no ácido —
+     * nenhum salvamento mágico, só controle.
+     */
     _startSlide() {
-        if (this._onGround && !this._sliding) {
+        if (!this._onGround) {
+            if (!this._fastFalling) {
+                this._fastFalling = true;
+                this._vy = Math.min(this._vy, FAST_FALL_MIN_VY);
+                this._emit('fastFall', null);
+            }
+            return;
+        }
+        if (!this._sliding) {
             this._sliding = true;
             this._slideTimer = SLIDE_TIME;
             this.mesh.scale.set(1, 0.45, 1);
             this._heightY = this._groundHeight - 0.3;
             this._emit('slide', null);
+        }
+    }
+
+    /**
+     * Pouso seguro de transição de fase: ao entrar num bioma com
+     * chão contínuo (todos menos o Estômago), se o jogador cruzar
+     * a fronteira abaixo do nível do chão novo (ex.: caindo sobre
+     * o ácido bem na fronteira Estômago→Intestino), ele pousa no
+     * chão novo em vez de morrer/clipar por surpresa. No ar acima
+     * do chão, nada muda — o arco do pulo continua e a janela de
+     * segurança de obstáculos cobre o pouso.
+     */
+    ensureSafeLanding() {
+        if (this._heightY < 0.6) {
+            this._heightY = 0.6;
+            this._vy = 0;
+            this._onGround = true;
+            this._fastFalling = false;
+            if (this._sliding) {
+                this._sliding = false;
+                this._slideTimer = 0;
+                this.mesh.scale.set(1, 1, 1);
+            }
         }
     }
 
@@ -313,9 +371,12 @@ export class PlayerController {
         const z = this.mesh.position.z;
 
         // Lateral lerp (offset lógico da faixa; o centro da pista
-        // curva por baixo dele via TrackPath)
+        // curva por baixo dele via TrackPath). No ar a resposta é
+        // mais rápida (controle aéreo): comandar esquerda/direita
+        // durante o salto pousa na faixa escolhida.
+        const laneRate = this._onGround ? LANE_LERP : AIR_LANE_LERP;
         this._laneX = THREE.MathUtils.lerp(
-            this._laneX, this._targetX, LANE_LERP * dt
+            this._laneX, this._targetX, Math.min(1, laneRate * dt)
         );
 
         // Vertical physics (altura lógica acima do chão da pista).
@@ -332,7 +393,16 @@ export class PlayerController {
         const wasAirborne = !this._onGround;
         if (!this._onGround) {
             const prevHeight = this._heightY;
-            this._vy += GRAVITY * dt;
+            // Queda rápida: gravidade multiplicada + teto de
+            // velocidade (mergulho controlado, sem atravessar o
+            // topo da plataforma num frame longo — a tolerância de
+            // pouso abaixo cobre 0,65 m e dt é limitado a 50 ms).
+            const gravity = this._fastFalling
+                ? GRAVITY * FAST_FALL_GRAVITY_MULT : GRAVITY;
+            this._vy += gravity * dt;
+            if (this._fastFalling) {
+                this._vy = Math.max(this._vy, FAST_FALL_MAX_VY);
+            }
             this._heightY += this._vy * dt;
             if (support) {
                 // Pouso: caindo e cruzando o topo da plataforma
@@ -367,10 +437,12 @@ export class PlayerController {
             }
         }
         // Aterrissou: squash achatado por 0,14 s + evento visual
-        // (anel/respingo de pouso nos efeitos cartoon).
+        // (anel/respingo de pouso nos efeitos cartoon). Pouso de
+        // queda rápida é mais firme (squash um pouco mais longo).
         if (wasAirborne && this._onGround) {
-            this._squashTimer = 0.14;
+            this._squashTimer = this._fastFalling ? 0.2 : 0.14;
             this._squashKind = 'land';
+            this._fastFalling = false;
             this._emit('land', null);
         }
 
@@ -481,6 +553,7 @@ export class PlayerController {
         this._onGround = true;
         this._sliding = false;
         this._slideTimer = 0;
+        this._fastFalling = false;
         this._stepPhase = 0;
         this._groundHeight = 0.6;
         this._supportId = -1;

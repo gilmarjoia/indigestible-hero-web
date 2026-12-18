@@ -51,9 +51,41 @@ export class ChunkManager {
         this._obstaclePools = new Map();
 
         this._running = false;
+        // Janela de segurança de transição: nenhum obstáculo
+        // colide (nem nasce) antes deste z. Ver setSafeWindow.
+        this._safeUntilZ = -Infinity;
+        this._safeFromZ = -Infinity;
 
         this._spawnPos = new THREE.Vector3(); // reutilizado no spawn
     }
+
+    /**
+     * Janela de segurança na entrada de uma fase: obstáculos com
+     * z em [fromZ - 2, fromZ + length] são removidos (invisíveis,
+     * sem colisão) e nenhum novo nasce dentro da janela. É o que
+     * impede a troca de fase de matar por surpresa — o jogador
+     * pode cruzar a fronteira no ar, deslizando ou trocando de
+     * faixa e pousar sem um hazard inevitável na cara. Chamado
+     * ANTES da fronteira (com o z estimado dela), então os
+     * obstáculos removidos ainda estão longe e o sumiço não é
+     * percebido; chamado de novo na fronteira real por garantia.
+     */
+    setSafeWindow(fromZ, length = 30) {
+        this._safeUntilZ = Math.max(this._safeUntilZ, fromZ + length);
+        this._safeFromZ = fromZ - 2;
+        this._obstaclePools.forEach(pool => {
+            pool.forEachActive(obs => {
+                const z = obs.mesh.position.z;
+                if (z >= this._safeFromZ && z < this._safeUntilZ) {
+                    obs._safeCleared = true;
+                    obs.mesh.visible = false;
+                }
+            });
+        });
+    }
+
+    /** Fim (z) da janela de segurança atual — sonda de verificação. */
+    get safeUntilZ() { return this._safeUntilZ; }
 
     /** Pool do tipo (criado sob demanda, 8 instâncias pré-alocadas). */
     _obstaclePoolFor(type) {
@@ -75,6 +107,11 @@ export class ChunkManager {
         this._coinPool.releaseAll();
         this._releaseAllObstacles();
         this._running = true;
+        // Início de corrida também é entrada de fase: respiro
+        // inicial sem obstáculo (a janela das transições seguintes
+        // é marcada em setSafeWindow a cada fronteira).
+        this._safeFromZ = startZ - 2;
+        this._safeUntilZ = startZ + 18;
 
         // Pre-spawn initial chunks
         for (let i = 0; i < ACTIVE_CHUNKS; i++) {
@@ -145,6 +182,16 @@ export class ChunkManager {
 
         this._obstaclePools.forEach(pool => {
             pool.forEachActive(obs => {
+                if (obs._safeCleared) {
+                    // Removido pela janela de segurança da transição:
+                    // invisível, sem colisão, recicla atrás.
+                    obs.mesh.visible = false;
+                    if (obs.mesh.position.z < playerZ - SPAWN_BEHIND) {
+                        pool.release(obs);
+                        obs.deactivate();
+                    }
+                    return;
+                }
                 if (inEstomago && !ESTOMAGO_TYPES.includes(obs._chunkType)) {
                     // Resíduo de outro bioma: invisível e sem colisão
                     // dentro do Estômago (recicla normalmente abaixo
@@ -231,8 +278,13 @@ export class ChunkManager {
         // pos.y = elevação + 0,6: cada obstáculo deriva o chão da
         // pista (groundY = pos.y - 0,6) e soma sua altura lógica.
         for (const o of (chunk.obstacles || [])) {
+            // Janela de segurança da transição: nada nasce dentro
+            // dela (moedas continuam — indicam o caminho).
+            const oz = startZ + o.z;
+            if (oz >= this._safeFromZ && oz < this._safeUntilZ) continue;
             const obs = this._obstaclePoolFor(o.type || 'generic').acquire();
             obs._chunkType = o.type || 'generic';
+            obs._safeCleared = false;
             obs._fxPassed = false; // efeito de passagem ainda não disparou
             obs.activate(
                 trackToWorld(this._laneX(o.lane), 0.6, startZ + o.z, this._spawnPos),

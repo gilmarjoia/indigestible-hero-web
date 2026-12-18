@@ -156,8 +156,26 @@ async function init() {
         }
     });
 
-    gm.on('biomeChange', ({ biome }) => {
-        scn.setBiome(biome);
+    // Transição suave entre fases: ~2,4 s antes da fronteira o
+    // próximo bioma é pré-ativado à frente (passagem orgânica +
+    // costura de cenário) e a janela de segurança de obstáculos
+    // é marcada — a troca nunca mata por surpresa.
+    const TRANSITION_LEAD_SECONDS = 2.4;
+    const SAFE_WINDOW_METERS = 30;
+    let preparedForBiome = null;
+
+    gm.on('biomeChange', ({ biome, prevBiome }) => {
+        scn.setBiome(biome, player.position.z);
+        preparedForBiome = null;
+        if (prevBiome) {
+            // Janela de segurança a partir da fronteira real e
+            // pouso garantido em bioma de chão contínuo (ex.:
+            // cruzar caindo sobre o ácido para o Intestino).
+            // No Estômago quem garante é a plataforma de entrada
+            // longa, mesmo cruzando no ar.
+            chunks.setSafeWindow(player.position.z, SAFE_WINDOW_METERS);
+            if (biome !== 'estomago') player.ensureSafeLanding();
+        }
         audio.playSFX('biome');
     });
 
@@ -184,6 +202,24 @@ async function init() {
     loop.register({
         update: (dt) => {
             if (gm.state === GameState.PAUSED) return;
+
+            // Prepara a transição ANTES da fronteira: estima o z
+            // dela (velocidade atual + rampa do DDA) e pré-ativa o
+            // próximo bioma à frente + janela de segurança.
+            if (gm.state === GameState.PLAYING && gm.nextBiome
+                && preparedForBiome !== gm.nextBiome
+                && gm.phaseTimeRemaining <= TRANSITION_LEAD_SECONDS) {
+                const remain = gm.phaseTimeRemaining;
+                const speed = gm.vars.peristaticSpeed;
+                const accel = speed < 22 ? 14 / 120 : 0;
+                const boundaryZ = player.position.z
+                    + speed * remain + 0.5 * accel * remain * remain;
+                if (scn.prepareTransition(
+                    gm.nextBiome, boundaryZ, player.position.z)) {
+                    chunks.setSafeWindow(boundaryZ, SAFE_WINDOW_METERS);
+                    preparedForBiome = gm.nextBiome;
+                }
+            }
 
             gm.update(dt);
             player.update(dt);

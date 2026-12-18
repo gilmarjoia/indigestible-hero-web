@@ -86,9 +86,16 @@ export function generateEstomagoLayout(seed = 20261217, length = 640) {
         return p;
     };
 
-    // Entrada segura: plataforma larga cobrindo as 3 faixas — a
-    // transição do Esôfago nunca cai no ácido.
-    let prev = add(6.5, 1, 3.5, 5.5, 0, 'safe');
+    // Entrada segura: plataforma larga cobrindo as 3 faixas e
+    // LONGA (s 0–22; a âncora fica 4 m antes da fronteira, então
+    // ela cobre de 4 m antes até 18 m DEPOIS da fronteira).
+    // Bug do usuário: sair do Esôfago pulando e cair direto no
+    // ácido — o pulo a ~17 m/s viaja até ~15 m, e a plataforma
+    // antiga terminava 8 m depois da fronteira (overshoot). Com
+    // 18 m, qualquer arco que cruze a fronteira pousa nela, e
+    // quem entra correndo/deslizando tem ~1 s de respiro antes
+    // do primeiro vão.
+    let prev = add(11, 1, 3.5, 11, 0, 'safe');
     let laneIdx = 1;
     let top = 0;
     const typeCycle = [
@@ -193,6 +200,11 @@ export class EstomagoModule {
         scene.add(this.group);
 
         this.active = false;
+        // Mecânica (suporte/ácido/moedas) separada do VISUAL: na
+        // transição suave o módulo é pré-ativado à frente da
+        // fronteira só para ser visto através da passagem — a
+        // física de plataforma/ácido só liga ao cruzar.
+        this.mechanicsActive = false;
         this._time = 0;
         this._dummy = new THREE.Object3D();
         this._anchorZ = 0;
@@ -480,7 +492,7 @@ export class EstomagoModule {
      * supported=false e height = nível de morte no ácido.
      */
     supportAt(laneX, z) {
-        if (!this.active) return null;
+        if (!this.active || !this.mechanicsActive) return null;
         const s = z - this._anchorZ;
         let best = null;
         for (const p of this._layout.platforms) {
@@ -568,7 +580,8 @@ export class EstomagoModule {
     _updateCoins(playerZ) {
         const playerS = playerZ - this._anchorZ;
         const player = this.playerRef;
-        const playing = this.isPlaying ? this.isPlaying() : false;
+        const playing = this.mechanicsActive
+            && (this.isPlaying ? this.isPlaying() : false);
         let idx = 0;
         for (const coin of this._layout.coins) {
             if (coin.taken) continue;
@@ -836,6 +849,7 @@ export class EstomagoModule {
 
     // ─── Mecânica: desabamento + queda no ácido ────────────────
     _updateMechanics(playerZ, dt) {
+        if (!this.mechanicsActive) return;
         const player = this.playerRef;
         const playing = this.isPlaying ? this.isPlaying() : false;
         const playerS = playerZ - this._anchorZ;
@@ -874,10 +888,19 @@ export class EstomagoModule {
         }
     }
 
-    setActive(active, playerZ = 0) {
+    /**
+     * @param {boolean} active visual ligado/desligado
+     * @param {number} playerZ z de referência (fronteira, na transição)
+     * @param {object} [opts] { mechanics } — false pré-ativa só o
+     *   visual à frente da fronteira (transição suave); a física
+     *   de plataforma/ácido liga depois, em setMechanicsActive.
+     */
+    setActive(active, playerZ = 0, opts = {}) {
         const wasActive = this.active;
         this.active = active;
         this.group.visible = active;
+        if (!active) this.mechanicsActive = false;
+        else if (opts.mechanics !== false) this.mechanicsActive = true;
         if (active && !wasActive) {
             // Âncora na entrada: plataforma inicial segura sob o
             // jogador, layout e moedas resetados a cada visita.
@@ -886,6 +909,12 @@ export class EstomagoModule {
             this._acidDead = false;
         }
         if (active) this.update(playerZ, 0, 8);
+    }
+
+    /** Liga/desliga só a mecânica (fronteira cruzada / saída). */
+    setMechanicsActive(on) {
+        this.mechanicsActive = !!on && this.active;
+        if (on) this._acidDead = false;
     }
 
     update(playerZ, dt = 0, speed = 8) {

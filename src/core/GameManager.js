@@ -76,6 +76,18 @@ export class GameManager {
         return getBiomeConfig(this.biome)?.durationSeconds ?? 30;
     }
 
+    /** Tempo restante da fase atual (s) — usado para PREPARAR a
+     * transição (pré-ativar o próximo bioma à frente) antes da
+     * fronteira, em vez de trocar o cenário de corte seco. */
+    get phaseTimeRemaining() {
+        return Math.max(0, this.getPhaseDuration() - this._phaseTimer);
+    }
+
+    /** Próximo bioma da sequência, ou null na última fase. */
+    get nextBiome() {
+        return BIOME_SEQUENCE[this._biomeIdx + 1] ?? null;
+    }
+
     /** Progresso total da jornada, 0–1 (para a barra do HUD). */
     getJourneyFraction() {
         const total = BIOME_SEQUENCE.length;
@@ -96,9 +108,10 @@ export class GameManager {
         };
     }
 
-    _emitBiomeChange() {
+    _emitBiomeChange(prevBiome = null) {
         this._emit('biomeChange', {
             biome: this.biome,
+            prevBiome,
             label: BIOME_LABELS[this.biome],
             description: getBiomeConfig(this.biome)?.description ?? '',
             ...this.getJourneyProgress(),
@@ -166,9 +179,10 @@ export class GameManager {
 
     _advanceBiome() {
         if (this._biomeIdx < BIOME_SEQUENCE.length - 1) {
+            const prevBiome = this.biome;
             this._biomeIdx++;
             this.biome = BIOME_SEQUENCE[this._biomeIdx];
-            this._emitBiomeChange();
+            this._emitBiomeChange(prevBiome);
         } else {
             // Última fase concluída — vitória, em vez de ficar nela para sempre.
             this.onPlayerWon();
