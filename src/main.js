@@ -148,6 +148,10 @@ async function init() {
     estomago.isPlaying = () => gm.state === GameState.PLAYING;
     estomago.onCoin = collectCoin;
     estomago.magnetState = magnetState;
+    // Obstáculo de chunk no Estômago só em ponto seguro do layout
+    // (plataforma firme, fora da zona de pouso e da borda).
+    chunks.hazardQuery = (laneX, z) => gm.biome !== 'estomago'
+        ? -1 : estomago.hazardSpotSafe(laneX, z);
     estomago.onAcidDeath = (pos) => {
         // Escudo/armadura NÃO salvam do ácido; Segunda Vida salva
         // (renasce na próxima plataforma). Sem vida: morte.
@@ -360,8 +364,15 @@ async function init() {
             // efetiva, então a transição continua preparada a tempo.
             if (gm.state === GameState.PLAYING) powerups.update(dt);
             gm.vars.speedMultiplier = powerups.speedMultiplier;
+            // No Estômago o teto do boost é menor: a 24 m/s o arco
+            // do pulo viaja ~21 m e overshoota qualquer plataforma
+            // (morte sem erro). A 19 m/s o alcance (~16,9 m) pousa
+            // com pista restante e o boost continua perceptível
+            // sobre os 13,8–17,3 m/s da fase.
             gm.vars.speedCap = powerups.speedMultiplier > 1
-                ? GAME_CONFIG.powerups.speedBoost.maxSpeed : Infinity;
+                ? (gm.biome === 'estomago'
+                    ? 19 : GAME_CONFIG.powerups.speedBoost.maxSpeed)
+                : Infinity;
 
             gm.update(dt);
             player.update(dt);

@@ -66,7 +66,9 @@ function mulberry32(seed) {
 /**
  * Gera a sequência de plataformas do Estômago (s = distância desde a
  * entrada do bioma). Restrições de justiça embutidas: vão entre
- * bordas ≤ 4,8 m, degrau de topo ≤ 0,35 m, troca de faixa ≤ 1 por
+ * bordas de 5,2–6,4 m com borda→borda distante ≥ 20 m (o arco
+ * natural pousa com pista restante), degrau de topo ≤ 0,35 m,
+ * troca de faixa ≤ 1 por
  * pulo, recuperação larga a cada ~7 plataformas. Exportado para a
  * verificação de alcançabilidade ler os números reais.
  */
@@ -107,13 +109,21 @@ export function generateEstomagoLayout(seed = 20261217, length = 640) {
         step++;
         const recovery = step % 7 === 0;
         const type = recovery ? 'safe' : typeCycle[step % typeCycle.length];
-        // Plataformas LONGAS (9–11 m) com vão de 3,2–4,6 m: o pulo
-        // existente alcança 12–15 m na velocidade da fase, então
-        // plataforma curta espaçada de 7 m era overshoot garantido
-        // (simulação de justiça). Assim, pular da borda pousa na
-        // próxima, e correr sem pular cai no ácido.
-        const halfL = type === 'collapsing' ? 7.0 : 5.4 + rng() * 1.0;
-        const gap = 3.4 + rng() * 1.4;
+        // Plataformas LONGAS (14,8–16,4 m) com vão de 5,2–6,4 m.
+        // Correção 2026-12-19 (relato do usuário: "pulei na
+        // plataforma e não tinha como desviar do ácido"): com o
+        // layout anterior (plataforma de ~11 m, vão de ~4 m), o
+        // arco NATURAL do pulo — decolar na borda, como o jogo
+        // ensina — pousava no fim da plataforma seguinte ou além
+        // dela: a 17,3 m/s (fim da fase, alcance 15,4 m) 5 de 29
+        // transições caíam no ácido e a pista restante mínima era
+        // negativa; a 15,5 m/s sobravam 0,56 m para o próximo
+        // pulo. Agora borda→borda distante ≥ 20 m: decolando na
+        // borda a 17,3 m/s pousa-se com ≥ 4,6 m de pista restante,
+        // e decolando até 5 m ANTES da borda a 13,8 m/s ainda se
+        // pousa dentro da próxima. Correr sem pular cai no ácido.
+        const halfL = type === 'collapsing' ? 8.6 : 7.4 + rng() * 0.8;
+        const gap = 5.2 + rng() * 1.2;
         const dz = prev.halfL + gap + halfL;
         const s = prev.s + dz;
         if (recovery) {
@@ -127,7 +137,13 @@ export function generateEstomagoLayout(seed = 20261217, length = 640) {
         if (Math.abs(top - prev.top) > 0.35) {
             top = prev.top + Math.sign(top - prev.top) * 0.35;
         }
-        const halfW = recovery ? 3.4 : (type === 'moving' ? 1.45 : 1.3);
+        // Largura: a plataforma cobre a faixa dela E a vizinha
+        // (halfW 2,35). Antes (1,3) ela cobria uma faixa só: um
+        // obstáculo na faixa da plataforma não tinha desvio —
+        // trocar de faixa era cair no ácido e pular por cima
+        // pousava além da plataforma. Agora desviar continua
+        // sobre a plataforma, e o ácido continua dos lados.
+        const halfW = recovery ? 3.4 : (type === 'moving' ? 2.2 : 2.35);
         const p = add(s, laneIdx, halfW, halfL, top, type);
 
         // Moeda sobre a plataforma (caminho seguro) na maioria.
@@ -144,10 +160,12 @@ export function generateEstomagoLayout(seed = 20261217, length = 640) {
             });
         }
         // Plataforma opcional que some, ao lado do caminho, com
-        // moedas: risco/recompensa, nunca obrigatória.
-        if (step % 4 === 2 && !recovery) {
-            const sideIdx = laneIdx === 1 ? (rng() < 0.5 ? 0 : 2)
-                : (laneIdx === 0 ? 2 : 0);
+        // moedas: risco/recompensa, nunca obrigatória. Só quando
+        // o caminho principal está numa faixa lateral (a opcional
+        // fica na lateral oposta, longe da plataforma larga —
+        // com o caminho no centro ela se sobrepunha ao suporte).
+        if (step % 4 === 2 && !recovery && laneIdx !== 1) {
+            const sideIdx = laneIdx === 0 ? 2 : 0;
             const opt = add(s + 4.5, sideIdx, 1.15, 3.0,
                 Math.min(0.85, top + 0.25), 'vanish');
             for (let k = -1; k <= 1; k++) {
@@ -170,10 +188,16 @@ export function estomagoLayoutStats(layout) {
     let maxGap = 0;
     let maxTopStep = 0;
     let maxLaneShift = 0;
+    let minEdgeToFar = Infinity;
     for (let i = 1; i < main.length; i++) {
         const a = main[i - 1];
         const b = main[i];
         maxGap = Math.max(maxGap, (b.s - b.halfL) - (a.s + a.halfL));
+        // Borda de decolagem → borda distante da próxima: precisa
+        // superar o alcance do pulo na velocidade máxima da fase
+        // (17,33 m/s × 0,889 s ≈ 15,4 m) com pista de sobra.
+        minEdgeToFar = Math.min(minEdgeToFar,
+            (b.s + b.halfL) - (a.s + a.halfL));
         maxTopStep = Math.max(maxTopStep, Math.abs(b.top - a.top));
         maxLaneShift = Math.max(maxLaneShift,
             Math.abs(b.laneIdx - a.laneIdx));
@@ -190,6 +214,10 @@ export function estomagoLayoutStats(layout) {
         maxGap: +maxGap.toFixed(2),
         maxTopStep: +maxTopStep.toFixed(2),
         maxLaneShift,
+        minEdgeToFar: +minEdgeToFar.toFixed(2),
+        // Pista restante após pousar decolando na borda a
+        // 17,33 m/s (alcance ≈ 15,4 m).
+        minLandingRunway: +(minEdgeToFar - 15.4).toFixed(2),
     };
 }
 
@@ -481,7 +509,16 @@ export class EstomagoModule {
     }
 
     _platformSolid(p) {
-        if (p.type === 'vanish') return this._vanishPhase(p) < 0.58;
+        if (p.type === 'vanish') {
+            // Nunca some sob os pés: quem pousou nela tem o tempo
+            // de atravessar e pular de volta (a corrida automática
+            // garante que ninguém fica parado nela para sempre).
+            // Antes, pousar no fim do ciclo fazia a plataforma
+            // desaparecer em ~0,04 s — queda sem alternativa.
+            if (this.playerRef?.isGrounded
+                && this.playerRef.supportId === p.id) return true;
+            return this._vanishPhase(p) < 0.58;
+        }
         if (p.type === 'collapsing' && p.sink > 1.15) return false;
         return true;
     }
@@ -515,6 +552,34 @@ export class EstomagoModule {
         };
     }
 
+    /**
+     * Um obstáculo de chunk (gêiser/detrito/pilha) pode nascer
+     * aqui sem criar armadilha sem saída? Só sobre plataforma
+     * principal firme (nunca desabando/que some, nunca sobre o
+     * ácido ou o vão), fora da zona de pouso natural (primeiros
+     * 8 m) e longe da borda distante (≥ 3,5 m), numa faixa que a
+     * plataforma cobre — assim sempre existe desvio sobre a
+     * própria plataforma. Antes os obstáculos nasciam em
+     * qualquer z/faixa do chunk, sem relação com o layout:
+     * podiam fechar a única faixa da plataforma ou matar o arco
+     * do pulo sobre o vão.
+     */
+    hazardSpotSafe(laneX, z) {
+        if (!this.active) return null;
+        const s = z - this._anchorZ;
+        for (const p of this._layout.platforms) {
+            if (p.type === 'vanish' || p.type === 'collapsing') continue;
+            const into = s - (p.s - p.halfL);
+            if (into < 8 || into > 2 * p.halfL - 3.5) continue;
+            if (Math.abs(laneX - this._platformCenterX(p)) > 2.1) continue;
+            // Retorna o id: o ChunkManager limita a UM perigo por
+            // plataforma, para dois obstáculos nunca fecharem o
+            // desvio um do outro.
+            return p.id;
+        }
+        return null;
+    }
+
     _updatePlatforms(playerZ) {
         const playerS = playerZ - this._anchorZ;
         const visible = this._layout.platforms
@@ -544,8 +609,11 @@ export class EstomagoModule {
             mesh.scale.set(p.halfW, PLATFORM_THICKNESS, p.halfL);
             mesh.visible = true;
             if (isVanish) {
-                // Pisca de aviso antes de sumir; some de verdade.
-                const phase = this._vanishPhase(p);
+                // Pisca de aviso antes de sumir; some de verdade —
+                // exceto sob os pés do jogador (ver _platformSolid).
+                const held = this.playerRef?.isGrounded
+                    && this.playerRef.supportId === p.id;
+                const phase = held ? 0 : this._vanishPhase(p);
                 let opacity = 1;
                 if (phase >= 0.62) opacity = 0;
                 else if (phase >= 0.48) {

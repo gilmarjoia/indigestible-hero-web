@@ -50,6 +50,55 @@ const BODY_PROFILE = [
 ];
 const BODY_GEO = new THREE.LatheGeometry(
     BODY_PROFILE.map(([r, y]) => new THREE.Vector2(r, y)), 24);
+// Identidade das COSTAS (2026-12-19, pedido do usuário: de costas
+// o corpo liso lia como ovo amarelo; o gameplay é câmera atrás,
+// então as costas são a vista principal). A geometria ganha um
+// sulco longitudinal central sutil e dois lóbulos suaves — a
+// forma de um grão de milho de verdade, sem grade de grãozinhos,
+// sem espiga, sem palha. A frente fica intacta.
+{
+    const pos = BODY_GEO.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        const z = pos.getZ(i);
+        const r = Math.hypot(x, z);
+        if (r < 0.05 || z >= 0) continue;
+        const backness = Math.min(1, -z / r);
+        const heightFade = Math.sin(Math.PI
+            * Math.min(1, Math.max(0, (y + 0.34) / 1.03)));
+        // Sulco central: empurra a superfície para dentro perto
+        // de x=0 nas costas.
+        const groove = Math.exp(-((x / 0.075) ** 2))
+            * backness * heightFade;
+        pos.setZ(i, z + groove * 0.030);
+        // Lóbulos: leve abaulamento dos dois lados do sulco.
+        const lobe = Math.exp(-(((Math.abs(x) - 0.19) / 0.10) ** 2))
+            * backness * heightFade;
+        pos.setX(i, x * (1 + lobe * 0.035));
+    }
+    BODY_GEO.computeVertexNormals();
+}
+
+/** Raio do perfil do corpo numa altura y (interpolação linear). */
+function bodyRadiusAt(y) {
+    for (let i = 1; i < BODY_PROFILE.length; i++) {
+        const [r1, y1] = BODY_PROFILE[i];
+        const [r0, y0] = BODY_PROFILE[i - 1];
+        if (y <= y1) return r0 + (r1 - r0) * ((y - y0) / (y1 - y0));
+    }
+    return 0.001;
+}
+
+/**
+ * z da superfície das costas em (x, y), já com a escala do corpo
+ * (x×1,06, z×0,88) — para colar sulco/brilhos/germe na forma.
+ */
+function backSurfaceZ(x, y) {
+    const r = bodyRadiusAt(y);
+    const xr = Math.min(0.98, Math.abs(x) / (1.06 * r));
+    return -0.88 * r * Math.sqrt(1 - xr * xr);
+}
 
 // Degraus do toon shading (cartoon, sem plástico realista).
 function _gradientMap() {
@@ -95,6 +144,10 @@ export class CornModel3D {
         this._bodyMat = this._mat(0xffd93b);
         this._bellyMat = this._mat(0xffe98a);
         this._limbMat = this._mat(0xf5a623);
+        // Materiais das costas (seguem a paleta da skin).
+        this._backShadeMat = this._mat(0xf5a623);
+        this._grooveMat = this._mat(0xd98e04);
+        this._highlightMat = this._mat(0xffe98a);
         this._outlineMat = new THREE.MeshBasicMaterial({
             color: 0x7a5200, side: THREE.BackSide,
         });
@@ -121,8 +174,7 @@ export class CornModel3D {
         // liso ganha leitura de frente/costas sem grade nenhuma.
         const belly = mesh(GEO.sphere, this._bellyMat, 0, -0.12, 0.24, 0.22, 0.25, 0.11);
         this.body.add(belly);
-        const germ = mesh(GEO.sphere, this._bellyMat, 0, 0.0, -0.31, 0.14, 0.22, 0.07);
-        this.body.add(germ);
+        this._buildBack();
 
         // ─── Rosto (frente, +Z) ───
         this.face = new THREE.Group();
@@ -220,6 +272,60 @@ export class CornModel3D {
         this._buildPopcornArmor();
     }
 
+    /**
+     * Costas do grão: germe oval claro com anel, sulco/veio
+     * longitudinal central, dois brilhos ao longo dos lóbulos,
+     * sombreamento laranja nas laterais e covinha no topo.
+     * Tudo colado na superfície (backSurfaceZ), só atrás (z<0) —
+     * a frente aprovada não muda. Sem grade, sem espiga.
+     */
+    _buildBack() {
+        const tubeAlongBack = (x, y0, y1, radius, mat, embed) => {
+            const points = [];
+            const steps = 14;
+            for (let i = 0; i <= steps; i++) {
+                const y = y0 + (y1 - y0) * (i / steps);
+                points.push(new THREE.Vector3(
+                    x, y, backSurfaceZ(x, y) + embed));
+            }
+            const geo = new THREE.TubeGeometry(
+                new THREE.CatmullRomCurve3(points), 20, radius, 6);
+            const m = new THREE.Mesh(geo, mat);
+            this.body.add(m);
+            return m;
+        };
+        // Sombreamento lateral das costas (tom laranja do grão).
+        for (const side of [-1, 1]) {
+            const shade = mesh(GEO.sphere, this._backShadeMat,
+                side * 0.30, 0.04, -0.20, 0.11, 0.27, 0.08);
+            shade.rotation.y = -side * 0.55;
+            shade.rotation.z = side * 0.10;
+            this.body.add(shade);
+        }
+        // Brilhos longitudinais sobre os lóbulos.
+        for (const side of [-1, 1]) {
+            tubeAlongBack(side * 0.175, -0.14, 0.46, 0.020,
+                this._highlightMat, 0.002);
+        }
+        // Sulco/veio central discreto, do topo à base afunilada.
+        tubeAlongBack(0, -0.24, 0.56, 0.016, this._grooveMat, 0.008);
+        // Germe: oval claro alongado com anel mais escuro, no
+        // centro-baixo das costas — a marca do grão de milho.
+        const germRing = mesh(GEO.sphere, this._grooveMat,
+            0, -0.03, backSurfaceZ(0, -0.03) + 0.018, 0.150, 0.255, 0.075);
+        this.body.add(germRing);
+        const germ = mesh(GEO.sphere, this._bellyMat,
+            0, -0.03, backSurfaceZ(0, -0.03) - 0.012, 0.122, 0.218, 0.075);
+        this.body.add(germ);
+        const germCore = mesh(GEO.sphere, this._highlightMat,
+            0, -0.08, backSurfaceZ(0, -0.08) - 0.045, 0.070, 0.130, 0.050);
+        this.body.add(germCore);
+        // Covinha no topo das costas (ponta do grão).
+        const dimple = mesh(GEO.sphere, this._grooveMat,
+            0, 0.60, backSurfaceZ(0, 0.60) + 0.010, 0.075, 0.045, 0.050);
+        this.body.add(dimple);
+    }
+
     // ─── Armadura do Modo Pipoca: pipocas 3D ao redor do grão ───
     _buildPopcornArmor() {
         const cream = this._mat(0xfff6e0);
@@ -265,6 +371,9 @@ export class CornModel3D {
         this._bodyMat.color.set(p.body);
         this._bellyMat.color.set(p.bodyLight);
         this._limbMat.color.set(p.kernel);
+        this._backShadeMat.color.set(p.kernel);
+        this._grooveMat.color.set(p.kernelDark);
+        this._highlightMat.color.set(p.bodyLight);
         this._outlineMat.color.set(p.outline);
         this.characterId = ch.id;
         this.accessoryId = accessoryId ?? null;

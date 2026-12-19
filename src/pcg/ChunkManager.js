@@ -84,6 +84,8 @@ export class ChunkManager {
         this.onPowerUpCollect = null;
         this.onObstacleHit = null;
         this.groundQuery = null;
+        this.hazardQuery = null;
+        this._hazardPlatforms = new Set();
         this._lastPowerUpZ = -Infinity;
         this._puWorldPos = new THREE.Vector3();
     }
@@ -181,6 +183,7 @@ export class ChunkManager {
         this._safeUntilZ = startZ + 18;
         this._gateClearFromZ = -Infinity;
         this._gateClearUntilZ = -Infinity;
+        this._hazardPlatforms.clear();
         // Primeiro power-up só depois do respiro inicial.
         this._lastPowerUpZ = startZ + 10;
 
@@ -458,6 +461,18 @@ export class ChunkManager {
             if (ChunkManager.TALL_TYPES.has(o.type || 'generic')
                 && oz >= this._gateClearFromZ
                 && oz < this._gateClearUntilZ) continue;
+            // Estômago: obstáculo só nasce em ponto seguro do
+            // layout de plataformas (hazardQuery do main consulta
+            // o módulo). Sem isso, gêiser/detrito/pilha podiam
+            // fechar a faixa da plataforma ou o arco do pulo
+            // sobre o vão — morte sem alternativa (relato do
+            // usuário, 2026-12-19).
+            if (biome === 'estomago' && this.hazardQuery) {
+                const platformId = this.hazardQuery(this._laneX(o.lane), oz);
+                if (platformId === null
+                    || this._hazardPlatforms.has(platformId)) continue;
+                this._hazardPlatforms.add(platformId);
+            }
             const obs = this._obstaclePoolFor(o.type || 'generic').acquire();
             obs._chunkType = o.type || 'generic';
             obs._safeCleared = false;
