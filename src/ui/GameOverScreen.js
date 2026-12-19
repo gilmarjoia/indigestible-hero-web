@@ -72,7 +72,7 @@ export class GameOverScreen {
         if (this._corn) {
             drawCornPreview(this._corn,
                 GAME_CONFIG.selectedCharacterId, GAME_CONFIG.selectedAccessoryId,
-                mode === 'won' ? 'run0' : 'dead');
+                mode === 'won' ? 'idle0' : 'dead7');
         }
         // Título verde na vitória, vermelho na morte (ver style.css).
         this._msg.classList.toggle('win', mode === 'won');

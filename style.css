@@ -284,8 +284,8 @@ html, body {
 
 /* Logo do menu: o milho selecionado em pixel art (canvas). */
 #logo-corn {
-  width: 96px;
-  height: 112px;
+  width: 104px;
+  height: 104px;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
   animation: logoBounce 1.2s ease-in-out infinite alternate;
@@ -427,8 +427,8 @@ html, body {
 
 /* Milho da tela de morte/vitória em pixel art (canvas). */
 #death-corn {
-  width: 96px;
-  height: 112px;
+  width: 104px;
+  height: 104px;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
   animation: deathShake 0.5s ease-in-out;
@@ -565,10 +565,10 @@ html, body {
   cursor: not-allowed;
 }
 
-/* Prévia em pixel art nos botões da loja (canvas 48×56). */
+/* Prévia em pixel art nos botões da loja (canvas 64×64). */
 .select-preview {
-  width: 40px;
-  height: 47px;
+  width: 44px;
+  height: 44px;
   image-rendering: pixelated;
   image-rendering: crisp-edges;
 }
@@ -695,8 +695,8 @@ html, body {
 #skin-preview {
   image-rendering: pixelated;
   image-rendering: crisp-edges;
-  width: 96px;
-  height: 112px;
+  width: 104px;
+  height: 104px;
   margin: 0 auto;
   background: rgba(0,0,0,0.35);
   border: 3px solid rgba(255,255,255,0.2);
@@ -842,7 +842,7 @@ html, body {
 #journey-corn {
   top: -17px;
   width: 20px;
-  height: 23px;
+  height: 20px;
   animation: journeyBob 0.5s ease-in-out infinite alternate;
   filter: drop-shadow(0 2px 0 rgba(0,0,0,0.4));
 }

@@ -2,7 +2,7 @@
  * cornComposer.js — Monta o mapa do grão de milho (dados em TEXTO)
  *
  * O personagem é um GRÃO único cartoon (ver corn.js): cada frame já é
- * um mapa completo 48×56 por vista (frente/costas), com a pose e o
+ * um mapa completo 64×64 por vista (frente/costas), com a pose e o
  * squash & stretch desenhados. O compositor só aplica por cima:
  *  1. o acessório embutido da skin + o acessório do slot (loja);
  *  2. a paleta final (palette swap da skin nos caracteres Y/L/O/D/K
@@ -18,7 +18,14 @@ import {
 import { ACCESSORIES, ACCESSORY_PALETTE } from './accessories.js';
 
 /** Frames de animação do grão (mapas completos em CORN_FRAME_MAPS). */
-export const CORN_FRAMES = ['run0', 'run1', 'run2', 'jump', 'fall', 'slide', 'hurt', 'dead'];
+export const CORN_ANIMATIONS = {
+    run: 12, jump: 8, fall: 4, slide: 6, hurt: 5, dead: 8, idle: 6,
+};
+export const CORN_FRAMES = [
+    ...Object.entries(CORN_ANIMATIONS).flatMap(([name, count]) =>
+        Array.from({ length: count }, (_, i) => `${name}${i}`)),
+    'jump', 'fall', 'slide', 'hurt', 'dead',
+];
 
 /**
  * Compõe o mapa completo do grão.
@@ -37,21 +44,28 @@ export function composeCorn(characterId, accessoryId, view, frame = 'run0') {
     // Grid mutável com o mapa completo do frame.
     const grid = base.map(r => r.split(''));
 
-    // Acessórios por cima (skin primeiro, slot depois). As posições em
-    // accessories.js foram ajustadas para o corpo do grão novo
-    // (topo ~y12, olhos ~y24, corpo x10–38).
+    // Acessórios por cima (skin primeiro, slot depois). Os mapas em
+    // accessories.js foram desenhados no grid antigo 48×56; aqui são
+    // remapeados (nearest) para o corpo novo 64×64: centro 24→32,
+    // largura ×1,22 (corpo mais largo) e altura ancorada no topo/
+    // olhos novos (topo ~y9, olhos ~y27); itens de cabeça
+    // descem +3 para assentar na testa do corpo mais alto.
     const overlays = [];
     if (character.accessory) overlays.push(ACCESSORIES[character.accessory]?.[view]);
     if (accessoryId && ACCESSORIES[accessoryId]) overlays.push(ACCESSORIES[accessoryId][view]);
     for (const ov of overlays) {
         if (!ov) continue;
-        for (let j = 0; j < ov.rows.length; j++) {
+        // Amostragem nearest pelo destino: sem buracos ao ampliar.
+        const yOff = ov.y < 16 ? 3 : 2;
+        for (let gy = 0; gy < CORN_H; gy++) {
+            const j = gy - ov.y - yOff;
+            if (j < 0 || j >= ov.rows.length) continue;
             const row = ov.rows[j];
-            for (let i = 0; i < row.length; i++) {
+            for (let gx = 0; gx < CORN_W; gx++) {
+                const i = Math.round(24 + (gx - 32) / 1.22) - ov.x;
+                if (i < 0 || i >= row.length) continue;
                 const ch = row[i];
-                if (ch === '.') continue;
-                const gx = ov.x + i, gy = ov.y + j;
-                if (gx >= 0 && gx < CORN_W && gy >= 0 && gy < CORN_H) grid[gy][gx] = ch;
+                if (ch !== '.') grid[gy][gx] = ch;
             }
         }
     }

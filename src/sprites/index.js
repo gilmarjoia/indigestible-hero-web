@@ -233,17 +233,17 @@ export function drawMapToCanvas(canvas, mapDef) {
  * O canvas é escalado com imageSmoothing desligado para os pixels
  * ficarem grandes e nítidos.
  */
-export function drawCornPreview(canvas, characterId, accessoryId, frame = 'run0') {
+export function drawCornPreview(canvas, characterId, accessoryId, frame = 'idle0') {
     drawMapToCanvas(canvas, composeCorn(characterId, accessoryId, 'front', frame));
 }
 
 /**
- * Desenha o milho completo num contexto 2D (grid 48×56) — compatibilidade
+ * Desenha o milho completo num contexto 2D (grid 64×64) — compatibilidade
  * com a API antiga do PixelArt.js.
  */
 export function drawCorn(ctx, character, accessoryId, view) {
     const characterId = typeof character === 'string' ? character : character?.id;
-    const mapDef = composeCorn(characterId, accessoryId, view === 'front' ? 'front' : 'back', 'run0');
+    const mapDef = composeCorn(characterId, accessoryId, view === 'front' ? 'front' : 'back', 'idle0');
     const { w, h, data } = mapToRGBA(mapDef);
     const tmp = document.createElement('canvas');
     tmp.width = w;

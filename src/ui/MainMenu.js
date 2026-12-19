@@ -31,6 +31,9 @@ export class MainMenu {
         this._logoCorn = document.getElementById('logo-corn');
         this._shopMsg = document.getElementById('shop-msg');
         this._msgTimer = null;
+        this._idleTimer = null; // idle animado (6 frames, 7 FPS)
+        this._idleFrame = 0;
+        this._idleSelection = null;
 
         this._btnStart.addEventListener('click', () => {
             this._hide(() => gm.startGame());
@@ -69,12 +72,12 @@ export class MainMenu {
 
         // Prévia do personagem selecionado em pixel art (frente) +
         // logo do menu (o milho selecionado, em pixel art).
-        if (this._skinPreview) {
-            drawCornPreview(this._skinPreview, save.selectedCharacterId, save.selectedAccessoryId);
-        }
-        if (this._logoCorn) {
-            drawCornPreview(this._logoCorn, save.selectedCharacterId, save.selectedAccessoryId);
-        }
+        this._idleSelection = {
+            characterId: save.selectedCharacterId,
+            accessoryId: save.selectedAccessoryId,
+        };
+        this._drawIdle();
+        this._startIdle();
 
         if (this._skinGrid) {
             this._skinGrid.innerHTML = '';
@@ -125,8 +128,8 @@ export class MainMenu {
         // Prévia em pixel art do milho com a skin/acessório (não emoji).
         if (preview) {
             const canvas = document.createElement('canvas');
-            canvas.width = 48;
-            canvas.height = 56;
+            canvas.width = 64;
+            canvas.height = 64;
             canvas.className = 'select-preview';
             drawCornPreview(canvas, preview.characterId, preview.accessoryId);
             btn.appendChild(canvas);
@@ -209,7 +212,30 @@ export class MainMenu {
         this._msgTimer = setTimeout(() => this._shopMsg.classList.add('hidden'), 4000);
     }
 
+    /** Idle do menu: respiração + piscar (idle0–idle5 a 7 FPS). */
+    _drawIdle() {
+        const sel = this._idleSelection;
+        if (!sel) return;
+        const frame = `idle${this._idleFrame % 6}`;
+        if (this._skinPreview) {
+            drawCornPreview(this._skinPreview, sel.characterId, sel.accessoryId, frame);
+        }
+        if (this._logoCorn) {
+            drawCornPreview(this._logoCorn, sel.characterId, sel.accessoryId, frame);
+        }
+    }
+
+    _startIdle() {
+        if (this._idleTimer) return;
+        this._idleTimer = setInterval(() => {
+            if (this._el.style.display === 'none') return;
+            this._idleFrame++;
+            this._drawIdle();
+        }, 1000 / 7);
+    }
+
     _hide(cb) {
+        if (this._idleTimer) { clearInterval(this._idleTimer); this._idleTimer = null; }
         this._el.classList.add('fade-out');
         setTimeout(() => {
             this._el.style.display = 'none';

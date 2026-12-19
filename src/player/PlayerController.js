@@ -22,6 +22,7 @@ import { SaveManager } from '../core/SaveManager.js';
 import { applySkin } from './SkinManager.js';
 import { getCornTextures, PIXEL_W, PIXEL_H } from '../sprites/index.js';
 import { trackCenterX, trackElevationY } from '../world/TrackPath.js';
+import { CharacterAnimator, AnimState } from './CharacterAnimator.js';
 
 // Animação retrô: o movimento é quantizado em passos de 12 fps
 // (estilo SNES) — o ciclo de corrida dá pequenos saltos em vez de
@@ -109,7 +110,11 @@ export class PlayerController {
         this._squashTimer = 0;    // squash ao aterrissar / pulo
         this._squashKind = null;  // 'land' | 'jump'
         this._faceFront = false;  // qual textura o sprite mostra
-        this._frame = 'run0';     // frame de animação atual (ver _setFrame)
+        this._frame = 'idle0';    // frame de animação atual (ver _setFrame)
+        this._airTime = 0;        // tempo no ar (fases do salto)
+        this._jumped = false;     // saiu do chão pulando (vs queda)
+        this._landTimer = 0;      // recuperação de pouso (jump7)
+        this.animator = new CharacterAnimator(frame => this._setFrame(frame));
         this._deathT = 0;
         // Token da animação de morte: reset() e uma nova morte o
         // incrementam, cancelando qualquer animação anterior que
@@ -175,11 +180,12 @@ export class PlayerController {
             alphaTest: 0.5,
         });
         const sprite = new THREE.Sprite(mat);
-        // Proporção do grid 48×56. Altura visual de 1,15 m: pequeno
-        // herói grão de milho, legível sem dominar a língua;
-        // posição/AABB não mudam.
-        sprite.scale.set(1.15 * (PIXEL_W / PIXEL_H), 1.15, 1);
-        sprite.position.y = 0.16;
+        // Grid 64×64 do redesign. Altura visual de 1,28 m: grão
+        // legível com luvas/tênis, sem dominar a pista; a linha de
+        // base dos frames (pés ~y61) pousa no chão lógico.
+        // Posição/AABB não mudam.
+        sprite.scale.set(1.28 * (PIXEL_W / PIXEL_H), 1.28, 1);
+        sprite.position.y = 0.02;
         sprite.center.set(0.5, 0.5);
         group.add(sprite);
         group.userData.playerSprite = sprite;
@@ -296,6 +302,8 @@ export class PlayerController {
         if (this._onGround && !this._sliding) {
             this._vy = JUMP_VY;
             this._onGround = false;
+            this._jumped = true;
+            this._airTime = 0;
             this._fastFalling = false;
             // Estica no pulo (squash & stretch retrô).
             this._squashTimer = 0.18;
@@ -326,7 +334,7 @@ export class PlayerController {
         if (!this._sliding) {
             this._sliding = true;
             this._slideTimer = SLIDE_TIME;
-            this.mesh.scale.set(1, 0.45, 1);
+            this.mesh.scale.set(1, 1, 1);
             this._heightY = this._groundHeight - 0.3;
             this._emit('slide', null);
         } else {
@@ -335,6 +343,7 @@ export class PlayerController {
             // levantar no meio da passagem porque o segundo swipe
             // foi ignorado (relato de colisão abaixando, 2026-12-18).
             this._slideTimer = SLIDE_TIME;
+            this.animator.renewSlide(SLIDE_TIME);
         }
     }
 
@@ -368,7 +377,15 @@ export class PlayerController {
         // (textura 'front'). A troca é só a textura — o sprite nunca
         // gira, como um sprite de SNES.
         this._setFace(this.gm.state !== GameState.PLAYING);
-        if (this.gm.state !== GameState.PLAYING) return;
+        if (this.gm.state !== GameState.PLAYING) {
+            // Menu/vitória: idle de frente (respiração + piscar).
+            // Pausa congela; morte é conduzida por playDeathAnimation.
+            if (this.gm.state === GameState.MENU || this.gm.state === GameState.WON) {
+                this.animator.setState(AnimState.IDLE);
+                this.animator.update(dt, {});
+            }
+            return;
+        }
 
         const speed = this.gm.vars.peristaticSpeed;
 
@@ -397,6 +414,8 @@ export class PlayerController {
         if (support?.supported) this._groundHeight = support.height;
         else if (!support) this._groundHeight = 0.6;
         const wasAirborne = !this._onGround;
+        if (!this._onGround) this._airTime += dt;
+        if (this._landTimer > 0) this._landTimer -= dt;
         if (!this._onGround) {
             const prevHeight = this._heightY;
             // Queda rápida: gravidade multiplicada + teto de
@@ -431,6 +450,8 @@ export class PlayerController {
                 // Saiu da borda / plataforma desabou: começa a cair.
                 this._onGround = false;
                 this._vy = 0;
+                this._jumped = false;
+                this._airTime = 0;
                 if (this._sliding) {
                     this._sliding = false;
                     this.mesh.scale.set(1, 1, 1);
@@ -446,6 +467,9 @@ export class PlayerController {
         // (anel/respingo de pouso nos efeitos cartoon). Pouso de
         // queda rápida é mais firme (squash um pouco mais longo).
         if (wasAirborne && this._onGround) {
+            this._landTimer = 0.14;
+            this._jumped = false;
+            this._airTime = 0;
             this._squashTimer = this._fastFalling ? 0.2 : 0.14;
             this._squashKind = 'land';
             const wasFastFalling = this._fastFalling;
@@ -461,7 +485,7 @@ export class PlayerController {
             if (wasFastFalling && !support && !this._sliding) {
                 this._sliding = true;
                 this._slideTimer = SLIDE_TIME;
-                this.mesh.scale.set(1, 0.45, 1);
+                this.mesh.scale.set(1, 1, 1);
                 this._heightY = this._groundHeight - 0.3;
                 this._emit('slide', null);
             }
@@ -477,48 +501,42 @@ export class PlayerController {
             }
         }
 
-        // ─── Animações retrô (quantizadas a 12 fps) ───
-        // Frame de animação por estado: deslize, salto, queda ou o
-        // ciclo de corrida (3 frames, trocados pela distância).
-        let frame = 'run0';
-        if (this._sliding) {
-            frame = 'slide';
-        } else if (!this._onGround) {
-            frame = this._vy > 0 ? 'jump' : 'fall';
-        } else {
-            frame = ['run0', 'run1', 'run2'][Math.floor(this._stepPhase / 1.2) % 3];
+        // ─── Animação do personagem (CharacterAnimator) ───
+        // Estado visual a partir do estado real de movimento:
+        // deslize, salto (fases do arco), queda (saiu da borda /
+        // queda rápida / queda do Delgado) ou corrida (12 frames).
+        let animState = AnimState.RUNNING;
+        if (this._sliding) animState = AnimState.SLIDING;
+        else if (!this._onGround) {
+            animState = (this._jumped && !this._fastFalling)
+                ? AnimState.JUMPING : AnimState.FALLING;
         }
-        this._setFrame(frame);
+        this.animator.setState(animState, { slideTotal: SLIDE_TIME });
+        this.animator.update(dt, {
+            vy: this._vy, airTime: this._airTime,
+            landTimer: this._landTimer, speed,
+        });
 
-        // Ciclo de corrida: a fase avança com a distância; o balanço
-        // (bob) sobe e desce em 3 degraus, não de forma suave.
+        // Poeirinha de passo: evento a cada ~1/6 do ciclo de
+        // corrida, só com o pé no chão (efeito visual).
         this._stepPhase += speed * dt * 1.6;
-        // Poeirinha de passo: um evento a cada troca de frame do
-        // ciclo de corrida, só com o pé no chão (efeito visual).
         const stepIdx = Math.floor(this._stepPhase / 1.2);
         if (stepIdx !== this._lastStepIdx) {
             this._lastStepIdx = stepIdx;
             if (this._onGround && !this._sliding) this._emit('step', null);
         }
-        const stepQ = quantize12(this._stepPhase);
-        const bob = Math.abs(Math.sin(stepQ));
-        const bobQ = Math.round(bob * 3) / 3; // 0, 1/3, 2/3, 1
         const sprite = this.mesh.userData.playerSprite;
-        if (sprite) sprite.position.y = 0.16 + bobQ * 0.08;
+        if (sprite) sprite.position.y = 0.02;
 
-        // Squash & stretch (pulo/aterrizagem), também em degraus.
+        // Squash & stretch leve de pouso/pulo (os frames já trazem
+        // o squash desenhado; aqui é só um reforço curto).
         if (this._squashTimer > 0) {
             this._squashTimer -= dt;
-            if (this._squashKind === 'land') this.mesh.scale.set(1.25, 0.72, 1);
-            else this.mesh.scale.set(0.85, 1.2, 1);
-            if (this._squashTimer <= 0) {
-                this.mesh.scale.set(1, this._sliding ? 0.45 : 1, 1);
-            }
+            if (this._squashKind === 'land') this.mesh.scale.set(1.12, 0.86, 1);
+            else this.mesh.scale.set(0.92, 1.1, 1);
+            if (this._squashTimer <= 0) this.mesh.scale.set(1, 1, 1);
         } else if (!this._sliding) {
-            // Estica levemente com a velocidade vertical (no ar).
-            const squash = 1 + Math.abs(this._vy) * 0.012;
-            const s = quantize12(squash);
-            this.mesh.scale.set(1 / s, s, 1);
+            this.mesh.scale.set(1, 1, 1);
         }
 
         // Transformação pista → mundo: o grão acompanha a curva e o
@@ -619,8 +637,8 @@ export class PlayerController {
         const sprite = this.mesh.userData.playerSprite;
         if (sprite) {
             sprite.visible = true;
-            sprite.position.set(0, 0.16, 0);
-            sprite.scale.set(1.15 * (PIXEL_W / PIXEL_H), 1.15, 1);
+            sprite.position.set(0, 0.02, 0);
+            sprite.scale.set(1.28 * (PIXEL_W / PIXEL_H), 1.28, 1);
             sprite.center.set(0.5, 0.5);
         }
         if (this._shadow) {
@@ -632,47 +650,54 @@ export class PlayerController {
         // Frame/vista de corrida aplicados de verdade (sem depender
         // de _setFace/_setFrame detectarem mudança): o reset é
         // completo e idempotente, venha o sprite do estado que for.
+        this._airTime = 0;
+        this._jumped = false;
+        this._landTimer = 0;
+        this.animator.reset();
         this._frame = 'run0';
         this._faceFront = false;
         this._applyTexture();
     }
 
-    /** Animação de morte retrô — gira, cai e some (estilo SNES). */
+    /**
+     * Animação de morte cartoon (redesign): dano (5 frames, recuo +
+     * estrelas) e depois morte (8 frames, giro engraçado estilo era
+     * Crash, achatando no fim), a 12 FPS pelo CharacterAnimator.
+     * O token de cancelamento é o mesmo de antes: reiniciar rápido
+     * cancela e a animação antiga nunca toca no sprite da corrida
+     * nova (bug do jogador invisível).
+     */
     playDeathAnimation(type = 'squish') {
-        // Nova morte cancela a animação anterior (nunca empilham).
         const animId = ++this._deathAnimId;
         return new Promise(resolve => {
-            // Impacto/dano primeiro; depois o frame de morte. Não há
-            // sistema de vidas, então os dois fazem parte da morte.
-            this._setFrame('hurt');
             const mat = this.mesh.userData.spriteMaterial;
-            if (mat) mat.transparent = true;
-            this._deathT = 0;
-            const anim = () => {
-                // Cancelada por reset()/nova morte, ou o jogo já
-                // saiu do estado DEAD (reinício rápido): para sem
-                // tocar no sprite — quem manda agora é a corrida nova.
+            if (mat) { mat.transparent = true; mat.opacity = 1; mat.rotation = 0; }
+            this.mesh.scale.set(1, 1, 1);
+            this._setFace(true);
+            this.animator.setState(AnimState.DAMAGED, { force: true });
+            let phase = 'hurt';
+            let last = performance.now();
+            const anim = (now) => {
                 if (animId !== this._deathAnimId
                     || this.gm.state !== GameState.DEAD) {
                     resolve();
                     return;
                 }
-                this._deathT += 0.04;
-                const t = this._deathT;
-                if (t > 0.35) this._setFrame('dead');
-                if (type === 'squish') {
-                    // Achata, gira em passos de 30° e afunda.
-                    this.mesh.scale.set(1.6 - t * 0.6, Math.max(0.15, 0.35 - t * 0.1), 1);
-                    if (mat) mat.rotation = Math.round((t * Math.PI * 2) / (Math.PI / 6)) * (Math.PI / 6);
-                    this.mesh.position.y = trackElevationY(this.mesh.position.z)
-                        + Math.max(0.15, 0.6 - t * 1.2);
-                    if (mat) mat.opacity = Math.max(0, 1 - t * 0.9);
-                } else {
-                    this.mesh.scale.setScalar(1 + t);
-                    if (mat) mat.opacity = Math.max(0, 1 - t * 1.2);
+                const dt = Math.min(0.05, (now - last) / 1000);
+                last = now;
+                this.animator.update(dt, {});
+                const t = this.animator._time;
+                if (phase === 'hurt' && t >= 5 / 12) {
+                    phase = 'dead';
+                    this.animator.setState(AnimState.DEAD, { force: true });
+                } else if (phase === 'dead') {
+                    // Some só no rabo da animação, depois do achatamento.
+                    if (mat && t > 0.55) {
+                        mat.opacity = Math.max(0, 1 - (t - 0.55) * 2.4);
+                    }
+                    if (t >= 8 / 12 + 0.25) { resolve(); return; }
                 }
-                if (t < 1) requestAnimationFrame(anim);
-                else { resolve(); }
+                requestAnimationFrame(anim);
             };
             requestAnimationFrame(anim);
         });
