@@ -43,33 +43,96 @@ Próxima: ESÔFAGO</div>
     <div id="phase-banner" class="hidden"><span id="phase-banner-text">BOCA!</span></div>
   </div>
 
-  <!-- Main Menu -->
+  <!-- Tela de entrada: grão 3D em destaque sobre a boca pixel art -->
   <div id="main-menu">
-    <div class="menu-bg-blobs"></div>
+    <div class="menu-scene" aria-hidden="true">
+      <div class="menu-rays"></div>
+      <div class="menu-mouth-top"></div>
+      <div class="menu-teeth menu-teeth-top"></div>
+      <div class="menu-throat"></div>
+      <span class="menu-coin coin-a"></span>
+      <span class="menu-coin coin-b"></span>
+      <span class="menu-coin coin-c"></span>
+      <span class="menu-coin coin-d"></span>
+      <span class="menu-spark spark-a"></span>
+      <span class="menu-spark spark-b"></span>
+      <span class="menu-spark spark-c"></span>
+      <span class="menu-spark spark-d"></span>
+      <div class="menu-tongue"></div>
+      <div class="menu-teeth menu-teeth-bottom"></div>
+    </div>
+
+    <button id="btn-sound" type="button" aria-label="Desligar som" aria-pressed="true">
+      <span class="sound-icon" aria-hidden="true">♪</span><span id="sound-label">SOM</span>
+    </button>
+
     <div class="menu-content">
-      <div id="logo">
-        <canvas id="logo-corn" width="128" height="128" title="O Milho Herói"></canvas>
-        <h1>The<br/><span class="logo-accent">Indigestible</span><br/>Hero</h1>
-      </div>
-      <p class="tagline">Um milho. Uma tripa. Zero piedade.</p>
-      <div id="menu-records">
-        <div class="record-row"><span>Melhor distância</span><span id="best-distance">0m</span></div>
-        <div class="record-row"><span>Melhor pontuação</span><span id="best-score">0</span></div>
-        <div class="record-row"><span>Moedas</span><span id="menu-coins">0</span></div>
-      </div>
-      <button id="btn-start" class="btn-primary pulse">ME ENGULA!</button>
-      <p class="press-start">▶ APERTE START ◀</p>
-      <p class="hint">Toque/clique para pular • Deslize para trocar de faixa</p>
+      <section class="menu-hero" aria-label="The Indigestible Hero">
+        <div id="logo">
+          <p class="logo-the">THE</p>
+          <h1><span class="logo-line logo-main">INDIGESTIBLE</span><span class="logo-line logo-hero">HERO</span></h1>
+          <p class="tagline">Um pequeno grão. Uma grande aventura pelo seu corpo!</p>
+        </div>
+
+        <div class="hero-stage">
+          <span class="hero-badge badge-left">6 FASES</span>
+          <span class="hero-badge badge-right">POWER-UPS!</span>
+          <canvas id="logo-corn" width="256" height="256" title="O Grão Herói"></canvas>
+          <div class="hero-shadow" aria-hidden="true"></div>
+        </div>
+
+        <div id="menu-records" aria-label="Seus recordes">
+          <div class="record-chip record-distance"><small>DISTÂNCIA</small><strong id="best-distance">0m</strong></div>
+          <div class="record-chip record-score"><small>PONTOS</small><strong id="best-score">0</strong></div>
+          <div class="record-chip record-coins"><small>MOEDAS</small><strong><span class="coin-dot" aria-hidden="true"></span><span id="menu-coins">0</span></strong></div>
+        </div>
+
+        <button id="btn-start" class="btn-primary pulse" type="button">
+          <span class="btn-play-icon" aria-hidden="true">▶</span>
+          <span>ME ENGULA!</span>
+        </button>
+        <p class="press-start">Sobreviva à jornada digestiva</p>
+
+        <nav class="menu-actions" aria-label="Opções do menu">
+          <button id="btn-characters" class="btn-menu" type="button">PERSONAGENS</button>
+          <button id="btn-howto" class="btn-menu" type="button" aria-expanded="false" aria-controls="howto-panel">COMO JOGAR</button>
+        </nav>
+
+        <section id="howto-panel" class="howto-panel hidden" aria-label="Como jogar">
+          <h2>COMO JOGAR</h2>
+          <div class="howto-grid">
+            <div class="howto-item"><span class="gesture-icon">↔</span><strong>Deslize</strong><small>Troque de faixa</small></div>
+            <div class="howto-item"><span class="gesture-icon">↑</span><strong>Deslize p/ cima</strong><small>Pule obstáculos</small></div>
+            <div class="howto-item"><span class="gesture-icon">↓</span><strong>Deslize p/ baixo</strong><small>Abaixe e deslize</small></div>
+          </div>
+          <p class="howto-powerups-title">PEGUE OS POWER-UPS</p>
+          <div class="howto-powerups">
+            <canvas class="howto-pu" data-powerup="doubleCoins" width="48" height="48" title="Moedas em dobro"></canvas>
+            <canvas class="howto-pu" data-powerup="coinMagnet" width="48" height="48" title="Ímã de moedas"></canvas>
+            <canvas class="howto-pu" data-powerup="invincibility" width="48" height="48" title="Invencibilidade"></canvas>
+            <canvas class="howto-pu" data-powerup="speedBoost" width="48" height="48" title="Avanço rápido"></canvas>
+            <canvas class="howto-pu" data-powerup="popcornArmor" width="48" height="48" title="Modo pipoca"></canvas>
+            <canvas class="howto-pu" data-powerup="extraLife" width="48" height="48" title="Segunda vida"></canvas>
+          </div>
+          <p class="howto-note">No teclado: setas ou WASD. P pausa a corrida.</p>
+        </section>
+      </section>
 
       <!-- Seleção de personagem e acessório (loja com moedas) -->
-      <div id="customize">
-        <h2>PERSONAGENS</h2>
-        <canvas id="skin-preview" width="128" height="128" title="Personagem selecionado"></canvas>
+      <section id="customize" aria-label="Personagens e acessórios">
+        <div class="customize-head">
+          <div>
+            <p class="customize-kicker">MONTE SEU HERÓI</p>
+            <h2>PERSONAGENS</h2>
+          </div>
+          <canvas id="skin-preview" width="128" height="128" title="Personagem selecionado"></canvas>
+        </div>
         <div id="skin-grid" class="select-grid"></div>
-        <h2>ACESSÓRIOS</h2>
+        <h2 class="accessories-title">ACESSÓRIOS</h2>
         <div id="accessory-grid" class="select-grid"></div>
         <p id="shop-msg" class="hidden"></p>
-      </div>
+        <button id="btn-back-top" class="btn-menu btn-back" type="button">↑ VOLTAR AO TOPO</button>
+      </section>
     </div>
   </div>
 

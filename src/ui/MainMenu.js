@@ -12,14 +12,17 @@
 import { SaveManager } from '../core/SaveManager.js';
 import { GAME_CONFIG } from '../config/GameConfig.js';
 import { drawCorn3DPreview } from '../player/CornPreview.js';
+import { POWERUP_MAPS, drawMapToCanvas } from '../sprites/index.js';
 
 export class MainMenu {
     /**
      * @param {GameManager} gm
      * @param {() => void} [onSelectionChange] — chamado ao trocar/comprar
      */
-    constructor(gm, onSelectionChange) {
+    constructor(gm, onSelectionChange, audio = null) {
         this._onSelectionChange = onSelectionChange || null;
+        this._audio = audio;
+        this._starting = false;
         this._el = document.getElementById('main-menu');
         this._btnStart = document.getElementById('btn-start');
         this._bestDistance = document.getElementById('best-distance');
@@ -30,28 +33,104 @@ export class MainMenu {
         this._skinPreview = document.getElementById('skin-preview');
         this._logoCorn = document.getElementById('logo-corn');
         this._shopMsg = document.getElementById('shop-msg');
+        this._btnSound = document.getElementById('btn-sound');
+        this._soundLabel = document.getElementById('sound-label');
+        this._btnCharacters = document.getElementById('btn-characters');
+        this._btnHowto = document.getElementById('btn-howto');
+        this._howtoPanel = document.getElementById('howto-panel');
+        this._customize = document.getElementById('customize');
+        this._btnBackTop = document.getElementById('btn-back-top');
         this._msgTimer = null;
         this._idleTimer = null; // idle animado (6 frames, 7 FPS)
         this._idleFrame = 0;
         this._idleSelection = null;
 
-        this._btnStart.addEventListener('click', () => {
+        const start = () => {
+            if (this._starting) return;
+            this._starting = true;
+            this._audio?.init();
+            this._audio?.playSFX('start');
             this._hide(() => gm.startGame());
+        };
+        this._btnStart.addEventListener('click', start);
+
+        // O tema do menu só pode nascer de um gesto (autoplay):
+        // o primeiro toque/clique/tecla na entrada libera o áudio.
+        const unlockAudio = () => {
+            this._audio?.init();
+            this._audio?.playMenuBGM();
+        };
+        this._el.addEventListener('pointerdown', unlockAudio);
+        window.addEventListener('keydown', () => {
+            if (this._el.style.display !== 'none') unlockAudio();
         });
-        this._btnStart.addEventListener('touchend', e => {
-            e.preventDefault();
-            this._hide(() => gm.startGame());
+
+        this._btnSound?.addEventListener('click', () => {
+            this._audio?.init();
+            const on = this._audio ? this._audio.toggleEnabled() : true;
+            this._refreshSoundButton();
+            if (on) {
+                this._audio?.playMenuBGM();
+                this._audio?.playSFX('click');
+            }
         });
+        this._refreshSoundButton();
+
+        this._btnCharacters?.addEventListener('click', () => {
+            this._clickSound();
+            this._customize?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+        this._btnBackTop?.addEventListener('click', () => {
+            this._clickSound();
+            this._el.querySelector('.menu-content')?.scrollTo({ top: 0, behavior: 'smooth' });
+        });
+        this._btnHowto?.addEventListener('click', () => {
+            this._clickSound();
+            const open = this._howtoPanel?.classList.toggle('hidden') === false;
+            this._btnHowto.setAttribute('aria-expanded', String(open));
+            if (open) {
+                this._howtoPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+        });
+        this._drawPowerUpIcons();
 
         this._refreshRecords();
         this._buildSelection();
     }
 
     show() {
+        this._starting = false;
         this._el.classList.remove('fade-out');
         this._el.style.display = '';
         this._refreshRecords();
         this._buildSelection();
+        this._refreshSoundButton();
+        // Voltando ao menu com áudio já liberado, o tema retoma.
+        if (this._audio?.ready) this._audio.playMenuBGM();
+    }
+
+    _clickSound() {
+        this._audio?.init();
+        this._audio?.playMenuBGM();
+        this._audio?.playSFX('click');
+    }
+
+    _refreshSoundButton() {
+        const on = this._audio ? this._audio.enabled : true;
+        if (this._soundLabel) this._soundLabel.textContent = on ? 'SOM' : 'MUDO';
+        if (this._btnSound) {
+            this._btnSound.classList.toggle('sound-off', !on);
+            this._btnSound.setAttribute('aria-pressed', String(on));
+            this._btnSound.setAttribute('aria-label', on ? 'Desligar som' : 'Ligar som');
+        }
+    }
+
+    /** Ícones reais dos power-ups no painel "como jogar". */
+    _drawPowerUpIcons() {
+        document.querySelectorAll('.howto-pu[data-powerup]').forEach(canvas => {
+            const map = POWERUP_MAPS[canvas.dataset.powerup];
+            if (map) drawMapToCanvas(canvas, map);
+        });
     }
 
     /** Mostra o recorde salvo (0m / 0 quando ainda não há partida). */
@@ -154,6 +233,7 @@ export class MainMenu {
     }
 
     _onSkinClick(ch) {
+        this._clickSound();
         const save = SaveManager.load();
         if (save.ownedSkins.includes(ch.id)) {
             SaveManager.selectCharacter(ch.id);
@@ -176,6 +256,7 @@ export class MainMenu {
     }
 
     _onAccessoryClick(acc) {
+        this._clickSound();
         if (acc === null) {
             SaveManager.selectAccessory(null);
             GAME_CONFIG.selectedAccessoryId = null;
@@ -221,7 +302,8 @@ export class MainMenu {
             drawCorn3DPreview(this._skinPreview, sel.characterId, sel.accessoryId, 'idle', t);
         }
         if (this._logoCorn) {
-            drawCorn3DPreview(this._logoCorn, sel.characterId, sel.accessoryId, 'idle', t);
+            // Herói correndo no lugar sobre a língua da entrada.
+            drawCorn3DPreview(this._logoCorn, sel.characterId, sel.accessoryId, 'run', t);
         }
     }
 

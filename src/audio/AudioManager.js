@@ -1,94 +1,198 @@
 /**
- * AudioManager.js — Web Audio API wrapper com som CHIptune 8-bit
+ * AudioManager.js — música épica procedural + efeitos arcade (WebAudio)
  *
- * REESCRITO 2026-12-07 (reformulação retrô SNES): a música procedural
- * virou um sequenciador de passos estilo chiptune — melodia em onda
- * quadrada, baixo em onda triangular, em loop de 32 passos a ~132 BPM,
- * com volume baixo para não irritar. Os efeitos (moeda, pulo, morte)
- * são blips quadrados clássicos de 8 bits: moeda = 2 notas agudas,
- * pulo = subida rápida, morte = descida, vitória = fanfarra.
+ * Sem arquivos de áudio: tudo é sintetizado. A trilha é um loop de
+ * 8 compassos em Ré menor heroico (Dm – Bb – F – C – Dm – Bb – F – A),
+ * a 144 BPM no gameplay, com camadas que entram conforme a intensidade
+ * (pad de cordas, baixo pulsante, bateria, acordes de força, melodia
+ * "metais" e arpejo cintilante). O menu usa o mesmo tema mais lento
+ * (112 BPM) e espaçado, para a entrada já soar como aventura sem
+ * atropelar a leitura da tela.
  *
- * Real .ogg/.mp3 assets can be dropped into assets/audio/ later.
- * For now, all SFX are procedurally generated oscillator sounds.
+ * Mixagem: barramentos separados de música e efeitos, compressor no
+ * master para não clipar, música abaixo dos efeitos importantes e
+ * preferência de som liga/desliga persistente (localStorage).
+ * O contexto só é criado/retomado após gesto do usuário (política
+ * de autoplay dos navegadores).
  */
 
-// Frequências das notas (Hz) — nomes em inglês, oitavas 3-5.
+const SOUND_KEY = 'ih_soundEnabled';
+const mf = (midi) => 440 * Math.pow(2, (midi - 69) / 12);
+
+// Notas nomeadas para os efeitos (MIDI).
 const N = {
-    C3: 130.81, D3: 146.83, E3: 164.81, F3: 174.61, G3: 196.00, A3: 220.00, B3: 246.94,
-    C4: 261.63, D4: 293.66, E4: 329.63, F4: 349.23, G4: 392.00, A4: 440.00, B4: 493.88,
-    C5: 523.25, D5: 587.33, E5: 659.25, F5: 698.46, G5: 783.99, A5: 880.00, B5: 987.77,
-    C6: 1046.50, E6: 1318.51, G6: 1567.98,
+    C3: 48, D3: 50, E3: 52, F3: 53, G3: 55, A3: 57, B3: 59,
+    C4: 60, D4: 62, E4: 64, F4: 65, G4: 67, A4: 69, B4: 71,
+    C5: 72, D5: 74, E5: 76, F5: 77, G5: 79, A5: 81, B5: 83,
+    C6: 84, D6: 86, E6: 88, G6: 91, A6: 93,
 };
 
-// Melodia principal (32 passos, 16ªs): alegre, em Dó maior, com
-// repetições que grudam — loop curto e suave.
-const LEAD = [
-    N.E5, 0, N.G5, 0, N.A5, 0, N.G5, 0,
-    N.E5, 0, N.C5, 0, N.D5, 0, N.E5, 0,
-    N.F5, 0, N.A5, 0, N.G5, 0, N.E5, 0,
-    N.D5, 0, N.C5, 0, N.D5, 0, 0, 0,
+/**
+ * Compassos da progressão heroica. root = baixo, chord = tríade,
+ * lead = melodia em 16 passos (0 = silêncio). O motivo principal
+ * (Ré–Fá–Lá) abre a frase, sobe no meio e resolve na dominante
+ * do último compasso, puxando o loop de volta ao início.
+ */
+const BARS = [
+    { root: 38, chord: [50, 53, 57], lead: [74,0,0,77, 81,0,79,77, 74,0,0,72, 74,0,0,0] }, // Dm
+    { root: 38, chord: [50, 53, 57], lead: [74,0,77,0, 81,0,0,84, 81,0,79,77, 76,0,74,0] }, // Dm
+    { root: 34, chord: [46, 50, 53], lead: [70,0,0,74, 77,0,74,70, 74,0,0,72, 70,0,0,0] }, // Bb
+    { root: 41, chord: [53, 57, 60], lead: [72,0,0,77, 81,0,79,77, 76,0,74,72, 74,0,0,0] }, // F
+    { root: 36, chord: [48, 52, 55], lead: [72,0,76,0, 79,0,0,76, 74,0,72,71, 72,0,0,0] }, // C
+    { root: 38, chord: [50, 53, 57], lead: [74,0,0,77, 81,0,84,81, 79,0,77,76, 77,0,0,0] }, // Dm
+    { root: 34, chord: [46, 50, 53], lead: [82,0,81,79, 77,0,74,70, 74,0,77,0, 81,0,79,77] }, // Bb
+    { root: 33, chord: [45, 49, 52], lead: [76,0,0,73, 69,0,73,76, 81,0,0,0, 0,0,73,0] }, // A (dominante)
 ];
-// Baixo (32 passos): tônica por compasso, em triangular.
-const BASS = [
-    N.C3, 0, 0, 0, N.G3, 0, 0, 0,
-    N.A3, 0, 0, 0, N.G3, 0, 0, 0,
-    N.F3, 0, 0, 0, N.C3, 0, 0, 0,
-    N.G3, 0, 0, 0, N.C3, 0, 0, 0,
-];
-const STEP_SECONDS = 60 / 132 / 4; // 132 BPM, 16ªs
+const STEPS_PER_BAR = 16;
+const TOTAL_STEPS = BARS.length * STEPS_PER_BAR;
 
 export class AudioManager {
     constructor() {
         this._ctx = null;
-        this._gainMain = null;
+        this._master = null;
+        this._musicBus = null;
+        this._sfxBus = null;
+        this._delay = null;
         this._bgmTimer = null;
         this._bgmStep = 0;
         this._bgmNextTime = 0;
-        this._enabled = true;
+        this._mode = 'game'; // 'menu' | 'game'
+        this._intensity = 0.55; // 0..1 — camadas da trilha
+        this._paused = false;
+        this._enabled = this._loadEnabled();
     }
 
-    /** Must be called after a user gesture (browser autoplay policy). */
+    _loadEnabled() {
+        try {
+            return window.localStorage.getItem(SOUND_KEY) !== '0';
+        } catch {
+            return true;
+        }
+    }
+
+    get enabled() { return this._enabled; }
+
+    /** true depois que um gesto do usuário liberou o áudio. */
+    get ready() { return !!this._ctx; }
+
+    /** Liga/desliga todo o som e persiste a preferência. */
+    setEnabled(on) {
+        this._enabled = !!on;
+        try {
+            window.localStorage.setItem(SOUND_KEY, this._enabled ? '1' : '0');
+        } catch { /* localStorage indisponível: vale só na sessão */ }
+        if (this._master && this._ctx) {
+            const t = this._ctx.currentTime;
+            this._master.gain.cancelScheduledValues(t);
+            this._master.gain.setTargetAtTime(this._enabled ? 0.85 : 0, t, 0.03);
+        }
+        return this._enabled;
+    }
+
+    toggleEnabled() { return this.setEnabled(!this._enabled); }
+
+    /**
+     * Cria/retoma o contexto. Deve ser chamado a partir de um gesto
+     * do usuário (toque/clique/tecla) para o navegador liberar o som.
+     */
     init() {
-        if (this._ctx) return;
-        this._ctx = new (window.AudioContext || window.webkitAudioContext)();
-        this._gainMain = this._ctx.createGain();
-        this._gainMain.gain.value = 0.6;
-        this._gainMain.connect(this._ctx.destination);
+        if (!this._ctx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (!AC) return;
+            this._ctx = new AC();
+
+            // Compressor no master: segura picos de bateria+efeitos
+            // simultâneos sem achatar a música.
+            const comp = this._ctx.createDynamicsCompressor();
+            comp.threshold.value = -18;
+            comp.knee.value = 18;
+            comp.ratio.value = 6;
+            comp.attack.value = 0.003;
+            comp.release.value = 0.18;
+            comp.connect(this._ctx.destination);
+
+            this._master = this._ctx.createGain();
+            this._master.gain.value = this._enabled ? 0.85 : 0;
+            this._master.connect(comp);
+
+            this._musicBus = this._ctx.createGain();
+            this._musicBus.gain.value = 0.52; // música abaixo dos efeitos
+            this._musicBus.connect(this._master);
+
+            this._sfxBus = this._ctx.createGain();
+            this._sfxBus.gain.value = 0.95;
+            this._sfxBus.connect(this._master);
+
+            // Eco curto e discreto para a melodia ganhar espaço épico.
+            this._delay = this._ctx.createDelay(1);
+            this._delay.delayTime.value = 60 / 144 * 0.75; // colcheia pontuada
+            const feedback = this._ctx.createGain();
+            feedback.gain.value = 0.24;
+            const delayFilter = this._ctx.createBiquadFilter();
+            delayFilter.type = 'lowpass';
+            delayFilter.frequency.value = 2600;
+            const delayOut = this._ctx.createGain();
+            delayOut.gain.value = 0.16;
+            this._delay.connect(delayFilter);
+            delayFilter.connect(feedback);
+            feedback.connect(this._delay);
+            delayFilter.connect(delayOut);
+            delayOut.connect(this._musicBus);
+        }
+        if (this._ctx.state === 'suspended' && !this._paused) {
+            this._ctx.resume().catch(() => {});
+        }
     }
 
-    /** Música de fundo chiptune — sequenciador de 32 passos. */
-    playBGM() {
+    /** Intensidade da trilha (0..1): mais camadas conforme avança. */
+    setIntensity(v) {
+        this._intensity = Math.max(0, Math.min(1, v));
+    }
+
+    /** Tema do menu: mesmo motivo, mais lento e espaçado. */
+    playMenuBGM() {
+        this.init();
+        if (this._mode === 'menu' && this._bgmTimer) return;
+        this._mode = 'menu';
         this._bgmStep = 0;
         this._startBGM();
     }
 
-    /** Pausa a BGM mantendo o passo atual (retomada continua dele). */
-    pauseBGM() {
-        this._stopBGM();
+    /** Tema de gameplay: loop épico completo, do início. */
+    playBGM() {
+        this.init();
+        this._mode = 'game';
+        this._bgmStep = 0;
+        this._paused = false;
+        if (this._ctx?.state === 'suspended') this._ctx.resume().catch(() => {});
+        this._startBGM();
     }
 
-    /** Retoma a BGM do passo em que pausou, sem reiniciar a música. */
+    /** Pausa música e efeitos congelando o relógio de áudio. */
+    pauseBGM() {
+        this._paused = true;
+        this._stopBGM();
+        if (this._ctx?.state === 'running') this._ctx.suspend().catch(() => {});
+    }
+
+    /** Retoma do passo em que pausou, sem reiniciar a música. */
     resumeBGM() {
-        if (!this._ctx || this._bgmTimer) return;
-        this._startBGM();
+        this._paused = false;
+        if (!this._ctx) return;
+        if (this._ctx.state === 'suspended') this._ctx.resume().catch(() => {});
+        if (!this._bgmTimer) this._startBGM();
     }
 
     _startBGM() {
         this._stopBGM();
         if (!this._ctx) return;
-
-        this._bgmNextTime = this._ctx.currentTime + 0.05;
-        // Agenda os passos com lookahead de 0,12 s.
+        this._bgmNextTime = this._ctx.currentTime + 0.06;
         this._bgmTimer = setInterval(() => {
-            if (!this._ctx) return;
-            while (this._bgmNextTime < this._ctx.currentTime + 0.12) {
-                const i = this._bgmStep % LEAD.length;
-                const lead = LEAD[i];
-                const bass = BASS[i];
-                if (lead) this._blip(lead, this._bgmNextTime, STEP_SECONDS * 0.95, 'square', 0.045);
-                if (bass) this._blip(bass, this._bgmNextTime, STEP_SECONDS * 1.8, 'triangle', 0.09);
+            if (!this._ctx || this._paused) return;
+            while (this._bgmNextTime < this._ctx.currentTime + 0.14) {
+                this._scheduleStep(this._bgmStep % TOTAL_STEPS, this._bgmNextTime);
                 this._bgmStep++;
-                this._bgmNextTime += STEP_SECONDS;
+                this._bgmNextTime += this._stepSeconds();
             }
         }, 40);
     }
@@ -104,48 +208,178 @@ export class AudioManager {
         this._stopBGM();
     }
 
-    /** Uma nota curta de oscilador, agendada num instante exato. */
-    _blip(freq, when, dur, type, gain) {
-        const osc = this._ctx.createOscillator();
-        const g = this._ctx.createGain();
-        osc.type = type;
-        osc.frequency.value = freq;
-        g.gain.setValueAtTime(gain, when);
-        g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
-        osc.connect(g);
-        g.connect(this._gainMain);
-        osc.start(when);
-        osc.stop(when + dur + 0.01);
+    _stepSeconds() {
+        const bpm = this._mode === 'menu' ? 112 : 144;
+        return 60 / bpm / 4; // semicolcheias
     }
 
-    /** Sequência de notas (blips quadrados) para os efeitos. */
-    _jingle(notes, noteDur = 0.07, type = 'square', gain = 0.25) {
+    /** Agenda todas as camadas de um passo do sequenciador. */
+    _scheduleStep(step, when) {
+        const bar = BARS[Math.floor(step / STEPS_PER_BAR)];
+        const s = step % STEPS_PER_BAR;
+        const stepDur = this._stepSeconds();
+        const menu = this._mode === 'menu';
+        const inten = menu ? 0.25 : this._intensity;
+
+        // Pad de cordas: acorde inteiro no início de cada compasso.
+        if (s === 0) {
+            for (const midi of bar.chord) {
+                this._tone(mf(midi + 12), when, stepDur * 16, {
+                    type: 'sawtooth', gain: menu ? 0.020 : 0.026,
+                    attack: stepDur * 3, filterFreq: 1500, bus: this._musicBus,
+                });
+                this._tone(mf(midi + 12) * 1.003, when, stepDur * 16, {
+                    type: 'sawtooth', gain: menu ? 0.014 : 0.018,
+                    attack: stepDur * 3, filterFreq: 1200, bus: this._musicBus,
+                });
+            }
+        }
+
+        // Baixo pulsante: colcheias com oitava no contratempo.
+        if (s % 2 === 0) {
+            const octave = s % 8 === 6 ? 12 : 0;
+            this._tone(mf(bar.root + 12 + octave), when, stepDur * 1.8, {
+                type: 'triangle', gain: menu ? 0.055 : 0.105,
+                filterFreq: 900, bus: this._musicBus,
+            });
+            if (!menu) {
+                this._tone(mf(bar.root + 12 + octave), when, stepDur * 1.2, {
+                    type: 'sawtooth', gain: 0.028, filterFreq: 700, bus: this._musicBus,
+                });
+            }
+        }
+
+        // Bateria: bumbo/snare/chimbal; no menu só o pulso suave.
+        if (!menu || s === 0 || s === 8) {
+            if (s === 0 || s === 8 || (!menu && s === 10)) this._kick(when, menu ? 0.10 : 0.20);
+        }
+        if (!menu) {
+            if (s === 4 || s === 12) this._snare(when, 0.11);
+            if (s % 2 === 0) this._hat(when, s % 4 === 2 ? 0.045 : 0.028, false);
+            if (s === 14 && inten > 0.65) this._hat(when, 0.05, true);
+            // Virada de tambores no fim do loop, puxando a volta.
+            if (step >= TOTAL_STEPS - 4 && inten > 0.5) {
+                this._tom(when, 180 - (step - (TOTAL_STEPS - 4)) * 22, 0.10);
+            }
+        }
+
+        // Acordes de força (power chords) nos tempos fortes.
+        if (!menu && inten > 0.35 && (s === 0 || s === 8 || (inten > 0.7 && s === 11))) {
+            for (const midi of [bar.root + 24, bar.root + 31, bar.root + 36]) {
+                this._tone(mf(midi), when, stepDur * (s === 11 ? 2.5 : 4.5), {
+                    type: 'sawtooth', gain: 0.030, filterFreq: 2200, bus: this._musicBus,
+                });
+            }
+        }
+
+        // Melodia principal: dois osciladores (quadrada + serra uma
+        // oitava abaixo) para ler como "metais" de jogo retrô.
+        const lead = bar.lead[s];
+        if (lead) {
+            const dur = stepDur * (menu ? 3.4 : 2.6);
+            this._tone(mf(lead), when, dur, {
+                type: 'square', gain: menu ? 0.040 : 0.052,
+                filterFreq: 3800, bus: this._musicBus, echo: true,
+            });
+            this._tone(mf(lead - 12), when, dur, {
+                type: 'sawtooth', gain: menu ? 0.016 : 0.024,
+                filterFreq: 2000, bus: this._musicBus,
+            });
+        }
+
+        // Arpejo cintilante nas camadas altas / segundo ciclo do menu.
+        const arpOn = menu ? step >= TOTAL_STEPS / 2 : inten > 0.62;
+        if (arpOn && s % 2 === 1) {
+            const notes = [...bar.chord.map(m => m + 24), bar.chord[0] + 36];
+            const midi = notes[Math.floor(s / 2) % notes.length];
+            this._tone(mf(midi), when, stepDur * 1.6, {
+                type: 'triangle', gain: menu ? 0.020 : 0.030,
+                filterFreq: 5200, bus: this._musicBus, echo: true,
+            });
+        }
+    }
+
+    // ─── Síntese básica ─────────────────────────────────────────
+
+    _tone(freq, when, dur, {
+        type = 'square', gain = 0.2, attack = 0.005,
+        filterFreq = 8000, bus = null, echo = false, slideTo = null,
+    } = {}) {
         if (!this._ctx) return;
-        const now = this._ctx.currentTime;
-        notes.forEach((freq, i) => {
-            if (freq) this._blip(freq, now + i * noteDur, noteDur * 0.95, type, gain);
-        });
+        const osc = this._ctx.createOscillator();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, when);
+        if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, when + dur);
+        const g = this._ctx.createGain();
+        g.gain.setValueAtTime(0.0001, when);
+        g.gain.exponentialRampToValueAtTime(Math.max(gain, 0.0002), when + attack);
+        g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+        const filter = this._ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = filterFreq;
+        osc.connect(filter);
+        filter.connect(g);
+        g.connect(bus || this._sfxBus);
+        if (echo && this._delay) g.connect(this._delay);
+        osc.start(when);
+        osc.stop(when + dur + 0.03);
     }
 
-
-    /** Ruído curto filtrado (pipoca estourando). */
-    _noiseBurst(when, dur = 0.06, gain = 0.22, freq = 1800) {
+    _noise(when, dur, { gain = 0.15, filterType = 'bandpass', freq = 1800, q = 0.9, bus = null } = {}) {
+        if (!this._ctx) return;
         const len = Math.max(1, Math.floor(this._ctx.sampleRate * dur));
         const buffer = this._ctx.createBuffer(1, len, this._ctx.sampleRate);
         const data = buffer.getChannelData(0);
-        for (let i = 0; i < len; i++) {
-            data[i] = (Math.random() * 2 - 1) * (1 - i / len);
-        }
+        for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len);
         const src = this._ctx.createBufferSource();
         src.buffer = buffer;
         const filter = this._ctx.createBiquadFilter();
-        filter.type = 'bandpass';
+        filter.type = filterType;
         filter.frequency.value = freq;
+        filter.Q.value = q;
         const g = this._ctx.createGain();
         g.gain.setValueAtTime(gain, when);
         g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
-        src.connect(filter); filter.connect(g); g.connect(this._gainMain);
+        src.connect(filter);
+        filter.connect(g);
+        g.connect(bus || this._sfxBus);
         src.start(when);
+    }
+
+    _kick(when, gain) {
+        this._tone(150, when, 0.16, {
+            type: 'sine', gain, slideTo: 42, filterFreq: 500, bus: this._musicBus,
+        });
+    }
+
+    _snare(when, gain) {
+        this._noise(when, 0.13, { gain, filterType: 'highpass', freq: 1400, bus: this._musicBus });
+        this._tone(190, when, 0.07, { type: 'triangle', gain: gain * 0.5, bus: this._musicBus });
+    }
+
+    _hat(when, gain, open) {
+        this._noise(when, open ? 0.22 : 0.045, {
+            gain, filterType: 'highpass', freq: 7500, bus: this._musicBus,
+        });
+    }
+
+    _tom(when, freq, gain) {
+        this._tone(freq, when, 0.18, {
+            type: 'sine', gain, slideTo: freq * 0.62, filterFreq: 900, bus: this._musicBus,
+        });
+    }
+
+    /** Sequência de notas para efeitos (MIDI, 0 = pausa). */
+    _jingle(notes, noteDur = 0.07, type = 'square', gain = 0.22) {
+        if (!this._ctx) return;
+        const now = this._ctx.currentTime;
+        notes.forEach((midi, i) => {
+            if (midi) {
+                this._tone(mf(midi), now + i * noteDur, noteDur * 1.7, {
+                    type, gain, filterFreq: 5200,
+                });
+            }
+        });
     }
 
     /** Pipoca estourando: estouros curtos em sequência irregular. */
@@ -153,69 +387,117 @@ export class AudioManager {
         if (!this._ctx) return;
         const now = this._ctx.currentTime;
         for (let i = 0; i < pops; i++) {
-            this._noiseBurst(
-                now + i * 0.055 + Math.random() * 0.03,
-                0.05, 0.2, 1400 + Math.random() * 1400);
+            this._noise(now + i * 0.055 + Math.random() * 0.03, 0.05, {
+                gain: 0.20, freq: 1400 + Math.random() * 1400,
+            });
         }
     }
 
-    /** Play a named SFX as 8-bit blips. */
+    /** Efeitos sonoros nomeados, curtos e arcade. */
     playSFX(id) {
-        if (!this._ctx || !this._enabled) return;
+        if (!this._ctx || !this._enabled || this._paused) return;
+        const now = this._ctx.currentTime;
         switch (id) {
-            case 'coin': // clássico: 2 notas agudas (E5 → B5)
-                this._jingle([N.E5, N.B5], 0.07, 'square', 0.3);
+            case 'click':
+                this._tone(mf(N.E5), now, 0.07, { type: 'triangle', gain: 0.20 });
+                this._tone(mf(N.B5), now + 0.035, 0.08, { type: 'triangle', gain: 0.14 });
                 break;
-            case 'jump': // subida rápida
-                this._jingle([N.C4, N.E4, N.G4, N.C5], 0.045, 'square', 0.22);
+            case 'start': // fanfarra curta de largada no motivo do tema
+                this._jingle([N.D4, N.F4, N.A4, N.D5], 0.075, 'square', 0.24);
+                this._noise(now, 0.25, { gain: 0.05, filterType: 'highpass', freq: 5000 });
                 break;
-            case 'land': // baque grave curto
-                this._jingle([N.C3], 0.08, 'triangle', 0.3);
+            case 'coin': // sino de duas notas com brilho
+                this._tone(mf(N.E5), now, 0.09, { type: 'square', gain: 0.20, filterFreq: 6000 });
+                this._tone(mf(N.B5), now + 0.055, 0.20, { type: 'square', gain: 0.18, filterFreq: 6500 });
+                this._tone(mf(N.E6), now + 0.055, 0.14, { type: 'triangle', gain: 0.08 });
                 break;
-            case 'hit': // pancada grave
-                this._jingle([N.G3, N.E3], 0.09, 'square', 0.3);
+            case 'jump': // subida com varredura, sem soar como alarme
+                this._tone(mf(N.C4), now, 0.20, {
+                    type: 'square', gain: 0.16, slideTo: mf(N.G5), filterFreq: 3200,
+                });
                 break;
-            case 'death': // descida (game over)
-                this._jingle([N.A4, N.F4, N.D4, N.B3, N.G3], 0.12, 'square', 0.28);
+            case 'land': // baque macio + poeira
+                this._tone(120, now, 0.13, { type: 'sine', gain: 0.26, slideTo: 55, filterFreq: 600 });
+                this._noise(now, 0.08, { gain: 0.06, filterType: 'lowpass', freq: 900 });
                 break;
-            case 'biome': // jingle de troca de fase
-                this._jingle([N.C5, N.E5, N.G5], 0.08, 'square', 0.18);
+            case 'slide': // arrasto de tecido
+                this._noise(now, 0.28, { gain: 0.10, filterType: 'bandpass', freq: 1100, q: 0.6 });
+                this._tone(mf(N.G3), now, 0.18, { type: 'triangle', gain: 0.07, slideTo: mf(N.D3) });
                 break;
-            case 'win': // fanfarra
-                this._jingle([N.C5, N.E5, N.G5, N.C6, N.E6, N.G6], 0.1, 'square', 0.25);
+            case 'lane': // whoosh curto da troca de faixa
+                this._noise(now, 0.14, { gain: 0.09, filterType: 'bandpass', freq: 2400, q: 1.4 });
+                break;
+            case 'hit': // pancada grave com ruído
+                this._tone(mf(N.G3), now, 0.16, { type: 'square', gain: 0.24, slideTo: mf(N.E3) });
+                this._noise(now, 0.12, { gain: 0.14, filterType: 'lowpass', freq: 1400 });
+                break;
+            case 'death': // queda cartoon + descida menor
+                this._tone(mf(N.A4), now, 0.42, {
+                    type: 'square', gain: 0.18, slideTo: mf(N.D3), filterFreq: 2800,
+                });
+                this._jingle([0, 0, N.F4, N.D4, N.B3, N.G3], 0.11, 'triangle', 0.20);
+                break;
+            case 'gameover':
+                this._jingle([N.D4, N.F4, N.E4, N.D4], 0.16, 'triangle', 0.22);
+                break;
+            case 'biome': // anúncio heroico de fase nova
+                this._jingle([N.D4, N.A4, N.D5, N.F5], 0.085, 'square', 0.18);
+                this._tone(mf(N.D3), now, 0.34, { type: 'triangle', gain: 0.16 });
+                break;
+            case 'win': // fanfarra completa no tema
+                this._jingle([N.D4, N.F4, N.A4, N.D5, N.F5, N.A5, N.D6], 0.11, 'square', 0.22);
+                [N.D4, N.F4, N.A4, N.D5].forEach(midi =>
+                    this._tone(mf(midi), now + 0.72, 0.65, { type: 'triangle', gain: 0.12 }));
+                break;
+            case 'pause':
+                this._jingle([N.A4, N.E4], 0.07, 'triangle', 0.14);
+                break;
+            case 'resume':
+                this._jingle([N.E4, N.A4], 0.07, 'triangle', 0.14);
                 break;
 
-            // ─── Power-ups (2026-12-19) ───
-            case 'puDouble': // sino de moeda dobrado
-                this._jingle([N.E5, N.B5, N.E6, N.B5], 0.06, 'square', 0.28);
+            // ─── Power-ups ───
+            case 'puDouble':
+                this._jingle([N.E5, N.B5, N.E6, N.B5, N.G6], 0.055, 'square', 0.20);
                 break;
-            case 'puMagnet': // zumbido magnético subindo
-                this._jingle([N.C4, N.G4, N.C5, N.G5], 0.07, 'triangle', 0.3);
+            case 'puMagnet': // zumbido magnético subindo com tremolo de ruído
+                this._tone(mf(N.C4), now, 0.34, {
+                    type: 'triangle', gain: 0.24, slideTo: mf(N.G5), filterFreq: 2400,
+                });
+                this._noise(now, 0.3, { gain: 0.05, freq: 3200, q: 3 });
                 break;
-            case 'puShield': // energia protetora
-                this._jingle([N.C5, N.E5, N.G5, N.C6], 0.09, 'triangle', 0.3);
+            case 'puShield': // acorde protetor brilhante
+                [N.D4, N.F4, N.A4, N.D5].forEach((midi, i) =>
+                    this._tone(mf(midi + 12), now + i * 0.045, 0.42, {
+                        type: 'triangle', gain: 0.13, filterFreq: 4600,
+                    }));
                 break;
-            case 'puSpeed': // aceleração
-                this._jingle([N.C4, N.D4, N.E4, N.G4, N.A4, N.C5, N.E5], 0.04, 'square', 0.24);
+            case 'puSpeed': // aceleração com vento
+                this._tone(mf(N.D4), now, 0.38, {
+                    type: 'sawtooth', gain: 0.13, slideTo: mf(N.A5), filterFreq: 3000,
+                });
+                this._noise(now, 0.38, { gain: 0.08, filterType: 'bandpass', freq: 2800, q: 0.7 });
                 break;
-            case 'puPopcorn': // pipoca estourando
-                this._popcorn(8);
+            case 'puPopcorn':
+                this._popcorn(9);
+                this._jingle([N.D5, N.F5], 0.07, 'triangle', 0.12);
                 break;
-            case 'puPopBreak': // armadura quebrando
-                this._popcorn(12);
-                this._jingle([N.G3, N.E3], 0.09, 'square', 0.25);
+            case 'puPopBreak':
+                this._popcorn(13);
+                this._tone(mf(N.G3), now, 0.18, { type: 'square', gain: 0.18, slideTo: mf(N.E3) });
                 break;
-            case 'puLife': // coração guardado
-                this._jingle([N.E5, N.G5, N.C6], 0.1, 'triangle', 0.3);
+            case 'puLife':
+                this._jingle([N.F4, N.A4, N.D5, N.F5], 0.09, 'triangle', 0.22);
                 break;
-            case 'puRevive': // renascimento dramático
-                this._jingle([N.C4, N.E4, N.G4, N.C5, N.E5, N.G5, N.C6], 0.08, 'square', 0.28);
+            case 'puRevive': // renascimento: subida heroica + brilho
+                this._jingle([N.D4, N.F4, N.A4, N.D5, N.F5, N.A5, N.D6], 0.075, 'square', 0.20);
+                this._noise(now + 0.3, 0.35, { gain: 0.05, filterType: 'highpass', freq: 6000 });
                 break;
-            case 'puExpire': // efeito acabando (descida curta)
-                this._jingle([N.G5, N.E5], 0.07, 'triangle', 0.16);
+            case 'puExpire':
+                this._jingle([N.A5, N.F5], 0.07, 'triangle', 0.12);
                 break;
             default:
-                this._jingle([N.C4], 0.1, 'square', 0.2);
+                this._tone(mf(N.C4), now, 0.1, { type: 'square', gain: 0.14 });
                 break;
         }
     }

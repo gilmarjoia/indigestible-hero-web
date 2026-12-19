@@ -195,7 +195,7 @@ async function init() {
         audio.playSFX('puPopBreak');
         hud.showPowerUpToast('ARMADURA QUEBROU!', '#FFE9C4');
     });
-    const menu = new MainMenu(gm, () => player.applySkin());
+    const menu = new MainMenu(gm, () => player.applySkin(), audio);
     const go = new GameOverScreen(gm);
     const pauseOverlay = document.getElementById('pause-overlay');
 
@@ -210,6 +210,7 @@ async function init() {
             hud.setPaused(false);
             pauseOverlay.classList.add('hidden');
             audio.resumeBGM();
+            audio.playSFX('resume');
         } else if (state === GameState.PLAYING) {
             // Corrida NOVA (menu → jogar, game over → tentar de novo,
             // vitória → jogar de novo): reset completo.
@@ -228,6 +229,7 @@ async function init() {
             puVisuals.reset();
             chunks.start(player.position.z);
             audio.init();
+            audio.setIntensity(0.55);
             audio.playBGM();
         } else if (state === GameState.PAUSED) {
             // Congela tudo: o update do loop já retorna em PAUSED
@@ -307,21 +309,33 @@ async function init() {
             chunks.setGateClearWindow(player.position.z);
             if (biome !== 'estomago') player.ensureSafeLanding();
         }
-        audio.playSFX('biome');
+        // A trilha ganha camadas conforme a jornada avança.
+        const biomeOrder = ['boca', 'esofago', 'estomago',
+            'intestino_delgado', 'intestino_grosso', 'saida'];
+        const idx = Math.max(0, biomeOrder.indexOf(biome));
+        audio.setIntensity(0.55 + idx * 0.09);
+        if (prevBiome) audio.playSFX('biome');
     });
 
     player.on('jump', () => { audio.playSFX('jump'); effects.jump(player.position); });
     player.on('coin', () => audio.playSFX('coin'));
     player.on('hit', () => audio.playSFX('hit'));
     // Efeitos cartoon por evento do jogador (só visual).
-    player.on('land', () => effects.land(player.position, gm.biome));
+    player.on('land', () => {
+        effects.land(player.position, gm.biome);
+        if (gm.state === GameState.PLAYING) audio.playSFX('land');
+    });
     player.on('step', () => effects.step(player.position));
-    player.on('slide', () => effects.slide(player.position));
+    player.on('slide', () => {
+        effects.slide(player.position);
+        if (gm.state === GameState.PLAYING) audio.playSFX('slide');
+    });
     let lastLaneIdx = 1;
     player.on('laneChange', (idx) => {
         // Poeira empurrada para o lado oposto ao do movimento na
         // tela (direita da tela = -X de mundo; ver PlayerController).
         effects.laneChange(player.position, idx < lastLaneIdx ? -1 : 1);
+        if (gm.state === GameState.PLAYING) audio.playSFX('lane');
         lastLaneIdx = idx;
     });
     gm.on('playerDead', () => effects.deathBurst(player.position));
@@ -403,7 +417,7 @@ async function init() {
     loop.start();
 
     // Debug access
-    window.game = { gm, player, chunks, rend, scn, effects, powerups, puVisuals };
+    window.game = { gm, player, chunks, rend, scn, effects, powerups, puVisuals, audio, menu };
 }
 
 init().catch(console.error);
