@@ -127,6 +127,38 @@ export class AudioManager {
         });
     }
 
+
+    /** Ruído curto filtrado (pipoca estourando). */
+    _noiseBurst(when, dur = 0.06, gain = 0.22, freq = 1800) {
+        const len = Math.max(1, Math.floor(this._ctx.sampleRate * dur));
+        const buffer = this._ctx.createBuffer(1, len, this._ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+            data[i] = (Math.random() * 2 - 1) * (1 - i / len);
+        }
+        const src = this._ctx.createBufferSource();
+        src.buffer = buffer;
+        const filter = this._ctx.createBiquadFilter();
+        filter.type = 'bandpass';
+        filter.frequency.value = freq;
+        const g = this._ctx.createGain();
+        g.gain.setValueAtTime(gain, when);
+        g.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+        src.connect(filter); filter.connect(g); g.connect(this._gainMain);
+        src.start(when);
+    }
+
+    /** Pipoca estourando: estouros curtos em sequência irregular. */
+    _popcorn(pops = 7) {
+        if (!this._ctx) return;
+        const now = this._ctx.currentTime;
+        for (let i = 0; i < pops; i++) {
+            this._noiseBurst(
+                now + i * 0.055 + Math.random() * 0.03,
+                0.05, 0.2, 1400 + Math.random() * 1400);
+        }
+    }
+
     /** Play a named SFX as 8-bit blips. */
     playSFX(id) {
         if (!this._ctx || !this._enabled) return;
@@ -151,6 +183,36 @@ export class AudioManager {
                 break;
             case 'win': // fanfarra
                 this._jingle([N.C5, N.E5, N.G5, N.C6, N.E6, N.G6], 0.1, 'square', 0.25);
+                break;
+
+            // ─── Power-ups (2026-12-19) ───
+            case 'puDouble': // sino de moeda dobrado
+                this._jingle([N.E5, N.B5, N.E6, N.B5], 0.06, 'square', 0.28);
+                break;
+            case 'puMagnet': // zumbido magnético subindo
+                this._jingle([N.C4, N.G4, N.C5, N.G5], 0.07, 'triangle', 0.3);
+                break;
+            case 'puShield': // energia protetora
+                this._jingle([N.C5, N.E5, N.G5, N.C6], 0.09, 'triangle', 0.3);
+                break;
+            case 'puSpeed': // aceleração
+                this._jingle([N.C4, N.D4, N.E4, N.G4, N.A4, N.C5, N.E5], 0.04, 'square', 0.24);
+                break;
+            case 'puPopcorn': // pipoca estourando
+                this._popcorn(8);
+                break;
+            case 'puPopBreak': // armadura quebrando
+                this._popcorn(12);
+                this._jingle([N.G3, N.E3], 0.09, 'square', 0.25);
+                break;
+            case 'puLife': // coração guardado
+                this._jingle([N.E5, N.G5, N.C6], 0.1, 'triangle', 0.3);
+                break;
+            case 'puRevive': // renascimento dramático
+                this._jingle([N.C4, N.E4, N.G4, N.C5, N.E5, N.G5, N.C6], 0.08, 'square', 0.28);
+                break;
+            case 'puExpire': // efeito acabando (descida curta)
+                this._jingle([N.G5, N.E5], 0.07, 'triangle', 0.16);
                 break;
             default:
                 this._jingle([N.C4], 0.1, 'square', 0.2);

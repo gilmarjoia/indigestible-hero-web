@@ -163,6 +163,74 @@ const MAPS = {
             'KKK..........KKK',
         ],
     },
+
+    // Pipoca estourada (armadura quebrando / transformação).
+    popcorn: {
+        palette: { C: '#FFE9C4', W: '#FFFFFF', O: '#E8A13A', K: '#7A4A12' },
+        rows: [
+            '.....KKKK.......',
+            '...KKCCCCKK.....',
+            '..KCCWWCCCCK....',
+            '.KCCWWCCCCCCK...',
+            '.KCCCCCCOOCCK...',
+            'KCCCCCCCOOOOCK..',
+            'KCCOOCCCCCCCCK..',
+            '.KCCCCCCCCCCK...',
+            '..KKCCCCCCKK....',
+            '....KKKKKK......',
+        ],
+    },
+    // Coração (Segunda Vida: coleta e renascimento).
+    heart: {
+        palette: { R: '#F22E4C', D: '#B3122F', W: '#FFFFFF', K: '#5E0F24' },
+        rows: [
+            '..KKK....KKK..',
+            '.KRRRK..KRRRK.',
+            'KRWRRRKRRRRRDK',
+            'KRWRRRRRRRRRDK',
+            '.KRRRRRRRRRDK.',
+            '..KRRRRRRRDK..',
+            '...KRRRRRDK...',
+            '....KRRRDK....',
+            '.....KRDK.....',
+            '......KK......',
+        ],
+    },
+    // "+2" dourado (coleta com o power-up 2x ativo).
+    plusTwo: {
+        palette: { Y: '#FFD94D', O: '#E8A13A', K: '#4A2A05', W: '#FFF6D8' },
+        rows: [
+            '..KK......KKK...',
+            '..KYK....KWWYK..',
+            '..KYK...KYKKKYK.',
+            'KKYYYKK.....KYK.',
+            'KYYYYYK....KYK..',
+            'KKYYYKK...KYK...',
+            '..KYK....KYK....',
+            '..KYK...KYK.....',
+            '..KKK...KYYYYYK.',
+            '........KKKKKKK.',
+        ],
+    },
+    // Faísca magnética azul (ímã ativo / ativação).
+    sparkBlue: {
+        palette: { B: '#7AD4FF', D: '#2E7FD9', W: '#FFFFFF' },
+        rows: [
+            '.......BB.......',
+            '.......BB.......',
+            '......BBBB......',
+            '......BWWB......',
+            '.BBBBBBWWBBBBBB.',
+            '.BDDDDDWWDDDDDB.',
+            '..DDDDDWWDDDDD..',
+            '.BDDDDDWWDDDDDB.',
+            '.BBBBBBWWBBBBBB.',
+            '......BWWB......',
+            '......BBBB......',
+            '.......BB.......',
+            '.......BB.......',
+        ],
+    },
 };
 
 function textureFromMap(map) {
@@ -273,7 +341,7 @@ export class Effects {
     }
 
     /** Coleta de moeda: estrelas douradas + "+1" subindo. */
-    coinCollect(pos) {
+    coinCollect(pos, value = 1) {
         for (let k = 0; k < 6; k++) {
             const ang = (k / 6) * Math.PI * 2 + Math.random() * 0.5;
             this._spawn('star', pos, {
@@ -282,7 +350,7 @@ export class Effects {
                 grav: 3.5,
             });
         }
-        this._spawn('plusOne', pos, {
+        this._spawn(value > 1 ? 'plusTwo' : 'plusOne', pos, {
             life: 0.8, size: 0.55, grow: 0.35, dy: 0.55,
             vy: 1.6, fadePow: 0.6,
         });
@@ -392,5 +460,109 @@ export class Effects {
             });
         }
         this.dust(pos, 6, 1.2);
+    }
+    // ─── Power-ups (2026-12-19) ────────────────────────────────
+
+    /** Ativação genérica: estrelas douradas/claras em volta. */
+    powerupBurst(pos, golden = true) {
+        for (let k = 0; k < 10; k++) {
+            const ang = (k / 10) * Math.PI * 2;
+            this._spawn('star', pos, {
+                life: 0.55, size: golden ? 0.5 : 0.44, grow: -0.4,
+                spin: 8, dy: 0.25,
+                vx: Math.cos(ang) * 2.2, vy: 1.8 + Math.sin(ang) * 1.6,
+                grav: 4,
+            });
+        }
+    }
+
+    /** Ímã ativando: faíscas azuis convergindo. */
+    magnetBurst(pos) {
+        for (let k = 0; k < 10; k++) {
+            const ang = (k / 10) * Math.PI * 2;
+            this._spawn('sparkBlue', pos, {
+                life: 0.5, size: 0.42, grow: -0.5, spin: 6, dy: 0.25,
+                dx: Math.cos(ang) * 1.1,
+                vx: -Math.cos(ang) * 2.4, vy: 1.2 + Math.sin(ang),
+            });
+        }
+    }
+
+    /** Faísca magnética ambiente enquanto o ímã está ativo. */
+    magnetSpark(pos) {
+        this._spawn('sparkBlue', pos, {
+            life: 0.4, size: 0.3, grow: -0.5, spin: 7,
+            dx: (Math.random() - 0.5) * 1.6, dy: Math.random() * 0.8,
+            vy: 0.7,
+        });
+    }
+
+    /** Brilho dourado ambiente do 2x ativo. */
+    goldSpark(pos) {
+        this._spawn('star', pos, {
+            life: 0.45, size: 0.34, grow: -0.5, spin: 7,
+            dx: (Math.random() - 0.5) * 1.5, dy: Math.random() * 0.9,
+            vy: 0.9,
+        });
+    }
+
+    /** Pipoca ambiente da armadura vestida. */
+    popcornSpark(pos) {
+        this._spawn('popcorn', pos, {
+            life: 0.5, size: 0.3, grow: -0.3, spin: 5,
+            dx: (Math.random() - 0.5) * 1.7, dy: Math.random() * 0.7,
+            vy: 0.6, grav: 2,
+        });
+    }
+
+    /** Transformação/quebra da armadura: pipoca voando. */
+    popcornBurst(pos, count = 14) {
+        for (let k = 0; k < count; k++) {
+            const ang = (k / count) * Math.PI * 2 + Math.random() * 0.5;
+            this._spawn('popcorn', pos, {
+                life: 0.65, size: 0.42, grow: -0.25, spin: 9,
+                dy: 0.25,
+                vx: Math.cos(ang) * 2.6,
+                vy: 2.4 + Math.sin(ang) * 1.7, grav: 7,
+            });
+        }
+    }
+
+    /** Segunda Vida: corações subindo (coleta e renascimento). */
+    heartBurst(pos, count = 12) {
+        for (let k = 0; k < count; k++) {
+            const ang = (k / count) * Math.PI * 2 + Math.random() * 0.5;
+            this._spawn('heart', pos, {
+                life: 0.85, size: 0.44, grow: 0.25, dy: 0.3,
+                vx: Math.cos(ang) * 1.7,
+                vy: 2.2 + Math.random() * 1.2, grav: 1.5,
+            });
+        }
+        this.powerupBurst(pos, false);
+    }
+
+    /** Avanço Rápido ativando: linhas de vento para trás. */
+    speedBurst(pos) {
+        for (let k = 0; k < 6; k++) {
+            this._spawn('whoosh', pos, {
+                life: 0.4, size: 0.4, grow: 0.5,
+                dx: (k % 2 === 0 ? -1 : 1) * (0.5 + Math.random() * 0.6),
+                dy: Math.random() * 0.7, vz: -5, alpha: 0.9,
+            });
+        }
+    }
+
+    /** Rastro contínuo do Avanço Rápido. */
+    speedTrail(pos) {
+        this._spawn('whoosh', pos, {
+            life: 0.3, size: 0.36, grow: 0.6,
+            dx: (Math.random() - 0.5) * 1.3,
+            dy: Math.random() * 0.6 - 0.1, vz: -6, alpha: 0.75,
+            flip: Math.random() < 0.5 ? -1 : 1,
+        });
+        this._spawn('puff', pos, {
+            life: 0.35, size: 0.24, grow: 0.9, dy: -0.42, alpha: 0.8,
+            dx: (Math.random() - 0.5) * 0.5, vz: -2.5, vy: 0.3,
+        });
     }
 }

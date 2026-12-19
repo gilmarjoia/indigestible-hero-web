@@ -214,6 +214,8 @@ export class EstomagoModule {
         this.playerRef = null;
         this.onCoin = null;
         this.onAcidDeath = null;
+        // Ímã de Moedas (power-up): () → { active, radius }.
+        this.magnetState = null;
         this.isPlaying = null;
 
         this._buildChamber();
@@ -577,34 +579,56 @@ export class EstomagoModule {
         }
     }
 
-    _updateCoins(playerZ) {
+    _updateCoins(playerZ, dt = 0) {
         const playerS = playerZ - this._anchorZ;
         const player = this.playerRef;
         const playing = this.mechanicsActive
             && (this.isPlaying ? this.isPlaying() : false);
+        const magnet = this.magnetState?.();
         let idx = 0;
         for (const coin of this._layout.coins) {
             if (coin.taken) continue;
-            if (coin.s < playerS - 1.6 || coin.s > playerS + 95) continue;
+            // Ímã de Moedas: deslocamento (ms/ml/my) da moeda em
+            // direção ao grão, em coordenadas de pista; a moeda
+            // voa até ele e coleta uma vez só (taken).
+            coin.ms = coin.ms || 0; coin.ml = coin.ml || 0;
+            coin.my = coin.my || 0;
+            if (playing && player && magnet?.active) {
+                const ds = playerS - (coin.s + coin.ms);
+                const dl = player.laneX - (coin.laneX + coin.ml);
+                const dy = player.heightY - (coin.y + coin.my);
+                const dist = Math.hypot(ds, dl, dy);
+                if (dist < magnet.radius && ds > -3 && dist > 0.001) {
+                    const step = Math.min(dist,
+                        (9 + (magnet.radius - dist) * 3) * dt);
+                    coin.ms += (ds / dist) * step;
+                    coin.ml += (dl / dist) * step;
+                    coin.my += (dy / dist) * step;
+                }
+            }
+            const effS = coin.s + coin.ms;
+            const effLane = coin.laneX + coin.ml;
+            const effY = coin.y + coin.my;
+            if (effS < playerS - 1.6 || effS > playerS + 95) continue;
             // Coleta (mesma tolerância generosa dos chunks).
             if (playing && player
-                && Math.abs(coin.s - playerS) < 0.8
-                && Math.abs(coin.laneX - player.laneX) < 0.9
-                && Math.abs(coin.y - player.heightY) < 1.0) {
+                && Math.abs(effS - playerS) < 0.8
+                && Math.abs(effLane - player.laneX) < 0.9
+                && Math.abs(effY - player.heightY) < 1.0) {
                 coin.taken = true;
-                const z = this._anchorZ + coin.s;
+                const z = this._anchorZ + effS;
                 this.onCoin?.(new THREE.Vector3(
-                    trackCenterX(z) + coin.laneX,
-                    trackElevationY(z) + coin.y, z,
+                    trackCenterX(z) + effLane,
+                    trackElevationY(z) + effY, z,
                 ));
                 continue;
             }
             const sprite = this._coinPool[idx++];
             if (!sprite) break;
-            const z = this._anchorZ + coin.s;
+            const z = this._anchorZ + effS;
             sprite.position.set(
-                trackCenterX(z) + coin.laneX,
-                trackElevationY(z) + coin.y
+                trackCenterX(z) + effLane,
+                trackElevationY(z) + effY
                     + Math.sin(this._time * 2.4 + coin.s) * 0.06,
                 z,
             );
@@ -911,6 +935,29 @@ export class EstomagoModule {
         if (active) this.update(playerZ, 0, 8);
     }
 
+    /**
+     * Ponto seguro para o renascimento da Segunda Vida: centro da
+     * próxima plataforma sólida à frente (nunca sobre o ácido,
+     * nunca numa plataforma que some). Retorna { laneX, z, height }
+     * com height = altura lógica do centro do jogador em pé.
+     */
+    safeRevivalSpot(playerZ) {
+        const playerS = playerZ - this._anchorZ;
+        const candidates = this._layout.platforms
+            .filter(p => p.type !== 'vanish'
+                && p.s + p.halfL > playerS + 3)
+            .sort((a, b) => a.s - b.s);
+        const p = candidates[0] || this._layout.platforms[0];
+        return {
+            laneX: this._platformCenterX(p),
+            z: this._anchorZ + p.s,
+            height: this._platformTop(p) + 0.6,
+        };
+    }
+
+    /** Rearma a detecção de morte no ácido (após renascimento). */
+    resetAcidDeath() { this._acidDead = false; }
+
     /** Liga/desliga só a mecânica (fronteira cruzada / saída). */
     setMechanicsActive(on) {
         this.mechanicsActive = !!on && this.active;
@@ -925,7 +972,7 @@ export class EstomagoModule {
         this._updateOpening(playerZ);
         this._updateMechanics(playerZ, dt);
         this._updatePlatforms(playerZ);
-        this._updateCoins(playerZ);
+        this._updateCoins(playerZ, dt);
         this._updateBubbles(playerZ);
         this._updateFood(playerZ);
         this._updateSideGeysers(playerZ);

@@ -200,7 +200,12 @@ export class DelgadoModule {
         this.playerRef = null;
         this.isPlaying = () => false;
         this.onCoin = null;
+        // onDeath(pos) → true se o golpe foi absorvido por
+        // power-up (escudo/armadura/vida); o aglomerado/detrito
+        // vira atravessável em vez de matar no frame seguinte.
         this.onDeath = null;
+        // Ímã de Moedas (power-up): () → { active, radius }.
+        this.magnetState = null;
 
         this._buildTrack();
         this._buildWalls();
@@ -227,6 +232,8 @@ export class DelgadoModule {
             this._anchorZ = playerZ - 4;
             this._exitS = null;
             this._resetCoins();
+            for (const c of this._clusters) c._passedThrough = false;
+            for (const d of this._debris) d._passedThrough = false;
         }
         if (active) {
             this.mechanicsActive = options.mechanics !== false;
@@ -291,7 +298,7 @@ export class DelgadoModule {
         this._time += dt;
         this._updateScenery(playerZ);
         if (this.mechanicsActive && this.isPlaying()) {
-            this._updateCoinCollection(playerZ);
+            this._updateCoinCollection(playerZ, dt);
             this._updateHazardCollision(playerZ);
         }
     }
@@ -915,22 +922,26 @@ export class DelgadoModule {
     }
 
     _resetCoins() {
-        for (const coin of this._coins) coin.taken = false;
+        for (const coin of this._coins) {
+            coin.taken = false;
+            coin.ms = 0; coin.ml = 0; coin.my = 0;
+        }
     }
 
     _updateCoinMeshes(playerZ) {
         const playerS = playerZ - this._anchorZ;
         let poolIdx = 0;
         for (const coin of this._coins) {
-            const rel = coin.s - playerS;
+            const effS = coin.s + (coin.ms || 0);
+            const rel = effS - playerS;
             if (coin.taken || rel < -14 || rel > 90) continue;
             if (poolIdx >= this._coinPool.length) break;
             const sprite = this._coinPool[poolIdx++];
-            const wz = this._anchorZ + coin.s;
+            const wz = this._anchorZ + effS;
             sprite.visible = true;
             sprite.position.set(
-                trackCenterX(wz) + coin.lane,
-                trackElevationY(wz) + coin.y
+                trackCenterX(wz) + coin.lane + (coin.ml || 0),
+                trackElevationY(wz) + coin.y + (coin.my || 0)
                     + Math.sin(this._time * 2.6 + coin.s) * 0.07,
                 wz);
             // Giro retrô em passos (achatamento em X, como Coin.js).
@@ -1155,36 +1166,60 @@ export class DelgadoModule {
             && Math.abs(player.heightY - centerY) < playerHH + hh
         );
         for (const cluster of this._clusters) {
+            if (cluster._passedThrough) continue;
             if (Math.abs(cluster.s - playerS) > 2) continue;
             const box = DelgadoModule.clusterBox(cluster.kind);
             const centerY = this._profileAtZ(this._anchorZ + cluster.s)
                 + box.center;
             if (hit(cluster.s, cluster.lane + this._clusterSway(cluster),
                 centerY, box.hw, box.hh, box.hd)) {
-                this.onDeath(player.position);
+                if (this.onDeath(player.position)) {
+                    cluster._passedThrough = true;
+                }
                 return;
             }
         }
         for (const debris of this._debris) {
+            if (debris._passedThrough) continue;
             if (Math.abs(debris.s - playerS) > 2) continue;
             const { y } = this._debrisHeight(debris);
             const centerY = this._profileAtZ(this._anchorZ + debris.s) + y;
             if (hit(debris.s, debris.lane, centerY, 0.4, 0.4, 0.4)) {
-                this.onDeath(player.position);
+                if (this.onDeath(player.position)) {
+                    debris._passedThrough = true;
+                }
                 return;
             }
         }
     }
 
-    _updateCoinCollection(playerZ) {
+    _updateCoinCollection(playerZ, dt = 0) {
         const player = this.playerRef;
         if (!player) return;
         const playerS = playerZ - this._anchorZ;
+        const magnet = this.magnetState?.();
         for (const coin of this._coins) {
             if (coin.taken) continue;
-            if (Math.abs(coin.s - playerS) > 1.1) continue;
-            if (Math.abs(player.laneX - coin.lane) > 0.95) continue;
-            if (Math.abs(player.heightY - (coin.y + 0.0)) > 1.15) continue;
+            coin.ms = coin.ms || 0; coin.ml = coin.ml || 0;
+            coin.my = coin.my || 0;
+            // Ímã de Moedas: a moeda voa até o grão (coordenadas
+            // de pista), sem precisar trocar de faixa.
+            if (magnet?.active) {
+                const ds = playerS - (coin.s + coin.ms);
+                const dl = player.laneX - (coin.lane + coin.ml);
+                const dy = player.heightY - (coin.y + coin.my);
+                const dist = Math.hypot(ds, dl, dy);
+                if (dist < magnet.radius && ds > -3 && dist > 0.001) {
+                    const step = Math.min(dist,
+                        (9 + (magnet.radius - dist) * 3) * dt);
+                    coin.ms += (ds / dist) * step;
+                    coin.ml += (dl / dist) * step;
+                    coin.my += (dy / dist) * step;
+                }
+            }
+            if (Math.abs(coin.s + coin.ms - playerS) > 1.1) continue;
+            if (Math.abs(player.laneX - (coin.lane + coin.ml)) > 0.95) continue;
+            if (Math.abs(player.heightY - (coin.y + coin.my)) > 1.15) continue;
             coin.taken = true;
             if (this.onCoin) this.onCoin(coin);
         }

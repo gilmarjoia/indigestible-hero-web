@@ -18,6 +18,8 @@
     <div id="hud-left">
       <div id="hud-coins"><canvas id="hud-coin-icon" width="16" height="16"></canvas> <span id="coin-count">0</span></div>
       <div id="hud-distance"><span id="distance-count">0</span>m</div>
+      <!-- Indicadores de power-up ativo (ícone + duração) -->
+      <div id="powerup-indicators"></div>
     </div>
     <div id="hud-center">
       <div id="phase-badge">BOCA</div>
@@ -33,6 +35,10 @@ Próxima: ESÔFAGO</div>
       <button id="btn-pause" type="button" aria-label="Pausar">❚❚</button>
       <div id="hud-score">PONTOS <span id="score-count">0</span></div>
     </div>
+    <!-- Toast de ativação de power-up -->
+    <div id="powerup-toast" class="hidden"></div>
+    <!-- Vinheta de velocidade do Avanço Rápido -->
+    <div id="speed-vignette" class="hidden"></div>
     <!-- Faixa cartoon de transição de fase (nome do bioma). -->
     <div id="phase-banner" class="hidden"><span id="phase-banner-text">BOCA!</span></div>
   </div>

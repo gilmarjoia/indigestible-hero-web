@@ -16,23 +16,41 @@ export class VariableManager {
         this.distanceTravelled = 0;
         this.difficultyTier = 1;
         this.peristaticSpeed = 8;
+        // Moedas coletadas (quantidade de pickups) separada do
+        // VALOR acumulado: o 2x dobra o valor sem multiplicar a
+        // pontuação (spec dos power-ups).
+        this.coinPickups = 0;
+        // Avanço Rápido: multiplicador temporário sobre a
+        // velocidade base (rampa do DDA intacta), com teto.
+        this.speedMultiplier = 1;
+        this.speedCap = Infinity;
         this._ddaTimer = 0;
         this._score = 0;
     }
 
     get score() {
         return Math.floor(
-            this.distanceTravelled * 10 + this.coinsCollected * 50
+            this.distanceTravelled * 10 + this.coinPickups * 50
         );
     }
 
-    addCoin() { this.coinsCollected++; }
+    /** Velocidade real de avanço (base × boost, com teto). */
+    get effectiveSpeed() {
+        return Math.min(
+            this.peristaticSpeed * this.speedMultiplier, this.speedCap);
+    }
+
+    /** @param {number} value — 1 normal, 2 com o power-up 2x. */
+    addCoin(value = 1) {
+        this.coinsCollected += value;
+        this.coinPickups++;
+    }
     missCoin() { this.coinsMissed++; }
     addDodge() { this.successfulDodges++; }
 
     update(dt) {
         this.timeSurvived += dt;
-        this.distanceTravelled += this.peristaticSpeed * dt;
+        this.distanceTravelled += this.effectiveSpeed * dt;
 
         // Ramp speed: 8 → 22 m/s over 120 s
         this.peristaticSpeed = Math.min(8 + (this.timeSurvived / 120) * 14, 22);
@@ -47,7 +65,7 @@ export class VariableManager {
 
     _evaluateDDA() {
         const perf =
-            (this.coinsCollected * 1.5 + this.successfulDodges) /
+            (this.coinPickups * 1.5 + this.successfulDodges) /
             (this.coinsMissed + 1);
 
         const prev = this.difficultyTier;

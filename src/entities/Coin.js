@@ -36,6 +36,9 @@ export class Coin {
         // como sprite de SNES — achatamento em X, não rotação 3D.
         this._spinStep = 0;
         this._spinTick = 0;
+        // Ímã de Moedas: moeda voando até o grão (não conta como
+        // perdida ao passar do plano do jogador). Ver ChunkManager.
+        this.magnetized = false;
         scene.add(this.mesh);
     }
 
@@ -45,11 +48,13 @@ export class Coin {
         // Volta à largura cheia ao reativar (o giro achata em X).
         this._spinStep = 0;
         this._spinTick = 0;
+        this.magnetized = false;
         this.mesh.scale.set(0.58, 0.58, 1);
         this._updateAABB();
     }
 
     deactivate() {
+        this.magnetized = false;
         this.mesh.visible = false;
     }
 

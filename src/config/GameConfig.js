@@ -235,6 +235,57 @@ export const GAME_CONFIG = {
         },
     },
 
+    // POWER-UPS (spec 2026-12-19): definições configuráveis dos
+    // seis coletáveis. duration em segundos (extraLife é recurso
+    // único, sem timer), weight = peso relativo no sorteio do
+    // spawn, color/label alimentam HUD, anel do pickup e toast.
+    powerups: {
+        spawn: {
+            // Chance de um power-up nascer num chunk e distância
+            // mínima entre dois spawns: aparece jogando (um a cada
+            // ~10–15 s de corrida) sem virar chuva de power-up.
+            chancePerChunk: 0.34,
+            minGapMeters: 55,
+            // Multiplicador da chance por bioma (1 = padrão).
+            biomeChance: {
+                boca: 0.85,
+                esofago: 1,
+                estomago: 1.1,
+                intestino_delgado: 1.1,
+                intestino_grosso: 1,
+                saida: 0.8,
+            },
+        },
+        doubleCoins: {
+            label: '2X MOEDAS', duration: 15, multiplier: 2,
+            weight: 22, color: '#FFD94D',
+        },
+        coinMagnet: {
+            label: 'ÍMÃ DE MOEDAS', duration: 12, radius: 7,
+            weight: 20, color: '#4DA3FF',
+        },
+        invincibility: {
+            label: 'INVENCIBILIDADE', duration: 8,
+            weight: 16, color: '#FFE27A',
+        },
+        speedBoost: {
+            label: 'AVANÇO RÁPIDO', duration: 6, multiplier: 1.35,
+            // Teto da velocidade efetiva: os padrões de obstáculos
+            // foram desenhados até 22 m/s; 24 mantém o boost
+            // perceptível sem criar padrão impossível no fim.
+            maxSpeed: 24,
+            weight: 16, color: '#FF8A1E',
+        },
+        popcornArmor: {
+            label: 'MODO PIPOCA', duration: 12,
+            weight: 16, color: '#FFE9C4',
+        },
+        extraLife: {
+            label: 'SEGUNDA VIDA', duration: 0,
+            weight: 10, color: '#F22E4C',
+        },
+    },
+
     monetization: {
         // Tudo desligado de propósito: a monetização será ligada na
         // próxima etapa (anúncios recompensados, remover anúncios, loja).

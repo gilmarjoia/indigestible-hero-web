@@ -14,6 +14,9 @@ import { MainMenu } from './ui/MainMenu.js';
 import { GameOverScreen } from './ui/GameOverScreen.js';
 import { AudioManager } from './audio/AudioManager.js';
 import { Effects } from './effects/Effects.js';
+import { PowerUpManager } from './powerups/PowerUpManager.js';
+import { PowerUpVisuals } from './powerups/PowerUpVisuals.js';
+import { GAME_CONFIG } from './config/GameConfig.js';
 
 async function init() {
     // 1. Core Systems
@@ -46,20 +49,111 @@ async function init() {
 
     const chunks = new ChunkManager(scn.scene, loader, gm, effects);
 
+    // ─── Power-ups (2026-12-19) ────────────────────────────────
+    // Manager modular (estado/timers/empilhamento) + visuais no
+    // grão (aura, armadura de pipoca, rastros). Spawn e coleta
+    // vivem no ChunkManager; aqui ficam as regras de ligação:
+    // valor da moeda, golpe absorvível e renascimento seguro.
+    const powerups = new PowerUpManager();
+    const puVisuals = new PowerUpVisuals(scn.scene, player, effects, powerups);
+    chunks.powerups = powerups;
+
+    /** Coleta de moeda em qualquer bioma (valor dobra com o 2x). */
+    const collectCoin = (pos) => {
+        const value = powerups.coinMultiplier;
+        gm.vars.addCoin(value);
+        audio.playSFX('coin');
+        effects.coinCollect(pos, value);
+    };
+
+    /**
+     * Golpe fatal (obstáculo ou ácido): escudo/armadura absorvem
+     * obstáculo; Segunda Vida absorve qualquer morte e renasce em
+     * posição segura. Retorna true se absorveu (o obstáculo vira
+     * atravessável); false = morte de verdade, já acionada aqui.
+     */
+    let lastShieldFx = 0;
+    const handleFatalHit = (kind) => {
+        if (gm.state !== GameState.PLAYING) return false;
+        const result = powerups.tryAbsorbHit(kind);
+        if (!result) {
+            gm.onPlayerDead();
+            return false;
+        }
+        if (result === 'invincible') {
+            const now = performance.now();
+            if (now - lastShieldFx > 400) {
+                lastShieldFx = now;
+                audio.playSFX('puShield');
+                effects.goldSpark(player.position);
+            }
+        } else if (result === 'extraLife') {
+            // Renasce em posição segura válida por bioma: centro
+            // da próxima plataforma no Estômago, chão do perfil no
+            // Delgado, chão contínuo nos demais — sempre com
+            // janela sem obstáculos à frente e invulnerabilidade
+            // de recuperação (2,5 s, no manager).
+            let spot;
+            if (gm.biome === 'estomago') {
+                spot = scn.estomagoModule.safeRevivalSpot(player.position.z);
+                scn.estomagoModule.resetAcidDeath();
+            } else if (gm.biome === 'intestino_delgado') {
+                const support = scn.delgadoModule.supportAt(0, player.position.z);
+                spot = {
+                    laneX: 0, z: player.position.z,
+                    height: support ? support.height : 0.6,
+                };
+            } else {
+                spot = { laneX: 0, z: player.position.z, height: 0.6 };
+            }
+            player.revive(spot.laneX, spot.z, spot.height);
+            chunks.setSafeWindow(player.position.z, 14);
+            audio.playSFX('puRevive');
+            hud.showPowerUpToast('SEGUNDA VIDA!', '#F22E4C');
+        }
+        // 'armor': som/toast/quebra visual nos eventos do manager.
+        return true;
+    };
+
+    chunks.onObstacleHit = () => handleFatalHit('obstacle');
+    chunks.onPowerUpCollect = (type) => {
+        // Segunda Vida com uma guardada: activate recusa (sem
+        // empilhar) — o pickup some do mesmo jeito, sem efeito.
+        powerups.activate(type);
+    };
+    // Altura alcançável do pickup por bioma (plataforma/perfil).
+    chunks.groundQuery = (laneX, z) => {
+        if (gm.biome === 'estomago') {
+            const support = scn.estomagoModule.supportAt(laneX, z);
+            if (!support) return { y: 0.95, reachable: true };
+            return support.supported
+                ? { y: support.height + 0.35, reachable: true }
+                : { y: 0.95, reachable: false }; // sobre o ácido
+        }
+        if (gm.biome === 'intestino_delgado') {
+            const support = scn.delgadoModule.supportAt(laneX, z);
+            if (support) return { y: support.height + 0.35, reachable: true };
+        }
+        return { y: 0.95, reachable: true };
+    };
+    const magnetState = () => ({
+        active: powerups.magnetActive, radius: powerups.magnetRadius,
+    });
+
     // Estômago: plataformas flutuantes viram o chão do jogador
     // (groundProvider), moedas do módulo contam como as dos chunks
     // e cair no ácido aciona o game over existente.
     const estomago = scn.estomagoModule;
     estomago.playerRef = player;
     estomago.isPlaying = () => gm.state === GameState.PLAYING;
-    estomago.onCoin = (pos) => {
-        gm.vars.addCoin();
-        audio.playSFX('coin');
-        effects.coinCollect(pos);
-    };
+    estomago.onCoin = collectCoin;
+    estomago.magnetState = magnetState;
     estomago.onAcidDeath = (pos) => {
-        effects.splash(pos, 'drop', 14, 1.4);
-        gm.onPlayerDead();
+        // Escudo/armadura NÃO salvam do ácido; Segunda Vida salva
+        // (renasce na próxima plataforma). Sem vida: morte.
+        if (!handleFatalHit('acid')) {
+            effects.splash(pos, 'drop', 14, 1.4);
+        }
     };
     // Intestino Delgado: perfil de chão da fase (descidas e
     // quedas) vira o suporte do jogador; moedas/aglomerados do
@@ -67,12 +161,9 @@ async function init() {
     const delgado = scn.delgadoModule;
     delgado.playerRef = player;
     delgado.isPlaying = () => gm.state === GameState.PLAYING;
-    delgado.onCoin = (coin) => {
-        gm.vars.addCoin();
-        audio.playSFX('coin');
-        effects.coinCollect(player.position);
-    };
-    delgado.onDeath = () => gm.onPlayerDead();
+    delgado.onCoin = () => collectCoin(player.position);
+    delgado.magnetState = magnetState;
+    delgado.onDeath = () => handleFatalHit('obstacle');
     player.groundProvider = (laneX, z) => {
         if (estomago.active && estomago.mechanicsActive) {
             return estomago.supportAt(laneX, z);
@@ -85,6 +176,21 @@ async function init() {
 
     // 4. UI
     const hud = new HUD(gm);
+    hud.attachPowerUps(powerups);
+    const PU_SOUNDS = {
+        doubleCoins: 'puDouble', coinMagnet: 'puMagnet',
+        invincibility: 'puShield', speedBoost: 'puSpeed',
+        popcornArmor: 'puPopcorn', extraLife: 'puLife',
+    };
+    powerups.on('activate', ({ id, def }) => {
+        audio.playSFX(PU_SOUNDS[id]);
+        hud.showPowerUpToast(def.label, def.color);
+    });
+    powerups.on('expire', () => audio.playSFX('puExpire'));
+    powerups.on('armorBreak', () => {
+        audio.playSFX('puPopBreak');
+        hud.showPowerUpToast('ARMADURA QUEBROU!', '#FFE9C4');
+    });
     const menu = new MainMenu(gm, () => player.applySkin());
     const go = new GameOverScreen(gm);
     const pauseOverlay = document.getElementById('pause-overlay');
@@ -114,6 +220,8 @@ async function init() {
             // aqui (o mesh é montado no init, antes da escolha no menu).
             player.reset();
             player.applySkin();
+            powerups.reset();
+            puVisuals.reset();
             chunks.start(player.position.z);
             audio.init();
             audio.playBGM();
@@ -229,7 +337,7 @@ async function init() {
                 && preparedForBiome !== gm.nextBiome
                 && gm.phaseTimeRemaining <= TRANSITION_LEAD_SECONDS) {
                 const remain = gm.phaseTimeRemaining;
-                const speed = gm.vars.peristaticSpeed;
+                const speed = gm.vars.effectiveSpeed;
                 const accel = speed < 22 ? 14 / 120 : 0;
                 const boundaryZ = player.position.z
                     + speed * remain + 0.5 * accel * remain * remain;
@@ -243,13 +351,26 @@ async function init() {
                 }
             }
 
+            // Power-ups: timers por delta (pausa já retornou
+            // acima — congelam e retomam certos) e multiplicador
+            // de velocidade sincronizado antes do mundo andar. O
+            // relógio de fases continua em tempo real: o boost
+            // atravessa mais distância na mesma fase, sem encurtar
+            // a duração dela; a fronteira estimada usa a velocidade
+            // efetiva, então a transição continua preparada a tempo.
+            if (gm.state === GameState.PLAYING) powerups.update(dt);
+            gm.vars.speedMultiplier = powerups.speedMultiplier;
+            gm.vars.speedCap = powerups.speedMultiplier > 1
+                ? GAME_CONFIG.powerups.speedBoost.maxSpeed : Infinity;
+
             gm.update(dt);
             player.update(dt);
+            if (gm.state === GameState.PLAYING) puVisuals.update(dt);
             // Cenário antes dos chunks: o estado da mastigação da Boca
             // (chewState) já está atualizado quando os obstáculos do
             // frame são movidos/colididos.
-            scn.updateCamera(player.position, dt, gm.vars.peristaticSpeed);
-            scn.updateTunnel(player.position.z, dt, gm.vars.peristaticSpeed);
+            scn.updateCamera(player.position, dt, gm.vars.effectiveSpeed);
+            scn.updateTunnel(player.position.z, dt, gm.vars.effectiveSpeed);
             obstacleContext.dt = dt;
             obstacleContext.time += dt;
             obstacleContext.biome = gm.biome;
@@ -271,7 +392,7 @@ async function init() {
     loop.start();
 
     // Debug access
-    window.game = { gm, player, chunks, rend, scn, effects };
+    window.game = { gm, player, chunks, rend, scn, effects, powerups, puVisuals };
 }
 
 init().catch(console.error);

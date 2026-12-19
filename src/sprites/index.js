@@ -22,6 +22,7 @@ import { BOCA_SCENE_MAPS, BOCA_SCENE_REPEAT } from './bocaScene.js';
 import { ESOFAGO_SCENE_MAPS, ESOFAGO_SCENE_REPEAT } from './esofagoScene.js';
 import { ESTOMAGO_SCENE_MAPS, ESTOMAGO_SCENE_REPEAT } from './estomagoScene.js';
 import { DELGADO_SCENE_MAPS, DELGADO_SCENE_REPEAT } from './delgadoScene.js';
+import { POWERUP_MAPS } from './powerups.js';
 
 export const PIXEL_W = CORN_W;
 export const PIXEL_H = CORN_H;
@@ -191,6 +192,22 @@ export function getDelgadoSceneTexture(name) {
     }
     return _delgadoSceneTexCache.get(name);
 }
+
+// ─── Power-ups (2026-12-19) ─────────────────────────────────
+const _powerUpTexCache = new Map();
+
+/**
+ * Textura de um ícone de power-up (ou 'glowRing'/'popcornOverlay').
+ * Mapas em dados de texto (powerups.js), NearestFilter.
+ */
+export function getPowerUpTexture(name) {
+    if (!_powerUpTexCache.has(name)) {
+        _powerUpTexCache.set(name, _textureFromMap(POWERUP_MAPS[name]));
+    }
+    return _powerUpTexCache.get(name);
+}
+
+export { POWERUP_MAPS };
 
 // ─── Sprites THREE ──────────────────────────────────────────
 

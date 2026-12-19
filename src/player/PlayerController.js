@@ -387,7 +387,10 @@ export class PlayerController {
             return;
         }
 
-        const speed = this.gm.vars.peristaticSpeed;
+        // Velocidade efetiva: base do DDA × Avanço Rápido (teto
+        // no VariableManager). Animação de corrida acompanha —
+        // no boost o grão corre visivelmente mais intenso.
+        const speed = this.gm.vars.effectiveSpeed;
 
         // Advance along Z (peristaltism) — distância lógica da pista
         this.mesh.position.z += speed * dt;
@@ -653,6 +656,52 @@ export class PlayerController {
         this._airTime = 0;
         this._jumped = false;
         this._landTimer = 0;
+        this.animator.reset();
+        this._frame = 'run0';
+        this._faceFront = false;
+        this._applyTexture();
+    }
+
+    /**
+     * Renascimento da Segunda Vida: restaura o grão numa posição
+     * segura válida (faixa/altura calculadas por quem chama —
+     * plataforma no Estômago, chão nos demais biomas), em pé,
+     * visível e correndo. Cancela qualquer animação de morte e
+     * restaura opacidade/escala como o reset() — nunca invisível.
+     */
+    revive(laneX, z, heightY) {
+        this._deathAnimId++;
+        const laneIdx = LANES.reduce((best, x, i) =>
+            Math.abs(x - laneX) < Math.abs(LANES[best] - laneX) ? i : best, 1);
+        this._laneIdx = laneIdx;
+        this._targetX = LANES[laneIdx];
+        this._laneX = laneX;
+        this._heightY = heightY;
+        this._groundHeight = heightY;
+        this._vy = 0;
+        this._onGround = true;
+        this._sliding = false;
+        this._slideTimer = 0;
+        this._fastFalling = false;
+        this._jumped = false;
+        this._airTime = 0;
+        this._squashTimer = 0.18;
+        this._squashKind = 'jump';
+        this.mesh.position.set(
+            trackCenterX(z) + laneX, trackElevationY(z) + heightY, z);
+        this.mesh.scale.set(1, 1, 1);
+        this.mesh.rotation.set(0, 0, 0);
+        this.mesh.visible = true;
+        const mat = this.mesh.userData.spriteMaterial;
+        if (mat) {
+            mat.rotation = 0;
+            mat.opacity = 1;
+            mat.transparent = true;
+            mat.alphaTest = 0.5;
+            if (mat.color) mat.color.set(0xffffff);
+        }
+        const sprite = this.mesh.userData.playerSprite;
+        if (sprite) sprite.visible = true;
         this.animator.reset();
         this._frame = 'run0';
         this._faceFront = false;

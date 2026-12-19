@@ -10,6 +10,7 @@ import { GameState } from '../core/GameManager.js';
 import { GAME_CONFIG } from '../config/GameConfig.js';
 import { drawCornPreview, drawMapToCanvas } from '../sprites/index.js';
 import { COIN_MAP, OBSTACLE_PALETTE } from '../sprites/obstacles.js';
+import { POWERUP_MAPS, POWERUP_IDS } from '../sprites/powerups.js';
 
 export class HUD {
     constructor(gm) {
@@ -42,6 +43,8 @@ export class HUD {
         }
 
         this._buildJourneyDots();
+        this._buildPowerUpIndicators();
+        this._powerups = null; // PowerUpManager (attachPowerUps)
 
         gm.on('biomeChange', (data) => {
             const { label, description, index, total, nextLabel } = data;
@@ -56,6 +59,92 @@ export class HUD {
             this._showPhaseBanner(label);
             this._schedulePhaseDescription(description);
         });
+    }
+
+    /**
+     * Indicadores de power-up: um chip por tipo (ícone pixel art
+     * da arte conceito + barra de duração + segundos), criado uma
+     * vez e só mostrado enquanto o efeito está ativo. Fica na
+     * coluna esquerda, abaixo das moedas/distância — não cobre o
+     * personagem nem o centro da pista no mobile.
+     */
+    _buildPowerUpIndicators() {
+        this._puChips = {};
+        const box = document.getElementById('powerup-indicators');
+        if (!box) return;
+        for (const id of POWERUP_IDS) {
+            const chip = document.createElement('div');
+            chip.className = 'pu-chip hidden';
+            const icon = document.createElement('canvas');
+            icon.width = 24; icon.height = 24;
+            icon.className = 'pu-icon';
+            drawMapToCanvas(icon, POWERUP_MAPS[id]);
+            const barWrap = document.createElement('div');
+            barWrap.className = 'pu-bar';
+            const fill = document.createElement('div');
+            fill.className = 'pu-fill';
+            barWrap.appendChild(fill);
+            const secs = document.createElement('span');
+            secs.className = 'pu-secs';
+            chip.append(icon, barWrap, secs);
+            box.appendChild(chip);
+            this._puChips[id] = { chip, fill, secs };
+        }
+        this._puToast = document.getElementById('powerup-toast');
+        this._speedVignette = document.getElementById('speed-vignette');
+    }
+
+    /** Liga o HUD ao PowerUpManager (indicadores + vinheta). */
+    attachPowerUps(manager) { this._powerups = manager; }
+
+    /** Toast cartoon de ativação ("ÍMÃ DE MOEDAS!"), some sozinho. */
+    showPowerUpToast(label, color) {
+        if (!this._puToast) return;
+        this._puToast.textContent = `${label}!`;
+        this._puToast.style.background =
+            `linear-gradient(${color} 55%, ${color} 55%)`;
+        this._puToast.classList.remove('hidden', 'pu-toast-out');
+        this._puToast.classList.remove('pu-toast-in');
+        void this._puToast.offsetWidth;
+        this._puToast.classList.add('pu-toast-in');
+        this._schedule('puToast', () => {
+            this._puToast.classList.add('pu-toast-out');
+            this._schedule('puToast', () => {
+                this._puToast.classList.add('hidden');
+            }, 300);
+        }, 1300);
+    }
+
+    /** Atualiza chips de duração e a vinheta de velocidade. */
+    _updatePowerUps() {
+        if (!this._powerups || !this._puChips) return;
+        const active = new Map(
+            this._powerups.activeList().map(e => [e.id, e]));
+        for (const id of POWERUP_IDS) {
+            const { chip, fill, secs } = this._puChips[id];
+            const entry = active.get(id);
+            chip.classList.toggle('hidden', !entry);
+            if (!entry) continue;
+            chip.style.borderColor = entry.color;
+            if (entry.stored) {
+                // Segunda Vida guardada: sem contagem, barra cheia.
+                fill.style.width = '100%';
+                fill.style.background = entry.color;
+                secs.textContent = '1';
+            } else {
+                const frac = Math.max(0, Math.min(1,
+                    entry.remaining / entry.duration));
+                fill.style.width = `${(frac * 100).toFixed(1)}%`;
+                fill.style.background = entry.color;
+                secs.textContent = Math.ceil(entry.remaining);
+                // Pisca nos últimos 2 s (efeito acabando).
+                chip.classList.toggle('pu-ending', entry.remaining < 2);
+            }
+        }
+        if (this._speedVignette) {
+            this._speedVignette.classList.toggle('hidden',
+                this._powerups.speedMultiplier <= 1);
+        }
     }
 
     /** Uma bolinha por fase da jornada (ordem de GameConfig.biomeSequence). */
@@ -214,5 +303,6 @@ export class HUD {
         this._distance.textContent = Math.floor(v.distanceTravelled);
         this._score.textContent = v.score;
         this._updateJourneyBar();
+        this._updatePowerUps();
     }
 }

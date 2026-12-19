@@ -15,9 +15,12 @@
 import * as THREE from 'three';
 import { ObjectPool } from './ObjectPool.js';
 import { Coin } from '../entities/Coin.js';
+import { PowerUpPickup } from '../entities/PowerUpPickup.js';
+import { GAME_CONFIG } from '../config/GameConfig.js';
+import { POWERUP_IDS } from '../sprites/powerups.js';
 import { createObstacle } from '../entities/Biomes.js';
 import { GameState } from '../core/GameManager.js';
-import { trackToWorld } from '../world/TrackPath.js';
+import { trackToWorld, trackCenterX, trackElevationY } from '../world/TrackPath.js';
 
 const ACTIVE_CHUNKS = 4;   // rolling window size
 const SPAWN_BEHIND = 15;  // despawn when this many units behind player
@@ -64,6 +67,25 @@ export class ChunkManager {
         this._gateClearUntilZ = -Infinity;
 
         this._spawnPos = new THREE.Vector3(); // reutilizado no spawn
+
+        // Power-ups (2026-12-19): pool de pickups, spawn procedural
+        // por chunk (ver _maybeSpawnPowerUp) e coleta pela mesma
+        // arquitetura AABB das moedas. Callbacks ligados no main:
+        //   powerups          — PowerUpManager (estado/efeitos)
+        //   onPowerUpCollect  — (type, pos) coleta confirmada
+        //   onObstacleHit     — () → true se o golpe foi absorvido
+        //                       (escudo/armadura/vida), false = morte
+        //   groundQuery       — (laneX, z) → { y, reachable } altura
+        //                       lógica do pickup (plataforma do
+        //                       Estômago, perfil do Delgado, chão)
+        this._powerUpPool = new ObjectPool(
+            () => new PowerUpPickup(scene), 6);
+        this.powerups = null;
+        this.onPowerUpCollect = null;
+        this.onObstacleHit = null;
+        this.groundQuery = null;
+        this._lastPowerUpZ = -Infinity;
+        this._puWorldPos = new THREE.Vector3();
     }
 
     /**
@@ -150,6 +172,7 @@ export class ChunkManager {
         this._active = [];
         this._coinPool.releaseAll();
         this._releaseAllObstacles();
+        this._powerUpPool.releaseAll();
         this._running = true;
         // Início de corrida também é entrada de fase: respiro
         // inicial sem obstáculo (a janela das transições seguintes
@@ -158,6 +181,8 @@ export class ChunkManager {
         this._safeUntilZ = startZ + 18;
         this._gateClearFromZ = -Infinity;
         this._gateClearUntilZ = -Infinity;
+        // Primeiro power-up só depois do respiro inicial.
+        this._lastPowerUpZ = startZ + 10;
 
         // Pre-spawn initial chunks
         for (let i = 0; i < ACTIVE_CHUNKS; i++) {
@@ -169,6 +194,7 @@ export class ChunkManager {
         this._running = false;
         this._coinPool.releaseAll();
         this._releaseAllObstacles();
+        this._powerUpPool.releaseAll();
         for (const { group } of this._active) {
             this._scene.remove(group);
         }
@@ -223,13 +249,45 @@ export class ChunkManager {
                 return;
             }
             coin.update();
-            if (player.collidesAABB(coin.aabb)) {
-                this._gm.vars.addCoin();
-                // Sparkle + "+1" cartoon onde a moeda estava.
-                this._effects?.coinCollect(coin.mesh.position);
+            // Ímã de Moedas: moeda dentro do raio voa até a posição
+            // ATUAL do grão (sem trocar de faixa), com movimento
+            // suave acelerando; coleta ao encostar, uma vez só
+            // (release+deactivate imediatos). Magnetizada não conta
+            // como perdida ao cruzar o plano do jogador.
+            const pu = this.powerups;
+            if (pu?.magnetActive) {
+                const dx = player.position.x - coin.mesh.position.x;
+                const dy = player.position.y - coin.mesh.position.y;
+                const dz = player.position.z - coin.mesh.position.z;
+                const dist = Math.hypot(dx, dy, dz);
+                if (dist < pu.magnetRadius && dz > -3) {
+                    coin.magnetized = true;
+                }
+                if (coin.magnetized && dist > 0.001) {
+                    const step = Math.min(
+                        dist, (9 + (pu.magnetRadius - dist) * 3)
+                            * (context.dt || 0.016));
+                    coin.mesh.position.x += (dx / dist) * step;
+                    coin.mesh.position.y += (dy / dist) * step;
+                    coin.mesh.position.z += (dz / dist) * step;
+                    coin.aabb.x = coin.mesh.position.x;
+                    coin.aabb.y = coin.mesh.position.y;
+                    coin.aabb.z = coin.mesh.position.z;
+                }
+            } else if (coin.magnetized) {
+                coin.magnetized = false; // ímã acabou: volta ao normal
+            }
+            if (player.collidesAABB(coin.aabb)
+                || (coin.magnetized
+                    && coin.mesh.position.distanceTo(player.position) < 0.85)) {
+                const value = pu?.coinMultiplier ?? 1;
+                this._gm.vars.addCoin(value);
+                // Sparkle + "+1"/"+2" cartoon onde a moeda estava.
+                this._effects?.coinCollect(coin.mesh.position, value);
                 this._coinPool.release(coin);
                 coin.deactivate();
-            } else if (coin.mesh.position.z < playerZ - 3) {
+            } else if (!coin.magnetized
+                && coin.mesh.position.z < playerZ - 3) {
                 // Missed if coin passes behind player — só conta se a
                 // moeda NÃO foi coletada (o else acima impede a contagem
                 // dupla: antes, a moeda coletada ainda caía neste teste
@@ -278,11 +336,20 @@ export class ChunkManager {
                     obs.mesh.visible = true;
                 }
                 obs.update?.(context);
-                if (player.collidesAABB(obs.aabb)) {
-                    this._gm.onPlayerDead();
-                    // onPlayerDead só age uma vez (estado deixa de ser
-                    // PLAYING); o obstáculo continua sendo reciclado abaixo
-                    // sem chamar a morte de novo.
+                if (!obs._passedThrough && player.collidesAABB(obs.aabb)) {
+                    // Power-ups: escudo/armadura/vida extra podem
+                    // absorver o golpe (onObstacleHit no main). Se
+                    // absorveu, este obstáculo vira atravessável —
+                    // a colisão continua detectando os próximos,
+                    // mas o mesmo não quebra a armadura e mata no
+                    // frame seguinte. Sem absorção: morte de sempre.
+                    const absorbed = this.onObstacleHit
+                        ? this.onObstacleHit(obs) : false;
+                    if (absorbed) {
+                        obs._passedThrough = true;
+                    } else {
+                        this._gm.onPlayerDead();
+                    }
                     return;
                 }
                 // Efeitos de passagem (só visual, sem mudar regra):
@@ -312,6 +379,38 @@ export class ChunkManager {
                     obs.deactivate();
                 }
             });
+        });
+
+        // Power-ups no mundo: reprojeta (traçado + apoio do bioma),
+        // coleta por AABB e recicla atrás. Valem em TODOS os
+        // biomas — inclusive Estômago/Delgado, onde moedas e
+        // obstáculos são dos módulos: o groundQuery garante altura
+        // alcançável (sobre plataforma/perfil) ou esconde o pickup
+        // que ficou sobre o ácido.
+        this._powerUpPool.forEachActive(pickup => {
+            const ground = this.groundQuery
+                ? this.groundQuery(pickup.laneX, pickup.z)
+                : { y: 0.95, reachable: true };
+            pickup.y = ground.y;
+            pickup.reachable = ground.reachable;
+            this._puWorldPos.set(
+                trackCenterX(pickup.z) + pickup.laneX,
+                trackElevationY(pickup.z) + pickup.y,
+                pickup.z,
+            );
+            pickup.update(context.time || 0, this._puWorldPos);
+            if (pickup.reachable && player.collidesAABB(pickup.aabb)) {
+                const type = pickup.type;
+                const pos = this._puWorldPos.clone();
+                this._powerUpPool.release(pickup);
+                pickup.deactivate();
+                this.onPowerUpCollect?.(type, pos);
+                return;
+            }
+            if (pickup.z < playerZ - SPAWN_BEHIND) {
+                this._powerUpPool.release(pickup);
+                pickup.deactivate();
+            }
         });
 
         // Recycle chunks that are behind the player
@@ -363,6 +462,7 @@ export class ChunkManager {
             obs._chunkType = o.type || 'generic';
             obs._safeCleared = false;
             obs._fxPassed = false; // efeito de passagem ainda não disparou
+            obs._passedThrough = false; // golpe absorvido por power-up
             obs.activate(
                 trackToWorld(this._laneX(o.lane), 0.6, startZ + o.z, this._spawnPos),
                 { biome },
@@ -372,6 +472,80 @@ export class ChunkManager {
         this._scene.add(group);
         this._active.push({ group, endZ });
         this._tailZ = endZ;
+        this._maybeSpawnPowerUp(chunk, startZ, biome);
+    }
+
+    /**
+     * Spawn procedural de power-up por chunk: chance configurável
+     * (GameConfig.powerups.spawn, com multiplicador por bioma),
+     * distância mínima entre spawns, faixa alcançável e nunca
+     * sobreposto a obstáculo perigoso do chunk (nem colado nele:
+     * ≥ 4 m do obstáculo da mesma faixa). No Estômago o candidato
+     * precisa de plataforma embaixo (groundQuery); sem apoio, tenta
+     * outras faixas/posições e desiste do chunk se nenhuma servir.
+     * Segunda Vida não spawna com uma já guardada (sem empilhar).
+     */
+    _maybeSpawnPowerUp(chunk, startZ, biome) {
+        const cfg = GAME_CONFIG.powerups.spawn;
+        const chance = cfg.chancePerChunk
+            * (cfg.biomeChance[biome] ?? 1);
+        if (Math.random() >= chance) return;
+        const type = this._pickPowerUpType();
+        if (!type) return;
+        for (let attempt = 0; attempt < 8; attempt++) {
+            const lane = Math.floor(Math.random() * 3);
+            const z = startZ + 8
+                + Math.random() * Math.max(4, chunk.length - 14);
+            if (z - this._lastPowerUpZ < cfg.minGapMeters) return;
+            const laneX = this._laneX(lane);
+            const nearObstacle = (chunk.obstacles || []).some(o =>
+                o.lane === lane && Math.abs(startZ + o.z - z) < 4);
+            if (nearObstacle) continue;
+            const ground = this.groundQuery
+                ? this.groundQuery(laneX, z)
+                : { y: 0.95, reachable: true };
+            if (!ground.reachable) continue;
+            this.spawnPowerUpAt(type, laneX, z, ground.y);
+            return;
+        }
+    }
+
+    /** Sorteio ponderado pelos weights do GameConfig. */
+    _pickPowerUpType() {
+        let total = 0;
+        const entries = [];
+        for (const id of POWERUP_IDS) {
+            if (id === 'extraLife' && this.powerups?.hasExtraLife) continue;
+            const w = GAME_CONFIG.powerups[id].weight;
+            entries.push([id, w]);
+            total += w;
+        }
+        let roll = Math.random() * total;
+        for (const [id, w] of entries) {
+            roll -= w;
+            if (roll <= 0) return id;
+        }
+        return entries[entries.length - 1]?.[0] ?? null;
+    }
+
+    /**
+     * Coloca um pickup no mundo (spawn procedural e provas).
+     * @returns {PowerUpPickup|null}
+     */
+    spawnPowerUpAt(type, laneX, z, y = 0.95) {
+        const pickup = this._powerUpPool.acquire();
+        if (!pickup) return null;
+        pickup.activate(type, laneX, z, y);
+        this._lastPowerUpZ = Math.max(this._lastPowerUpZ, z);
+        return pickup;
+    }
+
+    /** Pickups ativos — sonda de verificação. */
+    get activePowerUps() {
+        const list = [];
+        this._powerUpPool.forEachActive(p =>
+            list.push({ type: p.type, laneX: p.laneX, z: p.z }));
+        return list;
     }
 
     _laneX(lane) {
