@@ -175,7 +175,7 @@ class ToothObstacle {
             // era invisível — parecia parede. Agora o vão livre
             // embaixo da ponta pálida lê de longe. AABB intacto
             // (fundo do AABB a 0,60 m, logo abaixo da ponta).
-            this.mesh.center.set(0.5, 0.10);
+            this.mesh.center.set(0.5, 0.08);
             this.mesh.scale.set(2.0, 6.4, 1);
             this.mesh.material.alphaTest = 0.02;
             this.mesh.material.opacity = 1;
@@ -225,15 +225,36 @@ class ToothObstacle {
             this.mesh.position.y = this._groundY + 1.3;
             const pulse = 1 + warn * 0.14
                 + Math.sin((ctx.time ?? 0) * 6 + this.mesh.position.z) * 0.03 * warn;
-            this.mesh.scale.set(2.0 * pulse, 6.4, 1);
+            // Perto do jogador a dobra ENCOLHE visualmente (largura
+            // e altura) para nunca virar pilar retangular ocultando
+            // o grão na hora de deslizar (auditoria 2026-12-18).
+            // Longe ela mantém o tamanho cheio e o sinal; o
+            // encolhimento só entra nos últimos metros, quando a
+            // ponta pálida e o vão já foram lidos. AABB intacto:
+            // mesh.position.y não muda e o fundo visual sobe,
+            // abrindo ainda mais o vão sob a ponta.
+            const nearRaw = Math.max(0, Math.min(1, (2.6 - dist) / 2.6));
+            const near = nearRaw * nearRaw * (3 - 2 * nearRaw);
+            this.mesh.scale.set(
+                2.0 * pulse * (1 - near * 0.36),
+                6.4 * (1 - near * 0.26),
+                1,
+            );
             // Passou o jogador, desvanece antes de encostar na
             // câmera (5,75 m atrás dele): sem isso o billboard
             // cruza o plano da câmera e vira cortina rosa cobrindo
             // metade da tela (prova anterior). AABB intacto — a
             // colisão já ficou para trás quando o fade começa.
-            const fade = _cameraFade(dist);
-            this.mesh.material.opacity = fade;
-            this.mesh.visible = fade > 0.01;
+            // E desvanece parcialmente ao encostar no jogador:
+            // mesmo colada entre câmera e grão, ela vira véu de
+            // tecido (opacidade mínima ~0,32) e o grão deslizando
+            // continua visível através dela, com ponta e vão
+            // ainda legíveis. Depois de passar, o fade da câmera
+            // leva a zero antes do plano da câmera.
+            const veil = 1 - near * 0.68;
+            const opacity = dist >= 0 ? veil : Math.min(veil, _cameraFade(dist));
+            this.mesh.material.opacity = opacity;
+            this.mesh.visible = opacity > 0.01;
             // Balanço pendurado (lento) + tremida de aviso (rápida
             // só de perto): movimento de coisa pendurada, oposto
             // ao baixar da crista da onda.
@@ -246,11 +267,11 @@ class ToothObstacle {
             // central = corredor de passagem. A onda usa sombra
             // LARGA e quente: avisos opostos, sem confundir.
             this._shadow.position.set(this._baseX, this._groundY + 0.05, this.mesh.position.z);
-            this._shadow.scale.set(0.55 + warn * 0.40, 1.05 + warn * 0.95, 1);
-            this._shadow.material.opacity = (0.16 + warn * 0.38) * fade;
+            this._shadow.scale.set(0.38 + warn * 0.26, 0.62 + warn * 0.52, 1);
+            this._shadow.material.opacity = (0.16 + warn * 0.38) * opacity;
             this._gapLight.position.set(this._baseX, this._groundY + 0.07, this.mesh.position.z);
-            this._gapLight.scale.set(0.50 + warn * 0.30, 1.15 + warn * 1.05, 1);
-            this._gapLight.material.opacity = warn * 0.34 * fade;
+            this._gapLight.scale.set(0.34 + warn * 0.20, 0.68 + warn * 0.58, 1);
+            this._gapLight.material.opacity = warn * 0.34 * opacity;
             this.mesh.material.color.setHex(0xffffff);
         } else if (this._biome === 'boca' && ctx.chew) {
             const { amount, warning } = ctx.chew;
@@ -382,7 +403,7 @@ class MuscleWaveObstacle {
             const fade = _cameraFade(dist);
             this.mesh.material.opacity = fade;
             this.mesh.visible = fade > 0.01;
-            this._shadow.material.opacity = (0.16 + warn * 0.40) * fade;
+            this._shadow.material.opacity = (0.24 + warn * 0.48) * fade;
             // Crista pisca quente quando já está baixa/pulável.
             const ready = dist < 14 && dist > 0;
             const flash = ready && Math.floor((ctx.time ?? 0) * 6) % 2 === 0;

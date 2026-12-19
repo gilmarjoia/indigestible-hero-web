@@ -648,6 +648,26 @@ trackElevationY(pz) + 2.05 + camLift
             // cantos inferiores competindo com a fase nova.
             // A moldura da mandíbula da Boca desvanece ao sair dela.
             const past = playerZ - tr.boundaryZ;
+            // A costura acompanha a travessia DEPOIS que o jogador
+            // cruza: ela recua rapidamente até atrás da câmera,
+            // (começa 0,8 m antes e fecha 0,8 m depois, para o
+            // primeiro plano já ser do destino ao cruzar),
+            // levando junto o primeiro plano do bioma anterior
+            // (língua rosa e dentes da Boca ocupavam a parte de
+            // baixo da tela já com o HUD no Esôfago — auditoria
+            // 2026-12-18). Antes da fronteira a costura fica na
+            // fronteira e a língua segue normal; ao cruzar, o
+            // chão sob/atrás da câmera já é tecido do destino,
+            // como a passagem desvanecendo ao passar. Os dois
+            // planos usam a mesma costura: sem sobreposição nem
+            // buraco entre os cenários.
+            if (tr.prevPlane && tr.nextPlane) {
+                const sweepRaw = Math.min(1, Math.max(0, (past + 0.8) / 1.6));
+                const sweep = sweepRaw * sweepRaw * (3 - 2 * sweepRaw);
+                const seam = tr.boundaryZ - 7.5 * sweep;
+                tr.prevPlane.constant = seam;
+                tr.nextPlane.constant = -seam;
+            }
             const openRaw = Math.min(1, Math.max(0, (past + 8) / 10));
             const open = openRaw * openRaw * (3 - 2 * openRaw);
             for (const rec of this._gateParts) {
@@ -665,8 +685,12 @@ trackElevationY(pz) + 2.05 + camLift
             }
             this._gate.visible = gateFade > 0;
             if (tr.frameMats.length) {
-                const frameFade = past <= 0 ? 1
-                    : Math.max(0, 1 - past / 14);
+                // Moldura da mandíbula (dentes dos cantos): abre e
+                // some na aproximação da passagem, já invisível ao
+                // cruzar — o fade antigo de 14 m deixava dentes de
+                // Boca nos cantos da entrada do Esôfago.
+                const frameFade = past <= -3.5 ? 1
+                    : Math.max(0, 1 - (past + 3.5) / 4.1);
                 for (const rec of tr.frameMats) {
                     rec.mat.opacity = rec.opacity * frameFade;
                 }
@@ -1145,7 +1169,7 @@ trackElevationY(pz) + 2.05 + camLift
         this._transition = {
             from, to: toBiome, boundaryZ, seamZ,
             endZ: boundaryZ + SceneManager.TRANSITION_AFTER,
-            finalized: false, clipped, frameMats,
+            finalized: false, clipped, frameMats, prevPlane, nextPlane,
         };
         this._showPassageGate(from, toBiome, boundaryZ);
         return true;

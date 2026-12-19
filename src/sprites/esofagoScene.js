@@ -434,14 +434,24 @@ function buildTissueFoldMap() {
         let halfW;
         if (ny < 0.10) halfW = 1.02;
         else if (ny < 0.46) halfW = 1.02 - (ny - 0.10) * 1.85;
-        else if (ny < 0.82) halfW = 0.35 - (ny - 0.46) * 0.10
-            + Math.sin(ny * 15.0) * 0.03;
-        else halfW = 0.32 * Math.sqrt(Math.max(0.08,
+        else if (ny < 0.82) halfW = 0.31 - (ny - 0.46) * 0.10
+            + Math.sin(ny * 15.0) * 0.045
+            + Math.sin(ny * 31.0 + 1.7) * 0.018;
+        else halfW = 0.27 * Math.sqrt(Math.max(0.05,
             1 - ((ny - 0.82) / 0.22) ** 2));
-        const sway = Math.sin(ny * 4.6 + 0.4) * 0.16 * ny
-            + ny * ny * 0.08;
+        // Curva de tecido pendurado, não pilar: o corpo desvia
+        // para um lado e a ponta volta, com lobos assimétricos.
+        const sway = Math.sin(ny * 5.4 + 0.4) * 0.24 * ny
+            + Math.sin(ny * 11.0) * 0.05 * ny
+            + ny * ny * 0.06;
         if (Math.abs(nx - sway) > halfW) return '.';
         const lx = nx - sway;
+        // Recorte/lobo lateral: um lado cede mais que o outro em
+        // alturas diferentes, quebrando as bordas paralelas de
+        // pilar retangular sem estreitar a ponta a ponto de
+        // esconder o sinal.
+        if (ny > 0.52 && lx > halfW * (0.72 + Math.sin(ny * 19.0) * 0.18)) return '.';
+        if (ny > 0.66 && lx < -halfW * (0.80 + Math.cos(ny * 23.0) * 0.14)) return '.';
         // Dobras DIAGONAIS fortes + luz à esquerda; a raiz escurece
         // em direção ao teto (sombra roxa, nunca preto) para fundir
         // com a parede do túnel atrás dela. Brilho laranja só em
@@ -467,8 +477,8 @@ function buildTissueFoldMap() {
         // contornando a ponta livre — é a linha que separa "vão
         // por baixo" de "tecido". Leitura: pendurado com ponta
         // clara e vão embaixo = ABAIXAR.
-        if (ny > 0.90 && ny <= 0.955) ch = hash(Math.floor(x/6),9) > 0.25 ? '8' : '7';
-        if (ny > 0.955) ch = hash(Math.floor(x/5),11) > 0.3 ? 'B' : 'M';
+        if (ny > 0.925 && ny <= 0.968) ch = hash(Math.floor(x/6),9) > 0.25 ? '8' : '7';
+        if (ny > 0.968) ch = hash(Math.floor(x/5),11) > 0.3 ? 'B' : 'M';
         return ch;
     });
     // Borda do corpo/ponta em roxo-magenta escuro, NUNCA preto:
@@ -502,39 +512,66 @@ function buildPeristalticWaveMap() {
         const ny = y / (H - 1); // 0 topo … 1 base
         // Silhueta da crista: corcovas desiguais, bordas descendo
         // para fundir na pista dos lados.
-        const crest = 0.10
-            + Math.sin(u * 12.0 + 0.8) * 0.05
-            + Math.sin(u * 23.0 + 2.6) * 0.03
-            + Math.pow(Math.abs(u - 0.5) * 2, 2.4) * 0.26;
+        const crest = 0.055
+            + Math.sin(u * 12.0 + 0.8) * 0.055
+            + Math.sin(u * 23.0 + 2.6) * 0.032
+            + Math.sin(u * 5.0 + 2.0) * 0.028
+            + Math.pow(Math.abs(u - 0.5) * 2, 2.4) * 0.19;
         if (ny < crest) return '.';
         const depth = (ny - crest) / Math.max(0.05, 1 - crest);
-        // Bandas de dobra seguindo a crista.
+        // Corpo cheio e enraizado: laterais levemente recolhidas
+        // no topo e abrindo em saia muscular na base, para ler
+        // como volume preso à pista — não arco fino flutuando
+        // sobre o chão escuro novo (auditoria 2026-12-18).
+        const halfW = 0.425 + depth * 0.075
+            + Math.sin(depth * 9.0 + u * 3.0) * 0.006;
+        if (Math.abs(u - 0.5) > halfW) return '.';
+        // Bandas de dobra seguindo a crista + fibras verticais de
+        // músculo na face frontal.
         const band = Math.sin(depth * 16.0 - u * 5.0
             + Math.sin(u * 9.0) * 1.1);
-        let tone = 0.16 - depth * 0.48 + band * 0.16 + (Math.sin(u * 44.0) > 0.72 ? 0.30 : 0)
-            + (hash(Math.floor(x / 8), Math.floor(y / 8)) - 0.5) * 0.26;
+        const fibre = Math.sin(u * 58.0 + Math.sin(depth * 7.0) * 1.6);
+        const sideShade = -Math.pow(Math.abs(u - 0.46) * 2, 2) * 0.34;
+        // Corpo um degrau inteiro acima do chão escuro: carmesim
+        // vivo com cristas rosadas, sombra só nos sulcos e na
+        // base enraizada.
+        const groove = Math.abs(Math.sin(u * 34.0 + Math.sin(depth * 6.0) * 1.8));
+        let tone = 0.34 - depth * 0.34 + band * 0.30 + fibre * 0.16
+            + sideShade
+            + (Math.sin(u * 44.0) > 0.72 ? 0.18 : 0)
+            + (hash(Math.floor(x / 8), Math.floor(y / 8)) - 0.5) * 0.30;
+        if (groove < 0.16 && depth > 0.18) tone -= 0.42;
+        if (Math.abs(Math.sin(depth * 13.0 - u * 4.0)) < 0.14 && depth > 0.25) tone -= 0.30;
         let ch = ramp(tone);
         // CRISTA CLARA GROSSA (legibilidade 2026-12-17): faixa
         // creme/laranja contínua no topo + sulco escuro logo
         // abaixo. É a assinatura da onda: barreira baixa no chão
         // com topo claro = PULAR. Nenhum outro obstáculo do
         // Esôfago tem essa faixa.
-        if (depth < 0.18) {
-            ch = depth < 0.08
+        if (depth < 0.115) {
+            ch = depth < 0.055
                 ? (hash(Math.floor(x / 9), 3) > 0.35 ? 'B' : 'A')
                 : (hash(Math.floor(x / 8), 4) > 0.4 ? 'A' : '9');
-        } else if (depth < 0.27) {
+        } else if (depth < 0.185) {
             ch = '2';
         }
-        // Base escura enraizada: fecha a silhueta contra a pista.
-        if (depth > 0.86) ch = depth > 0.94 ? '1' : '2';
+        // Saia/base enraizada: escura só na linha de contato com
+        // a pista, com faixa muscular acima dela ligando o corpo
+        // ao chão (sem vão nem sombra de objeto solto).
+        if (depth > 0.90) ch = depth > 0.965 ? '1' : '3';
         // Muco na face da onda.
         if (hash(Math.floor(x / 8), Math.floor(y / 7)) > 0.965 && depth > 0.2) ch = 'm';
         return ch;
     });
     return {
         w: W, h: H, rows: toRows(addOutline(grid)),
-        palette: { ...MUSCLE_PALETTE, K: '#3D0A24' },
+        palette: {
+            ...MUSCLE_PALETTE, K: '#2A0410',
+            '2': '#6E0D28', '3': '#8E1030', '4': '#B31235',
+            '5': '#D81E42', '6': '#E8385A', '7': '#F0567A',
+            '8': '#FF8FA3', '9': '#FF9E57', A: '#FFC46B',
+            B: '#FFE3C4',
+        },
     };
 }
 
