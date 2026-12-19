@@ -1,14 +1,14 @@
 /**
  * GameOverScreen.js — Tela de morte/vitória em pixel art
  *
- * O emoji de morte foi substituído pelo MILHO EM PIXEL ART (canvas):
- * na morte, o frame 'dead' (corpo achatado + olhos X + estrelas de
- * tontura); na vitória, o milho sorrindo de frente. As mensagens
+ * O emoji de morte foi substituído pelo GRÃO 3D (canvas):
+ * na morte, a pose achatada da animação de derrota; na vitória,
+ * o grão sorrindo de frente. As mensagens
  * continuam sendo sorteadas (texto, sem emoji).
  */
 import { SaveManager } from '../core/SaveManager.js';
 import { GAME_CONFIG } from '../config/GameConfig.js';
-import { drawCornPreview } from '../sprites/index.js';
+import { drawCorn3DPreview } from '../player/CornPreview.js';
 
 const DEATH_MSGS = [
     'VOCÊ FOI DIGERIDO!',
@@ -68,11 +68,11 @@ export class GameOverScreen {
         const msgs = mode === 'won' ? WIN_MSGS : DEATH_MSGS;
         const pick = msgs[Math.floor(Math.random() * msgs.length)];
         this._msg.textContent = pick;
-        // Milho em pixel art: morto (olhos X) ou sorrindo (vitória).
+        // Grão 3D: achatado na derrota, sorrindo na vitória.
         if (this._corn) {
-            drawCornPreview(this._corn,
+            drawCorn3DPreview(this._corn,
                 GAME_CONFIG.selectedCharacterId, GAME_CONFIG.selectedAccessoryId,
-                mode === 'won' ? 'idle0' : 'dead7');
+                mode === 'won' ? 'idle' : 'dead', 0.6);
         }
         // Título verde na vitória, vermelho na morte (ver style.css).
         this._msg.classList.toggle('win', mode === 'won');

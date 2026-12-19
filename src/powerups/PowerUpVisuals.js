@@ -2,12 +2,12 @@
  * PowerUpVisuals.js — Leitura visual dos power-ups ativos no grão
  *
  * Só visual (nenhuma regra aqui): aura/anel ao redor do personagem,
- * estrelas girando do escudo, armadura de pipoca (overlay ao redor
- * do grão ÚNICO — centro transparente, nunca espiga nem balde),
+ * estrelas girando do escudo, armadura de pipoca 3D ao redor
+ * do grão ÚNICO (nunca espiga nem balde),
  * rastros do Avanço Rápido e partículas ambiente por efeito.
  * Sprites reutilizados, criados uma vez; update só move/tinta.
  *
- * Estados da pipoca (spec): transformação (overlay cresce com
+ * Estados da pipoca (spec): transformação (armadura cresce com
  * overshoot + partículas), corrida blindada (overlay acompanha o
  * grão balançando), quebra (some + explosão de pipoca nos Effects)
  * e retorno ao normal (expiração encolhe e some).
@@ -56,17 +56,9 @@ export class PowerUpVisuals {
             this._stars.push(sp);
         }
 
-        // Armadura de pipoca: overlay preso ao grupo do jogador,
-        // na frente do sprite do grão (renderOrder maior).
-        this._armor = new THREE.Sprite(new THREE.SpriteMaterial({
-            map: getPowerUpTexture('popcornOverlay'),
-            transparent: true, alphaTest: 0.08, depthWrite: false,
-        }));
-        this._armor.scale.set(0.01, 0.01, 1);
-        this._armor.position.set(0, 0.05, 0);
-        this._armor.renderOrder = 14;
-        this._armor.visible = false;
-        player.mesh.add(this._armor);
+        // Armadura de pipoca: pipocas 3D ao redor do corpo do
+        // grão (CornModel3D), com abertura para o rosto.
+        this._model = player.model;
 
         manager.on('activate', ({ id }) => {
             if (id === 'popcornArmor') this._armorTarget = 1;
@@ -78,7 +70,7 @@ export class PowerUpVisuals {
         manager.on('armorBreak', () => {
             this._armorTarget = 0;
             this._armorScale = 0;
-            this._armor.visible = false;
+            this._model?.setPopcornArmor(0);
             this._effects.popcornBurst(player.position);
         });
         manager.on('extraLifeUsed', () => {
@@ -99,7 +91,7 @@ export class PowerUpVisuals {
     reset() {
         this._armorScale = 0;
         this._armorTarget = 0;
-        this._armor.visible = false;
+        this._model?.setPopcornArmor(0);
         this._aura.visible = false;
         for (const sp of this._stars) sp.visible = false;
     }
@@ -119,19 +111,13 @@ export class PowerUpVisuals {
                 this._armorScale + dir * dt * 3.2, 0, 1);
         }
         if (this._armorScale > 0) {
-            // Overshoot cartoon na transformação, depois balanço
-            // de corrida blindada acompanhando o grão.
+            // Overshoot cartoon na transformação; depois a armadura
+            // acompanha o corpo pelo rig (balanço da corrida).
             const t = this._armorScale;
             const over = t < 1 ? 1 + Math.sin(t * Math.PI) * 0.22 : 1;
-            const bob = Math.sin(this._time * 11) * 0.03;
-            const s = 1.7 * t * over;
-            this._armor.scale.set(s, s, 1);
-            this._armor.position.y = 0.05 + bob;
-            this._armor.material.rotation =
-                Math.sin(this._time * 5.5) * 0.05;
-            this._armor.visible = true;
+            this._model?.setPopcornArmor(t * over);
         } else {
-            this._armor.visible = false;
+            this._model?.setPopcornArmor(0);
         }
 
         // ─── Aura do efeito dominante ───

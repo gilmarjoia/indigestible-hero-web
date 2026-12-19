@@ -14,8 +14,6 @@
 import * as THREE from 'three';
 import { GAME_CONFIG } from '../config/GameConfig.js';
 import { mapToRGBA } from './pixelData.js';
-import { composeCorn, CORN_FRAMES } from './cornComposer.js';
-import { CORN_W, CORN_H } from './corn.js';
 import { OBSTACLES, OBSTACLE_PALETTE, COIN_MAP } from './obstacles.js';
 import { FLOOR_TILE, WALL_TILE, BOCA_FLOOR_TILE, BOCA_WALL_TILE, BIOME_TILE_PALETTES, TILE_W, TILE_H } from './tiles.js';
 import { BOCA_SCENE_MAPS, BOCA_SCENE_REPEAT } from './bocaScene.js';
@@ -24,9 +22,10 @@ import { ESTOMAGO_SCENE_MAPS, ESTOMAGO_SCENE_REPEAT } from './estomagoScene.js';
 import { DELGADO_SCENE_MAPS, DELGADO_SCENE_REPEAT } from './delgadoScene.js';
 import { POWERUP_MAPS } from './powerups.js';
 
-export const PIXEL_W = CORN_W;
-export const PIXEL_H = CORN_H;
-export { CORN_FRAMES };
+// O personagem não é mais sprite pixel: virou modelo 3D procedural
+// (src/player/CornModel3D.js, pedido do usuário 2026-12-19). Os
+// mapas antigos do grão (corn.js/cornComposer.js) ficam no repo só
+// para o exportador de PNGs (tools/), fora do bundle do jogo.
 
 /** Converte um mapa de pixels numa CanvasTexture (NearestFilter). */
 function _textureFromMap(mapDef, { repeat = false } = {}) {
@@ -45,25 +44,6 @@ function _textureFromMap(mapDef, { repeat = false } = {}) {
         tex.wrapT = THREE.RepeatWrapping;
     }
     return tex;
-}
-
-// ─── Personagem ─────────────────────────────────────────────
-const _cornTexCache = new Map();
-
-/**
- * Texturas frente/costas do milho para uma combinação
- * (skin + acessório + frame de animação).
- * @returns {{ front: THREE.CanvasTexture, back: THREE.CanvasTexture }}
- */
-export function getCornTextures(characterId, accessoryId, frame = 'run0') {
-    const key = `${characterId}|${accessoryId ?? 'none'}|${frame}`;
-    if (!_cornTexCache.has(key)) {
-        _cornTexCache.set(key, {
-            front: _textureFromMap(composeCorn(characterId, accessoryId, 'front', frame)),
-            back: _textureFromMap(composeCorn(characterId, accessoryId, 'back', frame)),
-        });
-    }
-    return _cornTexCache.get(key);
 }
 
 // ─── Obstáculos e moeda ─────────────────────────────────────
@@ -243,30 +223,4 @@ export function drawMapToCanvas(canvas, mapDef) {
     tmp.getContext('2d').putImageData(new ImageData(data, w, h), 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(tmp, 0, 0, canvas.width, canvas.height);
-}
-
-/**
- * Desenha o milho de frente num canvas 2D (prévia da loja no menu).
- * O canvas é escalado com imageSmoothing desligado para os pixels
- * ficarem grandes e nítidos.
- */
-export function drawCornPreview(canvas, characterId, accessoryId, frame = 'idle0') {
-    drawMapToCanvas(canvas, composeCorn(characterId, accessoryId, 'front', frame));
-}
-
-/**
- * Desenha o milho completo num contexto 2D (grid 64×64) — compatibilidade
- * com a API antiga do PixelArt.js.
- */
-export function drawCorn(ctx, character, accessoryId, view) {
-    const characterId = typeof character === 'string' ? character : character?.id;
-    const mapDef = composeCorn(characterId, accessoryId, view === 'front' ? 'front' : 'back', 'idle0');
-    const { w, h, data } = mapToRGBA(mapDef);
-    const tmp = document.createElement('canvas');
-    tmp.width = w;
-    tmp.height = h;
-    tmp.getContext('2d').putImageData(new ImageData(data, w, h), 0, 0);
-    ctx.imageSmoothingEnabled = false;
-    ctx.clearRect(0, 0, w, h);
-    ctx.drawImage(tmp, 0, 0);
 }

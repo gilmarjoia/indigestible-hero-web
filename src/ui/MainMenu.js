@@ -2,8 +2,8 @@
  * MainMenu.js — Title screen with tap-to-start + seleção de skins/acessórios
  *
  * Abaixo do botão de jogar ficam duas grades: PERSONAGENS (6 skins) e
- * ACESSÓRIOS (12 itens + "Nenhum"). Cada botão mostra a PRÉVIA EM PIXEL
- * ART do milho com aquela skin/acessório (sprite do jogo, não emoji),
+ * ACESSÓRIOS (12 itens + "Nenhum"). Cada botão mostra a PRÉVIA 3D
+ * do grão com aquela skin/acessório (o modelo do jogo, não emoji),
  * nome e preço; comprar gasta as moedas salvas (SaveManager.totalCoins)
  * e equipar persiste a seleção. Sem moedas suficientes o botão fica
  * desativado e aparece uma mensagem. onSelectionChange (passado por
@@ -11,7 +11,7 @@
  */
 import { SaveManager } from '../core/SaveManager.js';
 import { GAME_CONFIG } from '../config/GameConfig.js';
-import { drawCornPreview } from '../sprites/index.js';
+import { drawCorn3DPreview } from '../player/CornPreview.js';
 
 export class MainMenu {
     /**
@@ -70,8 +70,8 @@ export class MainMenu {
         GAME_CONFIG.selectedCharacterId = save.selectedCharacterId;
         GAME_CONFIG.selectedAccessoryId = save.selectedAccessoryId;
 
-        // Prévia do personagem selecionado em pixel art (frente) +
-        // logo do menu (o milho selecionado, em pixel art).
+        // Prévia 3D do personagem selecionado (frente, idle animado) +
+        // logo do menu (o mesmo modelo).
         this._idleSelection = {
             characterId: save.selectedCharacterId,
             accessoryId: save.selectedAccessoryId,
@@ -125,13 +125,13 @@ export class MainMenu {
         btn.type = 'button';
         btn.className = 'select-item' + (selected ? ' selected' : '') + (owned ? '' : ' locked');
         const state = selected ? 'EQUIPADO ✓' : owned ? 'EQUIPAR' : `COMPRAR • ${cost}`;
-        // Prévia em pixel art do milho com a skin/acessório (não emoji).
+        // Prévia 3D do grão com a skin/acessório (não emoji).
         if (preview) {
             const canvas = document.createElement('canvas');
             canvas.width = 64;
             canvas.height = 64;
             canvas.className = 'select-preview';
-            drawCornPreview(canvas, preview.characterId, preview.accessoryId);
+            drawCorn3DPreview(canvas, preview.characterId, preview.accessoryId, 'idle', 0.6);
             btn.appendChild(canvas);
         }
         const nameEl = document.createElement('span');
@@ -212,16 +212,16 @@ export class MainMenu {
         this._msgTimer = setTimeout(() => this._shopMsg.classList.add('hidden'), 4000);
     }
 
-    /** Idle do menu: respiração + piscar (idle0–idle5 a 7 FPS). */
+    /** Idle do menu: o modelo 3D respirando/piscando, contínuo. */
     _drawIdle() {
         const sel = this._idleSelection;
         if (!sel) return;
-        const frame = `idle${this._idleFrame % 6}`;
+        const t = performance.now() / 1000;
         if (this._skinPreview) {
-            drawCornPreview(this._skinPreview, sel.characterId, sel.accessoryId, frame);
+            drawCorn3DPreview(this._skinPreview, sel.characterId, sel.accessoryId, 'idle', t);
         }
         if (this._logoCorn) {
-            drawCornPreview(this._logoCorn, sel.characterId, sel.accessoryId, frame);
+            drawCorn3DPreview(this._logoCorn, sel.characterId, sel.accessoryId, 'idle', t);
         }
     }
 
@@ -229,9 +229,8 @@ export class MainMenu {
         if (this._idleTimer) return;
         this._idleTimer = setInterval(() => {
             if (this._el.style.display === 'none') return;
-            this._idleFrame++;
             this._drawIdle();
-        }, 1000 / 7);
+        }, 1000 / 30);
     }
 
     _hide(cb) {

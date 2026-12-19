@@ -19,16 +19,9 @@ import * as THREE from 'three';
 import { GameState } from '../core/GameManager.js';
 import { getSelectedCharacter, GAME_CONFIG } from '../config/GameConfig.js';
 import { SaveManager } from '../core/SaveManager.js';
-import { applySkin } from './SkinManager.js';
-import { getCornTextures, PIXEL_W, PIXEL_H } from '../sprites/index.js';
+import { CornModel3D } from './CornModel3D.js';
 import { trackCenterX, trackElevationY } from '../world/TrackPath.js';
 import { CharacterAnimator, AnimState } from './CharacterAnimator.js';
-
-// Animação retrô: o movimento é quantizado em passos de 12 fps
-// (estilo SNES) — o ciclo de corrida dá pequenos saltos em vez de
-// interpolar tudo de forma totalmente suave.
-const RETRO_FPS = 12;
-const quantize12 = v => Math.round(v * RETRO_FPS) / RETRO_FPS;
 
 const LANES = [-2, 0, 2];
 const LANE_LERP = 8;    // units/s for lateral smoothing (no chão)
@@ -109,12 +102,11 @@ export class PlayerController {
         this._lastStepIdx = 0;    // último frame de corrida (poeira de passo)
         this._squashTimer = 0;    // squash ao aterrissar / pulo
         this._squashKind = null;  // 'land' | 'jump'
-        this._faceFront = false;  // qual textura o sprite mostra
-        this._frame = 'idle0';    // frame de animação atual (ver _setFrame)
+        this._faceFront = false;  // modelo girado para a câmera (menu/fim)
         this._airTime = 0;        // tempo no ar (fases do salto)
         this._jumped = false;     // saiu do chão pulando (vs queda)
         this._landTimer = 0;      // recuperação de pouso (jump7)
-        this.animator = new CharacterAnimator(frame => this._setFrame(frame));
+        this.animator = new CharacterAnimator(this.model);
         this._deathT = 0;
         // Token da animação de morte: reset() e uma nova morte o
         // incrementam, cancelando qualquer animação anterior que
@@ -153,82 +145,28 @@ export class PlayerController {
     }
 
     _buildMesh() {
-        // RETRÔ (2026-12-07): o milho é um SPRITE PIXEL ART de 16
-        // bits. O personagem é um THREE.Sprite com textura gerada a
-        // partir de MAPAS DE PIXEL ART em texto (src/sprites/: 1 char
-        // = 1 pixel + paleta; ver corn.js) com filtro Nearest — como
-        // nos runners de SNES. O grupo continua sendo o "mesh"
-        // (posição, escala e colisão não mudam nada): o sprite fica
-        // dentro dele, sempre virado para a câmera.
-        //
-        // O milho continua DE COSTAS correndo para frente (+Z), como
-        // na versão anterior: durante a corrida o sprite mostra a
-        // textura 'back' (grãos + tufo da espiga); fora da corrida
-        // (menu, game over, vitória) mostra a 'front' (rosto). A troca
-        // é só a textura — o sprite nunca precisa girar.
+        // GRÃO 3D (2026-12-19): só o personagem é 3D, com
+        // movimentação procedural fluida; o resto do jogo continua
+        // pixel art. O grupo continua sendo o "mesh" (posição e
+        // colisão não mudam): o modelo fica dentro dele, de costas
+        // para a câmera correndo para +Z, e gira para mostrar o
+        // rosto fora da corrida (menu, game over, vitória).
         const group = new THREE.Group();
         group.position.set(LANES[1], 0.6, 0);
-
         const character = getSelectedCharacter();
-        const tex = getCornTextures(character.id, GAME_CONFIG.selectedAccessoryId);
-        const mat = new THREE.SpriteMaterial({
-            map: tex.back,
-            // A textura tem fundo transparente: transparent + alphaTest
-            // descartam os pixels vazios — sem isso o sprite fica
-            // dentro de um retângulo preto (visto na 1ª captura).
-            transparent: true,
-            alphaTest: 0.5,
-        });
-        const sprite = new THREE.Sprite(mat);
-        // Grid 64×64 do redesign. Altura visual de 1,28 m: grão
-        // legível com luvas/tênis, sem dominar a pista; a linha de
-        // base dos frames (pés ~y61) pousa no chão lógico.
-        // Posição/AABB não mudam.
-        sprite.scale.set(1.28 * (PIXEL_W / PIXEL_H), 1.28, 1);
-        sprite.position.y = 0.02;
-        sprite.center.set(0.5, 0.5);
-        group.add(sprite);
-        group.userData.playerSprite = sprite;
-        group.userData.spriteMaterial = mat;
-        group.userData.textures = tex;
+        this.model = new CornModel3D(character.id, GAME_CONFIG.selectedAccessoryId);
+        group.add(this.model.root);
+        group.userData.model = this.model;
         group.userData.characterId = character.id;
         group.userData.accessoryId = GAME_CONFIG.selectedAccessoryId;
-
-        // Skin + acessório salvos (texturas pixel com palette swap).
-        applySkin(group, character.id, GAME_CONFIG.selectedAccessoryId);
-
         return group;
     }
 
-    /** Troca a textura do sprite entre costas (corrida) e rosto (menu/fim). */
+    /** Gira o modelo: costas correndo, rosto fora da corrida. */
     _setFace(front) {
         if (this._faceFront === front) return;
         this._faceFront = front;
-        this._applyTexture();
-    }
-
-    /**
-     * Troca o frame de animação do sprite (corrida 3 frames, salto,
-     * queda, deslize, morte). As texturas vêm dos mapas de pixel art
-     * (src/sprites/) e são cacheadas por (skin, acessório, frame).
-     */
-    _setFrame(frame) {
-        if (this._frame === frame) return;
-        this._frame = frame;
-        this._applyTexture();
-    }
-
-    /** Aplica a textura certa para (vista, frame) atuais. */
-    _applyTexture() {
-        const mat = this.mesh.userData.spriteMaterial;
-        if (!mat) return;
-        const tex = getCornTextures(
-            this.mesh.userData.characterId,
-            this.mesh.userData.accessoryId,
-            this._frame,
-        );
-        this.mesh.userData.textures = tex;
-        mat.map = this._faceFront ? tex.front : tex.back;
+        this.model.root.rotation.y = front ? Math.PI : 0;
     }
 
     /** Reaplica a skin/acessório atualmente selecionados (ex.: após comprar no menu). */
@@ -236,12 +174,11 @@ export class PlayerController {
         const save = SaveManager.load();
         GAME_CONFIG.selectedCharacterId = save.selectedCharacterId;
         GAME_CONFIG.selectedAccessoryId = save.selectedAccessoryId;
-        applySkin(this.mesh, save.selectedCharacterId, save.selectedAccessoryId, this._frame);
-        // Mostra a vista certa para o estado atual (costas correndo,
-        // rosto fora da corrida), forçando a textura — sem depender
-        // de _setFace detectar mudança.
+        this.model.setSkin(save.selectedCharacterId, save.selectedAccessoryId);
+        this.mesh.userData.characterId = save.selectedCharacterId;
+        this.mesh.userData.accessoryId = save.selectedAccessoryId;
         this._faceFront = this.gm.state !== GameState.PLAYING;
-        this._applyTexture();
+        this.model.root.rotation.y = this._faceFront ? Math.PI : 0;
     }
 
     _setupInput() {
@@ -371,11 +308,7 @@ export class PlayerController {
     }
 
     update(dt) {
-        // Rosto para frente, costas para a câmera: durante a corrida
-        // (PLAYING) o sprite mostra as COSTAS (textura 'back'); fora
-        // da corrida (menu, game over, vitória) mostra o ROSTO
-        // (textura 'front'). A troca é só a textura — o sprite nunca
-        // gira, como um sprite de SNES.
+        // Costas para a câmera correndo; rosto fora da corrida.
         this._setFace(this.gm.state !== GameState.PLAYING);
         if (this.gm.state !== GameState.PLAYING) {
             // Menu/vitória: idle de frente (respiração + piscar).
@@ -514,10 +447,13 @@ export class PlayerController {
             animState = (this._jumped && !this._fastFalling)
                 ? AnimState.JUMPING : AnimState.FALLING;
         }
+        // Inclinação do corpo ao trocar de faixa (contínua).
+        const lean = THREE.MathUtils.clamp((this._targetX - this._laneX) * 0.16, -0.34, 0.34);
         this.animator.setState(animState, { slideTotal: SLIDE_TIME });
         this.animator.update(dt, {
             vy: this._vy, airTime: this._airTime,
-            landTimer: this._landTimer, speed,
+            landTimer: this._landTimer, speed, lean,
+            slideP: this._sliding ? 1 - this._slideTimer / SLIDE_TIME : 0,
         });
 
         // Poeirinha de passo: evento a cada ~1/6 do ciclo de
@@ -528,19 +464,9 @@ export class PlayerController {
             this._lastStepIdx = stepIdx;
             if (this._onGround && !this._sliding) this._emit('step', null);
         }
-        const sprite = this.mesh.userData.playerSprite;
-        if (sprite) sprite.position.y = 0.02;
-
-        // Squash & stretch leve de pouso/pulo (os frames já trazem
-        // o squash desenhado; aqui é só um reforço curto).
-        if (this._squashTimer > 0) {
-            this._squashTimer -= dt;
-            if (this._squashKind === 'land') this.mesh.scale.set(1.12, 0.86, 1);
-            else this.mesh.scale.set(0.92, 1.1, 1);
-            if (this._squashTimer <= 0) this.mesh.scale.set(1, 1, 1);
-        } else if (!this._sliding) {
-            this.mesh.scale.set(1, 1, 1);
-        }
+        // Squash & stretch é do animador procedural (pose contínua);
+        // o timer antigo só marca a janela, sem escalar o grupo.
+        if (this._squashTimer > 0) this._squashTimer -= dt;
 
         // Transformação pista → mundo: o grão acompanha a curva e o
         // morro do traçado. Como obstáculos/moedas na mesma distância
@@ -565,12 +491,6 @@ export class PlayerController {
             this._shadow.material.opacity = Math.max(0.12, 0.35 - h * 0.13);
         }
 
-        // Inclinação do corpo ao trocar de faixa (rotação do sprite
-        // no plano da tela, em degraus de ~3°).
-        const lean = THREE.MathUtils.clamp((this._targetX - this._laneX) * -0.14, -0.3, 0.3);
-        if (this.mesh.userData.spriteMaterial) {
-            this.mesh.userData.spriteMaterial.rotation = Math.round(lean / 0.05) * 0.05;
-        }
     }
 
     /**
@@ -623,43 +543,28 @@ export class PlayerController {
         this._supportType = null;
         this._squashTimer = 0;
         this._squashKind = null;
-        this._frame = 'run0';
         this._deathT = 0;
         this.mesh.position.set(LANES[1], 0.6, 0);
         this.mesh.scale.set(1, 1, 1);
         this.mesh.rotation.set(0, 0, 0);
         this.mesh.visible = true;
-        const mat = this.mesh.userData.spriteMaterial;
-        if (mat) {
-            mat.rotation = 0;
-            mat.opacity = 1;
-            mat.transparent = true;
-            mat.alphaTest = 0.5;
-            if (mat.color) mat.color.set(0xffffff);
-        }
-        const sprite = this.mesh.userData.playerSprite;
-        if (sprite) {
-            sprite.visible = true;
-            sprite.position.set(0, 0.02, 0);
-            sprite.scale.set(1.28 * (PIXEL_W / PIXEL_H), 1.28, 1);
-            sprite.center.set(0.5, 0.5);
-        }
+        this.model.root.visible = true;
+        this.model.root.rotation.set(0, 0, 0);
+        this.model.setOpacity(1);
         if (this._shadow) {
             this._shadow.visible = true;
             this._shadow.position.set(LANES[1], 0.04, 0);
             this._shadow.scale.set(1, 0.55, 1);
             this._shadow.material.opacity = 0.35;
         }
-        // Frame/vista de corrida aplicados de verdade (sem depender
-        // de _setFace/_setFrame detectarem mudança): o reset é
-        // completo e idempotente, venha o sprite do estado que for.
+        // Pose/vista de corrida aplicadas de verdade: o reset é
+        // completo e idempotente, venha o modelo do estado que for.
         this._airTime = 0;
         this._jumped = false;
         this._landTimer = 0;
         this.animator.reset();
-        this._frame = 'run0';
         this._faceFront = false;
-        this._applyTexture();
+        this.model.root.rotation.y = 0;
     }
 
     /**
@@ -692,20 +597,11 @@ export class PlayerController {
         this.mesh.scale.set(1, 1, 1);
         this.mesh.rotation.set(0, 0, 0);
         this.mesh.visible = true;
-        const mat = this.mesh.userData.spriteMaterial;
-        if (mat) {
-            mat.rotation = 0;
-            mat.opacity = 1;
-            mat.transparent = true;
-            mat.alphaTest = 0.5;
-            if (mat.color) mat.color.set(0xffffff);
-        }
-        const sprite = this.mesh.userData.playerSprite;
-        if (sprite) sprite.visible = true;
+        this.model.root.visible = true;
+        this.model.root.rotation.set(0, 0, 0);
+        this.model.setOpacity(1);
         this.animator.reset();
-        this._frame = 'run0';
         this._faceFront = false;
-        this._applyTexture();
     }
 
     /**
@@ -719,8 +615,7 @@ export class PlayerController {
     playDeathAnimation(type = 'squish') {
         const animId = ++this._deathAnimId;
         return new Promise(resolve => {
-            const mat = this.mesh.userData.spriteMaterial;
-            if (mat) { mat.transparent = true; mat.opacity = 1; mat.rotation = 0; }
+            this.model.setOpacity(1);
             this.mesh.scale.set(1, 1, 1);
             this._setFace(true);
             this.animator.setState(AnimState.DAMAGED, { force: true });
@@ -736,15 +631,15 @@ export class PlayerController {
                 last = now;
                 this.animator.update(dt, {});
                 const t = this.animator._time;
-                if (phase === 'hurt' && t >= 5 / 12) {
+                if (phase === 'hurt' && t >= 0.42) {
                     phase = 'dead';
                     this.animator.setState(AnimState.DEAD, { force: true });
                 } else if (phase === 'dead') {
                     // Some só no rabo da animação, depois do achatamento.
-                    if (mat && t > 0.55) {
-                        mat.opacity = Math.max(0, 1 - (t - 0.55) * 2.4);
+                    if (t > 0.85) {
+                        this.model.setOpacity(Math.max(0, 1 - (t - 0.85) * 2.4));
                     }
-                    if (t >= 8 / 12 + 0.25) { resolve(); return; }
+                    if (t >= 1.25) { resolve(); return; }
                 }
                 requestAnimationFrame(anim);
             };

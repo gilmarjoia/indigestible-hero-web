@@ -1,10 +1,7 @@
 /**
- * PixelArt.js — SHIM de compatibilidade (migração pixel art, 2026-12-07)
+ * PixelArt.js — SHIM de compatibilidade
  *
- * A arte do milho deixou de ser desenhada com rects em runtime e passou
- * a ser DADOS de pixel art em texto (src/sprites/*.js: mapas de strings
- * + paletas). A API pública continua a mesma — este arquivo só
- * re-exporta a nova implementação (src/sprites/index.js) para não
- * quebrar os imports existentes (PlayerController, SkinManager, MainMenu).
+ * O personagem virou modelo 3D (2026-12-19); a prévia antiga em
+ * pixel art foi substituída pela renderização do próprio modelo.
  */
-export { getCornTextures, drawCornPreview, drawCorn, PIXEL_W, PIXEL_H, CORN_FRAMES } from '../sprites/index.js';
+export { drawCorn3DPreview as drawCornPreview } from './CornPreview.js';
