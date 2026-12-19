@@ -329,6 +329,12 @@ export class PlayerController {
             this.mesh.scale.set(1, 0.45, 1);
             this._heightY = this._groundHeight - 0.3;
             this._emit('slide', null);
+        } else {
+            // Repetir o comando deslizando RENOVA o deslize: quem
+            // abaixa cedo e desliza de novo ao ver a dobra não pode
+            // levantar no meio da passagem porque o segundo swipe
+            // foi ignorado (relato de colisão abaixando, 2026-12-18).
+            this._slideTimer = SLIDE_TIME;
         }
     }
 
@@ -442,8 +448,23 @@ export class PlayerController {
         if (wasAirborne && this._onGround) {
             this._squashTimer = this._fastFalling ? 0.2 : 0.14;
             this._squashKind = 'land';
+            const wasFastFalling = this._fastFalling;
             this._fastFalling = false;
             this._emit('land', null);
+            // Comando de descer no ar fora do Estômago (sem
+            // suporte de plataforma: support é null) pousa JÁ
+            // deslizando: quem manda abaixar durante o salto quer
+            // passar por baixo do que vem de cima, não levantar
+            // no pouso bem na frente da dobra. No Estômago o
+            // pouso continua firme, sem deslizar sozinho (poderia
+            // jogar o jogador para fora da plataforma).
+            if (wasFastFalling && !support && !this._sliding) {
+                this._sliding = true;
+                this._slideTimer = SLIDE_TIME;
+                this.mesh.scale.set(1, 0.45, 1);
+                this._heightY = this._groundHeight - 0.3;
+                this._emit('slide', null);
+            }
         }
 
         // Slide timeout
@@ -490,7 +511,9 @@ export class PlayerController {
             this._squashTimer -= dt;
             if (this._squashKind === 'land') this.mesh.scale.set(1.25, 0.72, 1);
             else this.mesh.scale.set(0.85, 1.2, 1);
-            if (this._squashTimer <= 0) this.mesh.scale.set(1, 1, 1);
+            if (this._squashTimer <= 0) {
+                this.mesh.scale.set(1, this._sliding ? 0.45 : 1, 1);
+            }
         } else if (!this._sliding) {
             // Estica levemente com a velocidade vertical (no ar).
             const squash = 1 + Math.abs(this._vy) * 0.012;
@@ -529,13 +552,32 @@ export class PlayerController {
         }
     }
 
-    /** AABB collision check against a box {x,y,z, hw,hh,hd}. */
+    /**
+     * AABB collision check against a box {x,y,z, hw,hh,hd}.
+     *
+     * A comparação é em COORDENADAS DE PISTA, não de mundo:
+     * jogador e obstáculo estão em z diferentes durante a janela
+     * de colisão (±0,8 m) e o traçado curva/sobe entre os dois —
+     * comparar o y de mundo fazia o morro "levantar" o jogador
+     * contra o obstáculo. Era a causa raiz do relato "mesmo
+     * abaixando tá acontecendo colisão" na dobra do Esôfago
+     * (2026-12-18): margem de 0,05 m no plano, mas descendo o
+     * morro (inclinação até 0,25 m/m) o chão do jogador fica até
+     * 0,20 m acima do chão do obstáculo na borda da janela —
+     * colidia deslizando, antes de qualquer contato visual.
+     * Subtraindo centro/elevação da pista em cada z, sobra a
+     * altura/faixa lógica, que é onde as regras foram desenhadas
+     * (ver TrackPath: a lógica sempre foi em coordenadas de
+     * pista; só a colisão comparava mundo com mundo).
+     */
     collidesAABB(box) {
         const p = this.mesh.position;
         const hh = this._sliding ? 0.25 : this._halfH;
+        const dx = (p.x - trackCenterX(p.z)) - (box.x - trackCenterX(box.z));
+        const dy = (p.y - trackElevationY(p.z)) - (box.y - trackElevationY(box.z));
         return (
-            Math.abs(p.x - box.x) < (this._halfW + box.hw) &&
-            Math.abs(p.y - box.y) < (hh + box.hh) &&
+            Math.abs(dx) < (this._halfW + box.hw) &&
+            Math.abs(dy) < (hh + box.hh) &&
             Math.abs(p.z - box.z) < (this._halfD + box.hd)
         );
     }

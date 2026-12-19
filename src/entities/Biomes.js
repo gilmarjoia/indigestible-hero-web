@@ -125,6 +125,9 @@ class ToothObstacle {
         this._baseScaleY = this.mesh.scale.y;
         this._variant = 'tooth';
         this.aabb = { x: 0, y: 0, z: 0, hw: 0.4, hh: 0.7, hd: 0.4 };
+        // Deslocamento vertical do centro do AABB vs mesh: só a
+        // dobra do Esôfago usa (ver _applyVariant).
+        this._aabbDy = 0;
         this._biome = null;
         this._baseX = 0;
         // Sombra de aviso no chão da língua.
@@ -170,21 +173,31 @@ class ToothObstacle {
             // não vira cortina gigante ao passar pela câmera.
             // alphaTest baixo permite desvanecer ao passar o jogador
             // (ver update); só visual: AABB e altura lógica intactos.
-            // Ponta a 0,66 m do chão (legibilidade 2026-12-17):
-            // antes o sprite descia até 0,30 m e o vão de deslizar
-            // era invisível — parecia parede. Agora o vão livre
-            // embaixo da ponta pálida lê de longe. AABB intacto
-            // (fundo do AABB a 0,60 m, logo abaixo da ponta).
+            // Ponta visual a 0,79 m do chão (centro do sprite a
+            // 1,30 m, âncora a 8% da base de 6,4 m: 1,30 − 0,512).
+            // CORREÇÃO DE COLISÃO (2026-12-18, relato do usuário:
+            // "mesmo abaixando tá acontecendo colisão"): o fundo do
+            // AABB ficava a 0,60 m — 0,19 m ABAIXO da ponta que o
+            // jogador vê — e o topo do grão deslizando é 0,55 m:
+            // margem de só 0,05 m no plano, que a inclinação do
+            // morro comia inteira (ver collidesAABB). Agora o fundo
+            // do AABB é a própria ponta visual (0,79 m, topo
+            // mantido a 2,00 m): margem de 0,24 m deslizando, e em
+            // pé (topo 1,10 m) ou pulando continua colidindo.
             this.mesh.center.set(0.5, 0.08);
             this.mesh.scale.set(2.0, 6.4, 1);
             this.mesh.material.alphaTest = 0.02;
             this.mesh.material.opacity = 1;
+            this.aabb.hh = 0.605;
+            this._aabbDy = 0.095;
         } else {
             this.mesh.material.map = getBocaSceneTexture('obstacleTooth');
             this.mesh.center.set(0.5, 0.5);
             this.mesh.scale.set(this._baseScaleX, this._baseScaleY, 1);
             this.mesh.material.alphaTest = 0.5;
             this.mesh.material.opacity = 1;
+            this.aabb.hh = 0.7;
+            this._aabbDy = 0;
         }
         this._shadow.visible = biome === 'boca' || biome === 'esofago';
         this._gapLight.visible = biome === 'esofago';
@@ -300,7 +313,7 @@ class ToothObstacle {
     }
     _sync() {
         this.aabb.x = this.mesh.position.x;
-        this.aabb.y = this.mesh.position.y;
+        this.aabb.y = this.mesh.position.y + this._aabbDy;
         this.aabb.z = this.mesh.position.z;
     }
 }
