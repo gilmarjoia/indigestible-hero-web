@@ -21,6 +21,7 @@ import { FLOOR_TILE, WALL_TILE, BOCA_FLOOR_TILE, BOCA_WALL_TILE, BIOME_TILE_PALE
 import { BOCA_SCENE_MAPS, BOCA_SCENE_REPEAT } from './bocaScene.js';
 import { ESOFAGO_SCENE_MAPS, ESOFAGO_SCENE_REPEAT } from './esofagoScene.js';
 import { ESTOMAGO_SCENE_MAPS, ESTOMAGO_SCENE_REPEAT } from './estomagoScene.js';
+import { DELGADO_SCENE_MAPS, DELGADO_SCENE_REPEAT } from './delgadoScene.js';
 
 export const PIXEL_W = CORN_W;
 export const PIXEL_H = CORN_H;
@@ -169,6 +170,26 @@ export function getEstomagoSceneTexture(name) {
         }));
     }
     return _estomagoSceneTexCache.get(name);
+}
+
+// ─── Cenário do Intestino Delgado (bioma 04, 2026-12-19) ────
+const _delgadoSceneTexCache = new Map();
+
+/**
+ * Textura de um elemento do cenário do Intestino Delgado (parede
+ * do cânion de vilosidades, pista orgânica, aglomerados de
+ * vilosidades-obstáculo, setas de descida, vírus decorativo —
+ * ver delgadoScene.js). Mapas gerados em dados de texto,
+ * NearestFilter como todo o resto.
+ */
+export function getDelgadoSceneTexture(name) {
+    if (!_delgadoSceneTexCache.has(name)) {
+        const def = DELGADO_SCENE_MAPS[name];
+        _delgadoSceneTexCache.set(name, _textureFromMap(def, {
+            repeat: !!DELGADO_SCENE_REPEAT[name],
+        }));
+    }
+    return _delgadoSceneTexCache.get(name);
 }
 
 // ─── Sprites THREE ──────────────────────────────────────────

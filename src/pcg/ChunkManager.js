@@ -196,11 +196,25 @@ export class ChunkManager {
         // do Estômago (acidJet/foodDebris/barrier) ficam ativos.
         const inEstomago = this._gm.biome === 'estomago';
         const ESTOMAGO_TYPES = ['acidJet', 'foodDebris', 'barrier'];
+        // Intestino Delgado: aglomerados de vilosidades, detritos
+        // caindo e moedas são do módulo do bioma (layout com
+        // pousos de queda garantidos) — obstáculos/moedas dos
+        // chunks somem aqui, como no Estômago. E já na pré-
+        // ativação da transição, nada de chunk aparece além da
+        // fronteira (gêiser do Estômago vazando pela passagem).
+        const inDelgado = this._gm.biome === 'intestino_delgado';
+        // Só na aproximação (ainda no Estômago): depois da saída
+        // do Delgado a fronteira de entrada ficou para trás e não
+        // pode esconder os obstáculos do bioma seguinte.
+        const delgadoBoundary = context.delgado?.active && inEstomago
+            ? context.delgado.boundaryZ : Infinity;
 
         // Coin / obstacle update + collision
         this._coinPool.forEachActive(coin => {
-            coin.mesh.visible = !inEstomago;
-            if (inEstomago) {
+            const moduleCoinZone = inEstomago || inDelgado
+                || coin.mesh.position.z >= delgadoBoundary;
+            coin.mesh.visible = !moduleCoinZone;
+            if (moduleCoinZone) {
                 // Recicla sem contar como perdida (não era coletável).
                 if (coin.mesh.position.z < playerZ - 3) {
                     this._coinPool.release(coin);
@@ -231,6 +245,17 @@ export class ChunkManager {
                 if (obs._safeCleared) {
                     // Removido pela janela de segurança da transição:
                     // invisível, sem colisão, recicla atrás.
+                    obs.mesh.visible = false;
+                    if (obs.mesh.position.z < playerZ - SPAWN_BEHIND) {
+                        pool.release(obs);
+                        obs.deactivate();
+                    }
+                    return;
+                }
+                if (inDelgado
+                    || obs.mesh.position.z >= delgadoBoundary) {
+                    // Delgado: hazards são do módulo; resíduo de
+                    // chunk invisível e sem colisão (recicla atrás).
                     obs.mesh.visible = false;
                     if (obs.mesh.position.z < playerZ - SPAWN_BEHIND) {
                         pool.release(obs);

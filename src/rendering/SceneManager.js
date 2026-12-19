@@ -25,6 +25,7 @@ import { getTileTexture } from '../sprites/index.js';
 import { BocaModule } from '../biomes/BocaModule.js';
 import { EsofagoModule } from '../biomes/EsofagoModule.js';
 import { EstomagoModule } from '../biomes/EstomagoModule.js';
+import { DelgadoModule } from '../biomes/DelgadoModule.js';
 import {
     trackCenterX, trackElevationY, trackHeading, trackCurvature,
 } from '../world/TrackPath.js';
@@ -121,6 +122,9 @@ export class SceneManager {
         // Módulo independente do bioma Estômago (câmara + lago de
         // ácido + plataformas flutuantes). Ativado só no Estômago.
         this.estomagoModule = new EstomagoModule(this.scene);
+        // Módulo independente do bioma Intestino Delgado (cânion
+        // de vilosidades, descidas e quedas). Ativado só nele.
+        this.delgadoModule = new DelgadoModule(this.scene);
         this._applyCameraAspect(this.camera.aspect);
 
         // Transição suave entre fases: o próximo bioma é
@@ -599,6 +603,8 @@ trackElevationY(pz) + 2.05 + camLift
             this.esofagoModule.update(playerZ, dt, speed);
         } else if (biome === 'estomago') {
             this.estomagoModule.update(playerZ, dt, speed);
+        } else if (biome === 'intestino_delgado') {
+            this.delgadoModule.update(playerZ, dt, speed);
         } else {
             // Chão genérico deformado pelo traçado (curva + morro);
             // o tile de pixel rola com a distância para o padrão
@@ -785,7 +791,9 @@ trackElevationY(pz) + 2.05 + camLift
     //  4. _finishTransition() desfaz clipping/passagem e desliga
     //     o bioma anterior. Geometria real do mundo o tempo todo:
     //     nada preso à câmera, sem shader de fluxo, sem caleidoscópio.
-    static OWN_SCENE = new Set(['boca', 'esofago', 'estomago']);
+    static OWN_SCENE = new Set([
+        'boca', 'esofago', 'estomago', 'intestino_delgado',
+    ]);
     static TRANSITION_BEFORE = 34; // m de aproximação interpolando
     static TRANSITION_AFTER = 20;  // m depois da fronteira até fechar
 
@@ -808,7 +816,11 @@ trackElevationY(pz) + 2.05 + camLift
             hemi: new THREE.Color(colors.ambient),
             ambient: cfg.lightLevel ? cfg.lightLevel * 0.22 : 0.3,
             exit: biome === 'saida' ? 60 : 0,
-            camLift: biome === 'estomago' ? 0.95 : 0,
+            // Estômago: câmera alta p/ ver plataformas/ácido.
+            // Delgado: câmera um pouco baixa p/ o jogador seguir
+            // no quadro nas descidas/vales do perfil da fase.
+            camLift: biome === 'estomago' ? 0.95
+                : (biome === 'intestino_delgado' ? -0.55 : 0),
         };
     }
 
@@ -836,7 +848,7 @@ trackElevationY(pz) + 2.05 + camLift
     /** Lift de câmera do bioma, interpolado na transição. */
     _biomeCamLift(playerZ) {
         if (!this._transition) {
-            return this._currentBiome === 'estomago' ? 0.95 : 0;
+            return this._atmosphere(this._currentBiome).camLift;
         }
         const a = this._atmosphere(this._transition.from).camLift;
         const b = this._atmosphere(this._transition.to).camLift;
@@ -1059,6 +1071,7 @@ trackElevationY(pz) + 2.05 + camLift
         if (biome === 'boca') return [this.bocaModule.group];
         if (biome === 'esofago') return [this.esofagoModule.group];
         if (biome === 'estomago') return [this.estomagoModule.group];
+        if (biome === 'intestino_delgado') return [this.delgadoModule.group];
         return [
             this.tunnel, this.track, this.rings, this.papillae,
             this.particles, this._decorGroups[biome],
@@ -1125,10 +1138,21 @@ trackElevationY(pz) + 2.05 + camLift
         if (from === 'estomago') {
             this.estomagoModule.setActive(true, playerZ);
         }
+        if (from === 'intestino_delgado') {
+            this.delgadoModule.setActive(true, playerZ);
+            // Perfil de chão volta a 0 antes da saída.
+            this.delgadoModule.setExit(boundaryZ);
+        }
         if (toBiome === 'boca') this.bocaModule.setActive(true, playerZ);
         if (toBiome === 'esofago') this.esofagoModule.setActive(true, playerZ);
         if (toBiome === 'estomago') {
             this.estomagoModule.setActive(true, boundaryZ, { mechanics: false });
+        }
+        if (toBiome === 'intestino_delgado') {
+            // Só visual antes da fronteira; mecânica (perfil de
+            // chão/colisão) liga ao cruzar, como no Estômago.
+            this.delgadoModule.setActive(
+                true, boundaryZ, { mechanics: false });
         }
         // Cenário genérico visível se algum lado é genérico; tile
         // do destino já aplicado quando ele é o lado genérico
@@ -1223,7 +1247,8 @@ trackElevationY(pz) + 2.05 + camLift
         const isBoca = biome === 'boca';
         const isEsofago = biome === 'esofago';
         const isEstomago = biome === 'estomago';
-        const generic = !isBoca && !isEsofago && !isEstomago;
+        const isDelgado = biome === 'intestino_delgado';
+        const generic = !isBoca && !isEsofago && !isEstomago && !isDelgado;
         if (this.tunnel) this.tunnel.visible = generic;
         if (this.track) this.track.visible = generic;
         if (this.rings) this.rings.visible = generic;
@@ -1234,6 +1259,7 @@ trackElevationY(pz) + 2.05 + camLift
         this.bocaModule?.setActive(isBoca, this._playerZ);
         this.esofagoModule?.setActive(isEsofago, this._playerZ);
         this.estomagoModule?.setActive(isEstomago, this._playerZ);
+        this.delgadoModule?.setActive(isDelgado, this._playerZ);
         for (const [id, g] of Object.entries(this._decorGroups)) {
             g.visible = id === biome && !this._isOwnScene(id);
         }
@@ -1258,6 +1284,12 @@ trackElevationY(pz) + 2.05 + camLift
             }
             if (tr.from === 'estomago') {
                 this.estomagoModule.setMechanicsActive(false);
+            }
+            if (biome === 'intestino_delgado') {
+                this.delgadoModule.setMechanicsActive(true);
+            }
+            if (tr.from === 'intestino_delgado') {
+                this.delgadoModule.setMechanicsActive(false);
             }
             // Genérico→genérico: tile troca na fronteira, sob a
             // passagem orgânica.

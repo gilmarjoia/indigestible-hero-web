@@ -61,9 +61,27 @@ async function init() {
         effects.splash(pos, 'drop', 14, 1.4);
         gm.onPlayerDead();
     };
-    player.groundProvider = (laneX, z) => (
-        estomago.active ? estomago.supportAt(laneX, z) : null
-    );
+    // Intestino Delgado: perfil de chão da fase (descidas e
+    // quedas) vira o suporte do jogador; moedas/aglomerados do
+    // módulo contam/matem como os sistemas existentes.
+    const delgado = scn.delgadoModule;
+    delgado.playerRef = player;
+    delgado.isPlaying = () => gm.state === GameState.PLAYING;
+    delgado.onCoin = (coin) => {
+        gm.vars.addCoin();
+        audio.playSFX('coin');
+        effects.coinCollect(player.position);
+    };
+    delgado.onDeath = () => gm.onPlayerDead();
+    player.groundProvider = (laneX, z) => {
+        if (estomago.active && estomago.mechanicsActive) {
+            return estomago.supportAt(laneX, z);
+        }
+        if (delgado.active && delgado.mechanicsActive) {
+            return delgado.supportAt(laneX, z);
+        }
+        return null;
+    };
 
     // 4. UI
     const hud = new HUD(gm);
@@ -197,7 +215,7 @@ async function init() {
     gm.on('playerDead', () => effects.deathBurst(player.position));
 
     // Contexto reutilizado dos obstáculos dinâmicos (sem alocação/frame).
-    const obstacleContext = { dt: 0, time: 0, biome: 'boca', chew: null, playerZ: 0, squeeze: null, estomago: scn.estomagoModule };
+    const obstacleContext = { dt: 0, time: 0, biome: 'boca', chew: null, playerZ: 0, squeeze: null, estomago: scn.estomagoModule, delgado: scn.delgadoModule };
 
     // 6. Registration with Loop
     loop.register({

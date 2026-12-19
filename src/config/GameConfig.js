@@ -204,7 +204,9 @@ export const GAME_CONFIG = {
             ringColor: 0xF080B0,
             lightLevel: 1.25,
             durationSeconds: 35,
-            description: 'Labirinto de vilosidades!',
+            // Dica ensina a mecânica (spec 2026-12-19): desviar
+            // das vilosidades e antecipar a queda anunciada.
+            description: 'Desvie das vilosidades! Prepare-se para a queda!',
             obstacleTypes: ['villus', 'foodDebris'],
         },
         intestino_grosso: {
