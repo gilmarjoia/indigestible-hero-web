@@ -168,7 +168,7 @@ export const GAME_CONFIG = {
             ringColor: 0xF0566E,
             lightLevel: 1.3,
             durationSeconds: 20,
-            description: 'Desvie dos dentes e da língua!',
+            description: 'Abaixe na onda! Pule a poça!',
             obstacleTypes: ['tooth', 'tongue', 'muscleWave'],
         },
         esofago: {

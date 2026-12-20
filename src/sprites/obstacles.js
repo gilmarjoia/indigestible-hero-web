@@ -369,42 +369,44 @@ const SUGAR_PILE = [
     '.KKKKKKKKKKKKKKKKKKKKKKKKKKKKKK.',
 ];
 
-/** Poça de saliva (brilhante, com gota caindo — pula por cima). Boca. */
+/** Poça de saliva (monte respingando — pula por cima; topo
+ *  desenhado = topo do AABB, ver Biomes.js). Boca/Esôfago. */
 const SALIVA_PUDDLE = [
     '................................',
-    '...............KK...............',
-    '..............KWCK..............',
-    '..............KWCK..............',
-    '..............KWCK..............',
-    '..............KWCK..............',
-    '...............KK...............',
     '................................',
     '................................',
     '................................',
-    '............KKKKKKKK............',
-    '.....KKKKKKKCCCCCCCCKKKKKKK.....',
-    '..KKKCWWWWWWWWWCCCCCCCCCCCCKKK..',
-    '.KCCCCCWWWWWWWCCCCCCCCWWWCCCCCK.',
-    '.KCCCCCCCCCCCCCCCCCCWWWWWWWCCCK.',
+    '.....KK......KKKKKK......KK.....',
+    '....KCCK....KCCCCCCK....KCCK....',
+    '...KCCCCK..KCCWWCCCCK..KCCCCK...',
+    '..KCCCCCCKKCCWWWWCCCCKKCCCCCCK..',
+    '.KccccccccccWWWWWWccccccccccccK.',
+    '.KccWWccccccccccccccccccWWccccK.',
+    'KccWWWWccccccccccccccccWWWWccccK',
+    'KccccccccccccccccccccccccccccccK',
+    'KBBccccccccccccccccccccccccccccK',
+    'KBBbbbbbbbbbbbbbbbbbbbbbbbbbbbbK',
+    '.KbbbbbbbbbbbbbbbbbbbbbbbbbbbbK.',
     '..KKKKKKKKKKKKKKKKKKKKKKKKKKKK..',
 ];
 
-/** Onda de água/saliva (espuma branca — desliza por baixo). Boca. */
+/** Onda de água/saliva (espuma branca — desliza por baixo;
+ *  borda inferior desenhada = fundo do AABB). Boca. */
 const WATER_WAVE = [
     '................................................',
     '................................................',
     '................................................',
     '................................................',
-    '..........KKKK...........KKKK...........KKKK....',
-    '.........KWWWWK........KKWWWWK........KKWWWWK...',
-    'K......KKWCCCWWK......KWWCCCWWK......KWWCCCWWK..',
-    'KK....KWWCCCCCWWK....KWWCCCCCWWK....KWWCCCCCWWK.',
-    'KWKKKKWWCCCCWWWWWKKKKWWCCCCCCCCWKKKKWWCCCCCCCWWK',
-    'KCWWWWWCCWWWWWWWWWWWWWCCCCCCCCCCWWWWWCCCCCCCCCCK',
-    'KCCCWCCCCCCCWWWWWCWWCCCCCCCCCCCCCWWCCCCCCCCCCCCK',
-    'KCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCK',
-    'KccccccccccccccccccccccccccccccccccccccccccccccK',
-    'KccccccccccccccccccccccccccccccccccccccccccccccK',
+    '......KKK............KKK............KKK.........',
+    '.....KWWWK..........KWWWK..........KWWWK........',
+    '....KWCCCWK........KWCCCWK........KWCCCWK.......',
+    'KWCCCCCCWKKKKKWCCCCCCWKKKKKWCCCCCCWKKKKKWCCCCCCK',
+    'KCCBBBBBBBBBBBBCCBBBBBBBBBBBBCCBBBBBBBBBBBBCCBBK',
+    'KBCCBBBbbBBBBCCBBBbbBBBBCCBBBbbBBBBCCBBBbbBBBBCK',
+    'KBBCCBBbbBBCBBCCBBbbBBCBBCCBBbbBBCBBCCBBbbBBCBBK',
+    'KBBBCCBbbBBBBBBCCBbbBBBBBBCCBbbBBBBBBCCBbbBBBBBK',
+    'KbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbK',
+    'KbbCCbbbbbbbbCCbbbbbbbbCCbbbbbbbbCCbbbbbbbbCCbbK',
     'KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK',
     '................................................',
 ];
@@ -463,7 +465,7 @@ const COIN = [
 
 export const OBSTACLES = {
     tooth: { w: 32, h: 36, rows: TOOTH, spriteW: 1.38, spriteH: 1.52, centerY: 1.3 },
-    tongue: { w: 32, h: 14, rows: TONGUE, spriteW: 1.75, spriteH: 0.77, centerY: 0.3 },
+    tongue: { w: 32, h: 14, rows: TONGUE, spriteW: 1.75, spriteH: 0.6, centerY: 0.3 },
     muscleWave: { w: 48, h: 16, rows: WAVE, spriteW: 3.4, spriteH: 1.15, centerY: 1.5 },
     acidJet: { w: 16, h: 32, rows: ACID_JET, spriteW: 0.8, spriteH: 1.9, centerY: 1.0 },
     foodDebris: { w: 16, h: 16, rows: FOOD_DEBRIS, spriteW: 0.95, spriteH: 0.95, centerY: 0.5 },
@@ -474,10 +476,10 @@ export const OBSTACLES = {
     barrier: { w: 32, h: 16, rows: BARRIER, spriteW: 1.7, spriteH: 0.85, centerY: 0.35 },
     // Variantes temáticas da Boca (mesmos AABBs dos slots originais —
     // ver o mapeamento em Biomes.js e no CHANGES.md do refinamento).
-    foodPile: { w: 32, h: 16, rows: FOOD_PILE, spriteW: 1.6, spriteH: 0.8, centerY: 0.3 },
-    sugarPile: { w: 32, h: 16, rows: SUGAR_PILE, spriteW: 1.55, spriteH: 0.82, centerY: 0.3 },
-    salivaPuddle: { w: 32, h: 16, rows: SALIVA_PUDDLE, spriteW: 1.75, spriteH: 0.72, centerY: 0.3 },
-    waterWave: { w: 48, h: 16, rows: WATER_WAVE, spriteW: 3.4, spriteH: 1.15, centerY: 1.5 },
+    foodPile: { w: 32, h: 16, rows: FOOD_PILE, spriteW: 1.6, spriteH: 0.8, centerY: 0.4 },
+    sugarPile: { w: 32, h: 16, rows: SUGAR_PILE, spriteW: 1.55, spriteH: 0.64, centerY: 0.32 },
+    salivaPuddle: { w: 32, h: 16, rows: SALIVA_PUDDLE, spriteW: 2.0, spriteH: 0.8, centerY: 0.4 },
+    waterWave: { w: 48, h: 16, rows: WATER_WAVE, spriteW: 3.4, spriteH: 1.76, centerY: 1.56 },
     salivaDrop: { w: 16, h: 24, rows: SALIVA_DROP, spriteW: 0.5, spriteH: 0.75, centerY: 2.0 },
     generic: { w: 16, h: 16, rows: ROCK, spriteW: 0.9, spriteH: 0.9, centerY: 0.6 },
 };

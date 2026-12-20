@@ -253,6 +253,17 @@ class ToothObstacle {
                 6.4 * (1 - near * 0.26),
                 1,
             );
+            // ALINHAMENTO VISUAL=COLISÃO (2026-12-20): encolher a
+            // altura com a âncora fixa levantava a ponta visual de
+            // 0,79 m para até 0,92 m, mas o fundo do AABB ficava em
+            // 0,79 m — 0,13 m de colisão invisível bem na hora de
+            // deslizar. Agora o fundo do AABB acompanha a ponta
+            // desenhada (topo mantido a 2,00 m): a margem
+            // deslizando só CRESCE de perto (0,24 → 0,37 m), e em
+            // pé (topo 1,10 m) continua colidindo.
+            const tipY = 1.3 - 0.08 * this.mesh.scale.y;
+            this.aabb.hh = (2.0 - tipY) / 2;
+            this._aabbDy = (tipY + 2.0) / 2 - 1.3;
             // Passou o jogador, desvanece antes de encostar na
             // câmera (5,75 m atrás dele): sem isso o billboard
             // cruza o plano da câmera e vira cortina rosa cobrindo
@@ -323,6 +334,9 @@ class MuscleWaveObstacle {
         // Onda peristáltica: faixa azul viva ondulada (arte conceitual).
         this.mesh = _makeSprite('muscleWave');
         this.aabb = { x: 0, y: 0, z: 0, hw: 1.5, hh: 0.4, hd: 0.4 };
+        // Deslocamento vertical do centro do AABB vs mesh: a onda
+        // da Boca usa (borda inferior desenhada = fundo do AABB).
+        this._aabbDy = 0;
         this._phase = Math.random() * Math.PI * 2;
         this._biome = null;
         this._baseX = 0;
@@ -350,6 +364,10 @@ class MuscleWaveObstacle {
         const variant = biome === 'boca' ? 'waterWave'
             : biome === 'esofago' ? 'peristalticWave' : 'muscleWave';
         this._variant = variant;
+        // Pool reutilizado entre biomas: extensões voltam ao padrão
+        // de cada variante (a Boca usa hh maior, ver abaixo).
+        this.aabb.hh = 0.4;
+        this._aabbDy = 0;
         if (variant === 'peristalticWave') {
             this.mesh.material.map = getEsofagoSceneTexture('peristalticWave');
             // Escala/centro dinâmicos no update: base sempre
@@ -365,8 +383,34 @@ class MuscleWaveObstacle {
             this.mesh.scale.set(def.spriteW, def.spriteH, 1);
             this.mesh.material.alphaTest = 0.5;
             this.mesh.material.opacity = 1;
+            if (variant === 'waterWave') {
+                // ONDA DE SALIVA DA BOCA = ABAIXAR (2026-12-20).
+                // Antes ela balançava por FRAME (±0,5 m em degraus,
+                // fase aleatória): a altura na chegada dependia do
+                // FPS, no ponto baixo deslizar passava com 0,05 m e
+                // no alto dava para passar em pé — a ação certa
+                // mudava com a fase do balanço. Agora é uma cortina
+                // de saliva pendurada com vão livre legível, nos
+                // moldes da dobra do Esôfago: borda inferior
+                // desenhada = fundo do AABB a 0,79 m na chegada
+                // (margem deslizando de 0,24 m), topo a 2,00 m
+                // (pular para dentro dela continua morrendo; em pé
+                // também). O sprite (linhas ocupadas 4–14 de 16,
+                // escala 1,76) põe a borda inferior 0,77 m abaixo
+                // do centro do mesh e o topo 0,44 m acima: centro
+                // do AABB 0,165 m abaixo do centro do mesh.
+                this.aabb.hh = 0.605;
+                this._aabbDy = -0.165;
+                // alphaTest baixo: desvanece ao passar o jogador
+                // sem virar cortina no plano da câmera.
+                this.mesh.material.alphaTest = 0.02;
+            }
         }
-        this._shadow.visible = variant === 'peristalticWave';
+        // Sombra/corredor no chão: onda do Esôfago (larga e
+        // quente = pular) e onda da Boca (faixa clara = corredor
+        // de passagem por baixo, como a dobra).
+        this._shadow.visible = variant === 'peristalticWave'
+            || variant === 'waterWave';
     }
     activate(pos, ctx = {}) {
         this._biome = ctx.biome ?? null;
@@ -374,7 +418,8 @@ class MuscleWaveObstacle {
         this._applyVariant(this._biome);
         this.mesh.position.copy(pos);
         this._groundY = pos.y - 0.6; // elevação da pista no spawn
-        this.mesh.position.y = this._groundY + 1.5;
+        this.mesh.position.y = this._groundY
+            + (this._variant === 'waterWave' ? 1.79 : 1.5);
         this.mesh.visible = true;
         this.mesh.material.color.setHex(0xffffff);
         this._sync();
@@ -389,7 +434,6 @@ class MuscleWaveObstacle {
             this._biome = ctx.biome;
             this._applyVariant(this._biome);
         }
-        this._phase += 0.025;
         if (this._variant === 'peristalticWave') {
             // LEGIBILIDADE/JUSTIÇA (2026-12-17): o balanço aleatório
             // antigo punha o topo do AABB entre 1,4 e 2,4 m — com o
@@ -403,9 +447,12 @@ class MuscleWaveObstacle {
             const warn = Math.max(0, Math.min(1, 1 - dist / 28));
             const bob = Math.max(-1, Math.min(1, (dist - 18) / 10)) * 0.5;
             this.mesh.position.y = this._groundY + 1.5 + bob;
-            // Visual: base enraizada (-0,20) e crista a 1,80+bob —
-            // silhueta baixa e larga, nunca parede nem pendurada.
-            const vh = 2.0 + bob;
+            // Visual: base enraizada (-0,20) e crista desenhada a
+            // 1,90+bob — o próprio topo do AABB (2026-12-20: antes
+            // a crista desenhava a 1,80+bob e sobravam 0,10 m de
+            // colisão invisível acima dela). Silhueta baixa e
+            // larga, nunca parede nem pendurada.
+            const vh = 2.1 + bob;
             this.mesh.center.set(0.5, (1.7 + bob) / vh);
             this.mesh.scale.set(3.9 * (1 + warn * 0.06), vh, 1);
             // Sombra LARGA e quente no chão (oposta à faixa clara
@@ -421,15 +468,50 @@ class MuscleWaveObstacle {
             const ready = dist < 14 && dist > 0;
             const flash = ready && Math.floor((ctx.time ?? 0) * 6) % 2 === 0;
             this.mesh.material.color.setHex(flash ? 0xFFF0D0 : 0xffffff);
+        } else if (this._variant === 'waterWave') {
+            // DETERMINÍSTICO POR DISTÂNCIA (2026-12-20): a cortina
+            // de saliva desce de longe (fundo a 1,02 m) e assenta
+            // com o fundo a 0,79 m a partir de 10 m do jogador —
+            // mesma altura na chegada em qualquer FPS, velocidade
+            // ou fase de balanço (não há mais balanço por frame).
+            // O baixar é o aviso; o vão final é o da dobra do
+            // Esôfago: deslizar passa com 0,24 m, em pé e pulando
+            // para dentro colide. Desviar de faixa também passa
+            // (hw 1,5 + 0,4 do jogador < 2,0 entre faixas).
+            const dist = this.mesh.position.z
+                - (ctx.playerZ ?? this.mesh.position.z - 30);
+            const tRaw = Math.max(0, Math.min(1, (18 - dist) / 8));
+            const t = tRaw * tRaw * (3 - 2 * tRaw);
+            const bottom = 1.02 - 0.23 * t;
+            this.mesh.position.y = this._groundY + bottom + 0.77;
+            this.mesh.position.x = this._baseX;
+            // Faixa clara no chão = corredor por baixo (mesmo
+            // sinal da dobra; a onda de pular usa sombra quente).
+            const warn = Math.max(0, Math.min(1, 1 - dist / 26));
+            this._shadow.position.set(
+                this._baseX, this._groundY + 0.05, this.mesh.position.z);
+            this._shadow.scale.set(1.55 + warn * 0.35, 0.55 + warn * 0.4, 1);
+            this._shadow.material.color.setHex(0xBFF3FF);
+            const fade = _cameraFade(dist);
+            this.mesh.material.opacity = fade;
+            this.mesh.visible = fade > 0.01;
+            this._shadow.material.opacity = (0.14 + warn * 0.30) * fade;
+            // Espuma pisca clara quando a cortina já assentou
+            // (dist < 10 m): vão final legível antes da ação.
+            const ready = dist < 10 && dist > 0;
+            const flash = ready && Math.floor((ctx.time ?? 0) * 6) % 2 === 0;
+            this.mesh.material.color.setHex(flash ? 0xE8FAFF : 0xffffff);
         } else {
-            // Balanço em degraus (retrô): 5 posições, não seno suave.
+            // Variante genérica (sem chunk atual): balanço em
+            // degraus (retrô), 5 posições, não seno suave.
+            this._phase += 0.025;
             this.mesh.position.y = this._groundY + 1.5 + (Math.round(Math.sin(this._phase) * 4) / 4) * 0.5;
         }
         this._sync();
     }
     _sync() {
         this.aabb.x = this.mesh.position.x;
-        this.aabb.y = this.mesh.position.y;
+        this.aabb.y = this.mesh.position.y + this._aabbDy;
         this.aabb.z = this.mesh.position.z;
     }
 }
@@ -659,6 +741,10 @@ class TongueObstacle {
     constructor(scene) {
         this.mesh = _makeSprite('tongue');
         this.aabb = { x: 0, y: 0, z: 0, hw: 0.8, hh: 0.3, hd: 0.45 };
+        // Centro do AABB fica a 0,30 m do chão (topo a 0,60 m) em
+        // todas as variantes; o mesh sobe/desce por variante para
+        // o topo DESENHADO ser esse topo (ver _applyVariant).
+        this._aabbDy = 0;
         this._variant = 'tongue';
         this._phase = Math.random() * Math.PI * 2;
         scene.add(this.mesh);
@@ -680,6 +766,19 @@ class TongueObstacle {
         this.mesh.material.map = getObstacleTexture(this._variant);
         this._baseScale = { x: def.spriteW, y: def.spriteH };
         this.mesh.scale.set(def.spriteW, def.spriteH, 1);
+        // ALINHAMENTO VISUAL=COLISÃO (2026-12-20): spriteH/centerY
+        // de cada variante põem o corpo desenhado entre 0 e
+        // 0,60 m — antes a poça de saliva desenhava o corpo até
+        // 0,21 m com colisão até 0,60 m (0,39 m invisíveis; a
+        // gota separada mascarava), a comida até 0,50 m (0,10 m
+        // invisíveis) e o açúcar até 0,66 m (visual acima da
+        // colisão). O AABB não muda: centro a 0,30 m, topo a
+        // 0,60 m — pular continua folgado e correr por cima
+        // continua morrendo.
+        this._aabbDy = 0.3 - def.centerY;
+        if (this._groundY !== undefined) {
+            this.mesh.position.y = this._groundY + def.centerY;
+        }
         this.mesh.material.rotation = 0;
         this.mesh.material.color.setHex(
             this._biome === 'esofago' && this._variant === 'salivaPuddle'
@@ -687,10 +786,9 @@ class TongueObstacle {
     }
     activate(pos, ctx = {}) {
         this._biome = ctx.biome ?? null;
-        this._applyVariant(pos);
         this.mesh.position.copy(pos);
         this._groundY = pos.y - 0.6; // elevação da pista no spawn
-        this.mesh.position.y = this._groundY + 0.3;
+        this._applyVariant(pos);
         this.mesh.visible = true;
         this._sync();
     }
@@ -715,7 +813,7 @@ class TongueObstacle {
     }
     _sync() {
         this.aabb.x = this.mesh.position.x;
-        this.aabb.y = this.mesh.position.y;
+        this.aabb.y = this.mesh.position.y + this._aabbDy;
         this.aabb.z = this.mesh.position.z;
     }
 }
