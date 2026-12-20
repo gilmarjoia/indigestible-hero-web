@@ -416,25 +416,135 @@ export class EstomagoModule {
     }
 
     // ─── Plataformas flutuantes ────────────────────────────────
+    /**
+     * Geometria da plataforma em coordenadas LOCAIS normalizadas
+     * (x/z em −1..1, y em −0,5..0,5), subdividida ao longo do
+     * comprimento (24 fileiras) para poder ser DEFORMADA seguindo
+     * a elevação e o centro do traçado (ver _deformPlatform).
+     *
+     * Correção 2026-12-20 (relato do usuário: "pulei em uma
+     * plataforma, mas fiquei dentro dela"): a plataforma era um
+     * cilindro PLANO posicionado na elevação do CENTRO dela,
+     * enquanto o jogador segue a elevação do traçado na posição
+     * DELE. Numa plataforma de ~15–17 m sobre um morro
+     * (inclinação até 0,25 m/m), os pés ficavam até ~1,9 m
+     * ABAIXO do topo visual numa ponta (dentro da plataforma) e
+     * flutuando ~1,8 m acima na outra — 23 das 35 plataformas
+     * afundavam mais de 0,30 m em algum ponto. O topo visual
+     * agora é o topo lógico em todo o comprimento.
+     *
+     * O contorno do topo é uma superelipse (|x|⁴+|z|⁴=1): quase
+     * retangular com cantos arredondados, e o suporte
+     * (supportAt) usa a MESMA equação — antes o suporte era um
+     * retângulo maior que a elipse visual, então nas faixas
+     * laterais o jogador corria apoiado metros além da borda
+     * visível e o pulo saía "de dentro"/depois da plataforma.
+     */
     _platformGeometry() {
-        // Cilindro orgânico irregular: raio ondulado por ângulo,
-        // base afunilada (ilha de tecido sobre o ácido).
-        const geo = new THREE.CylinderGeometry(1, 0.78, 1, 20, 1);
-        const pos = geo.attributes.position;
-        for (let i = 0; i < pos.count; i++) {
-            const x = pos.getX(i);
-            const z = pos.getZ(i);
+        const NZ = 24, NX = 8;
+        const positions = [];
+        const uvs = [];
+        const topIdx = [], sideIdx = [], bottomIdx = [];
+        const wobble = (x, z) => {
             const r = Math.sqrt(x * x + z * z);
-            if (r < 0.01) continue;
+            if (r < 0.01) return 1;
             const ang = Math.atan2(z, x);
-            const wobble = 1 + Math.sin(ang * 3 + 1.2) * 0.07
-                + Math.sin(ang * 5 - 0.6) * 0.05
-                + Math.sin(ang * 8 + 2.4) * 0.03;
-            pos.setX(i, x * wobble);
-            pos.setZ(i, z * wobble);
+            // Ondulação orgânica pequena (≤2%): a borda visual
+            // tem que continuar sendo a borda do suporte.
+            return 1 + Math.sin(ang * 3 + 1.2) * 0.012
+                + Math.sin(ang * 5 - 0.6) * 0.008;
+        };
+        // Grade do topo (superelipse).
+        for (let iz = 0; iz <= NZ; iz++) {
+            const z = -1 + 2 * iz / NZ;
+            const w = Math.pow(Math.max(0, 1 - Math.pow(Math.abs(z), 4)), 0.25);
+            for (let ix = 0; ix <= NX; ix++) {
+                const x = (-1 + 2 * ix / NX) * w;
+                positions.push(x * wobble(x, z), 0.5, z);
+                uvs.push((x + 1) / 2, (z + 1) / 2);
+            }
         }
+        const gridAt = (iz, ix) => iz * (NX + 1) + ix;
+        for (let iz = 0; iz < NZ; iz++) {
+            for (let ix = 0; ix < NX; ix++) {
+                const a = gridAt(iz, ix), b = gridAt(iz, ix + 1);
+                const c = gridAt(iz + 1, ix), d = gridAt(iz + 1, ix + 1);
+                topIdx.push(a, c, b, b, c, d);
+            }
+        }
+        // Contorno do topo, em ordem, para a lateral e a base.
+        const loop = [];
+        for (let ix = 0; ix <= NX; ix++) loop.push(gridAt(0, ix));
+        for (let iz = 1; iz <= NZ; iz++) loop.push(gridAt(iz, NX));
+        for (let ix = NX - 1; ix >= 0; ix--) loop.push(gridAt(NZ, ix));
+        for (let iz = NZ - 1; iz >= 1; iz--) loop.push(gridAt(iz, 0));
+        // Lateral: do contorno do topo até a base afunilada.
+        const sideStart = positions.length / 3;
+        loop.forEach((vi, i) => {
+            const x = positions[vi * 3], z = positions[vi * 3 + 2];
+            positions.push(x, 0.5, z);
+            uvs.push(i / loop.length * 4, 1);
+            positions.push(x * 0.78, -0.5, z * 0.86);
+            uvs.push(i / loop.length * 4, 0);
+        });
+        for (let i = 0; i < loop.length; i++) {
+            const j = (i + 1) % loop.length;
+            const a = sideStart + i * 2, b = sideStart + j * 2;
+            sideIdx.push(a, b, a + 1, b, b + 1, a + 1);
+        }
+        // Base: leque do centro até o contorno afunilado.
+        const bottomCenter = positions.length / 3;
+        positions.push(0, -0.5, 0);
+        uvs.push(0.5, 0.5);
+        const bottomStart = positions.length / 3;
+        loop.forEach(vi => {
+            const x = positions[vi * 3], z = positions[vi * 3 + 2];
+            positions.push(x * 0.78, -0.5, z * 0.86);
+            uvs.push((x + 1) / 2, (z + 1) / 2);
+        });
+        for (let i = 0; i < loop.length; i++) {
+            const j = (i + 1) % loop.length;
+            bottomIdx.push(bottomCenter, bottomStart + j, bottomStart + i);
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute('position',
+            new THREE.Float32BufferAttribute(positions, 3));
+        geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+        geo.setIndex([...sideIdx, ...topIdx, ...bottomIdx]);
+        // Grupos na ordem dos materiais: lateral, tampa, base.
+        geo.addGroup(0, sideIdx.length, 0);
+        geo.addGroup(sideIdx.length, topIdx.length, 1);
+        geo.addGroup(sideIdx.length + topIdx.length, bottomIdx.length, 2);
         geo.computeVertexNormals();
+        geo.userData.base = new Float32Array(positions);
         return geo;
+    }
+
+    /**
+     * Deforma a plataforma para o mundo seguindo o traçado:
+     * cada vértice vai para (centroX(z) + faixa + x·halfW,
+     * elevação(z) + topo + (y−0,5)·espessura, z), com z ao longo
+     * do comprimento dela. O topo visual passa a coincidir com
+     * o topo lógico do suporte em qualquer ponto — pousar é
+     * terminar SOBRE a plataforma, nunca dentro dela, em reta,
+     * curva ou morro. Sem alocação: reusa a base e o atributo.
+     */
+    _deformPlatform(mesh, p, cz, top, shakeX) {
+        const base = mesh.geometry.userData.base;
+        const pos = mesh.geometry.attributes.position;
+        const pcx = this._platformCenterX(p) + shakeX;
+        for (let i = 0; i < pos.count; i++) {
+            const bx = base[i * 3], by = base[i * 3 + 1], bz = base[i * 3 + 2];
+            const wz = cz + bz * p.halfL;
+            pos.setXYZ(i,
+                trackCenterX(wz) + pcx + bx * p.halfW,
+                trackElevationY(wz) + top + (by - 0.5) * PLATFORM_THICKNESS,
+                wz);
+        }
+        pos.needsUpdate = true;
+        mesh.position.set(0, 0, 0);
+        mesh.rotation.set(0, 0, 0);
+        mesh.scale.set(1, 1, 1);
     }
 
     _platformMaterials(kind, transparent = false) {
@@ -467,7 +577,10 @@ export class EstomagoModule {
         };
         this._platformPool = [];
         for (let i = 0; i < 26; i++) {
-            const mesh = new THREE.Mesh(geo, this._platMats.safe);
+            // Geometria própria por mesh: a deformação pelo
+            // traçado escreve vértices em coordenadas de mundo.
+            const mesh = new THREE.Mesh(geo.clone(), this._platMats.safe);
+            mesh.geometry.userData.base = geo.userData.base;
             mesh.name = `estomago-platform-${i}`;
             mesh.frustumCulled = false;
             mesh.visible = false;
@@ -478,7 +591,8 @@ export class EstomagoModule {
         this._vanishPool = [];
         for (let i = 0; i < 8; i++) {
             const mesh = new THREE.Mesh(
-                geo, this._platformMaterials('moving', true));
+                geo.clone(), this._platformMaterials('moving', true));
+            mesh.geometry.userData.base = geo.userData.base;
             mesh.name = `estomago-vanish-platform-${i}`;
             mesh.frustumCulled = false;
             mesh.visible = false;
@@ -535,8 +649,16 @@ export class EstomagoModule {
         const s = z - this._anchorZ;
         let best = null;
         for (const p of this._layout.platforms) {
-            if (Math.abs(s - p.s) > p.halfL + 0.28) continue;
-            if (Math.abs(laneX - this._platformCenterX(p)) > p.halfW + 0.22) continue;
+            // Suporte = superelipse do topo visual (mesma equação
+            // da geometria), com tolerância pequena de borda.
+            // Antes era retângulo (halfL+0,28 × halfW+0,22) sobre
+            // uma elipse visual: nas faixas laterais o apoio
+            // existia metros além da borda que o jogador via.
+            const relS = (s - p.s) / p.halfL;
+            if (Math.abs(relS) > 1.05) continue;
+            const relX = (laneX - this._platformCenterX(p)) / p.halfW;
+            if (Math.abs(relX) > 1.05) continue;
+            if (Math.pow(relX, 4) + Math.pow(relS, 4) > 1.10) continue;
             if (!this._platformSolid(p)) continue;
             const top = this._platformTop(p);
             if (!best || top > best.top) {
@@ -600,13 +722,10 @@ export class EstomagoModule {
             if (p.type === 'collapsing' && p.state === 'warning') {
                 shakeX = Math.sin(this._time * 46 + p.phase) * 0.045;
             }
-            mesh.position.set(
-                trackCenterX(z) + this._platformCenterX(p) + shakeX,
-                trackElevationY(z) + top - PLATFORM_THICKNESS / 2,
-                z,
-            );
-            mesh.rotation.set(0, trackHeading(z), 0);
-            mesh.scale.set(p.halfW, PLATFORM_THICKNESS, p.halfL);
+            // Topo visual = topo lógico ao longo de todo o
+            // comprimento (deformação pelo traçado; ver
+            // _platformGeometry/_deformPlatform).
+            this._deformPlatform(mesh, p, z, top, shakeX);
             mesh.visible = true;
             if (isVanish) {
                 // Pisca de aviso antes de sumir; some de verdade —
@@ -961,7 +1080,23 @@ export class EstomagoModule {
                     p.stateT = 0;
                 }
             } else if (p.state === 'sinking') {
-                p.sink = Math.min(1.6, p.sink + dt * 2.6);
+                // Sob os pés do jogador, o afundamento tem TETO de
+                // 0,55 m: a plataforma desce e pressiona, mas
+                // nunca rebaixa o pulo a ponto de a próxima
+                // plataforma ficar inalcançável nem some sob ele.
+                // Antes afundava a 2,6 m/s sem teto: pousando no
+                // arco natural a 13,83 m/s, chegava-se à borda
+                // 0,91–1,11 m abaixo do topo nominal (pulo
+                // rebaixado, relato do usuário) e o suporte
+                // sumia (sink>1,15) 0,82 s após o toque — antes
+                // da borda para quem pousava cedo. Sem o jogador
+                // em cima, continua afundando até sumir no ácido.
+                const held = playing && player && player.isGrounded
+                    && player.supportId === p.id;
+                const cap = held ? 0.55 : 1.6;
+                if (p.sink < cap) {
+                    p.sink = Math.min(cap, p.sink + dt * 2.2);
+                }
             }
             // Recicla atrás do jogador (prova/repetição limpas).
             if (p.s < playerS - 24 && p.state !== 'idle') {

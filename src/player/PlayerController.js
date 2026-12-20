@@ -82,6 +82,13 @@ export class PlayerController {
         this._slideTimer = 0;
         this._sliding = false;
         this._fastFalling = false; // queda rápida comandada no ar
+        // Coyote time: janela curta para pular logo após sair da
+        // borda de uma plataforma (Estômago/Delgado). Trocar de
+        // faixa cedo encurta o apoio longitudinal (contorno
+        // arredondado) e um frame longo pode consumir a borda
+        // inteira — sem a janela, o comando de pulo na borda
+        // VISÍVEL caía no vazio e o jogador morria sem erro.
+        this._coyoteTimer = 0;
         this._speed = 0;
         // Suporte de plataforma (Estômago): quando definido, o chão
         // deixa de ser fixo em 0,6 e passa a ser consultado por
@@ -236,9 +243,10 @@ export class PlayerController {
     }
 
     _jump() {
-        if (this._onGround && !this._sliding) {
+        if ((this._onGround || this._coyoteTimer > 0) && !this._sliding) {
             this._vy = JUMP_VY;
             this._onGround = false;
+            this._coyoteTimer = 0;
             this._jumped = true;
             this._airTime = 0;
             this._fastFalling = false;
@@ -351,6 +359,7 @@ export class PlayerController {
         else if (!support) this._groundHeight = 0.6;
         const wasAirborne = !this._onGround;
         if (!this._onGround) this._airTime += dt;
+        if (this._coyoteTimer > 0) this._coyoteTimer -= dt;
         if (this._landTimer > 0) this._landTimer -= dt;
         if (!this._onGround) {
             const prevHeight = this._heightY;
@@ -385,6 +394,7 @@ export class PlayerController {
                 || support.height < this._heightY - 0.45) {
                 // Saiu da borda / plataforma desabou: começa a cair.
                 this._onGround = false;
+                this._coyoteTimer = 0.12;
                 this._vy = 0;
                 this._jumped = false;
                 this._airTime = 0;
@@ -543,6 +553,7 @@ export class PlayerController {
         this._supportType = null;
         this._squashTimer = 0;
         this._squashKind = null;
+        this._coyoteTimer = 0;
         this._deathT = 0;
         this.mesh.position.set(LANES[1], 0.6, 0);
         this.mesh.scale.set(1, 1, 1);
@@ -592,6 +603,7 @@ export class PlayerController {
         this._airTime = 0;
         this._squashTimer = 0.18;
         this._squashKind = 'jump';
+        this._coyoteTimer = 0;
         this.mesh.position.set(
             trackCenterX(z) + laneX, trackElevationY(z) + heightY, z);
         this.mesh.scale.set(1, 1, 1);
