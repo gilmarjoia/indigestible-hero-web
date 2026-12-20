@@ -46,20 +46,33 @@ Próxima: ESÔFAGO</div>
   <!-- Tela de entrada: grão 3D em destaque sobre a boca pixel art -->
   <div id="main-menu">
     <div class="menu-scene" aria-hidden="true">
-      <div class="menu-rays"></div>
-      <div class="menu-mouth-top"></div>
-      <div class="menu-teeth menu-teeth-top"></div>
-      <div class="menu-throat"></div>
+      <canvas class="menu-throat" data-boca="throat" width="256" height="512"></canvas>
+      <canvas class="menu-cheek menu-cheek-left" data-boca="cheekLeft" width="144" height="384"></canvas>
+      <canvas class="menu-cheek menu-cheek-right" data-boca="cheekRight" width="144" height="384"></canvas>
+      <canvas class="menu-palate" data-boca="palate" width="256" height="160"></canvas>
+      <div class="menu-teeth menu-teeth-top">
+        <canvas data-boca="upperTooth0" width="64" height="96"></canvas>
+        <canvas data-boca="upperTooth1" width="64" height="96"></canvas>
+        <canvas data-boca="upperTooth2" width="64" height="96"></canvas>
+        <canvas data-boca="upperTooth1" width="64" height="96"></canvas>
+        <canvas data-boca="upperTooth0" width="64" height="96"></canvas>
+        <canvas data-boca="upperTooth2" width="64" height="96"></canvas>
+      </div>
+      <canvas class="menu-saliva saliva-a" data-boca="saliva" width="32" height="48"></canvas>
+      <canvas class="menu-saliva saliva-b" data-boca="saliva" width="32" height="48"></canvas>
       <span class="menu-coin coin-a"></span>
       <span class="menu-coin coin-b"></span>
-      <span class="menu-coin coin-c"></span>
-      <span class="menu-coin coin-d"></span>
       <span class="menu-spark spark-a"></span>
       <span class="menu-spark spark-b"></span>
-      <span class="menu-spark spark-c"></span>
-      <span class="menu-spark spark-d"></span>
-      <div class="menu-tongue"></div>
-      <div class="menu-teeth menu-teeth-bottom"></div>
+      <canvas class="menu-tongue-floor" data-boca="tongue" width="256" height="512"></canvas>
+      <div class="menu-teeth menu-teeth-bottom">
+        <canvas data-boca="lowerTooth0" width="72" height="80"></canvas>
+        <canvas data-boca="lowerTooth1" width="72" height="80"></canvas>
+        <canvas data-boca="lowerTooth2" width="72" height="80"></canvas>
+        <canvas data-boca="lowerTooth3" width="72" height="80"></canvas>
+        <canvas data-boca="lowerTooth1" width="72" height="80"></canvas>
+        <canvas data-boca="lowerTooth0" width="72" height="80"></canvas>
+      </div>
     </div>
 
     <button id="btn-sound" type="button" aria-label="Desligar som" aria-pressed="true">
@@ -71,17 +84,23 @@ Próxima: ESÔFAGO</div>
         <div id="logo">
           <p class="logo-the">THE</p>
           <h1><span class="logo-line logo-main">INDIGESTIBLE</span><span class="logo-line logo-hero">HERO</span></h1>
-          <p class="tagline">Um pequeno grão. Uma grande aventura pelo seu corpo!</p>
+          <p class="tagline">Um pequeno grão. Uma grande aventura!</p>
         </div>
 
         <div class="hero-stage">
           <span class="hero-badge badge-left">6 FASES</span>
           <span class="hero-badge badge-right">POWER-UPS!</span>
+          <canvas class="hero-tongue" data-boca="tongue" width="256" height="512" aria-hidden="true"></canvas>
           <canvas id="logo-corn" width="256" height="256" title="O Grão Herói"></canvas>
           <div class="hero-shadow" aria-hidden="true"></div>
         </div>
 
-        <div id="menu-records" aria-label="Seus recordes">
+        <div id="menu-journey" aria-label="A jornada pelo corpo">
+          <strong>SUA JORNADA COMEÇA NA BOCA</strong>
+          <span>BOCA → ESÔFAGO → ESTÔMAGO → INTESTINOS → SAÍDA</span>
+        </div>
+
+        <div id="menu-records" class="hidden" aria-label="Seus recordes">
           <div class="record-chip record-distance"><small>DISTÂNCIA</small><strong id="best-distance">0m</strong></div>
           <div class="record-chip record-score"><small>PONTOS</small><strong id="best-score">0</strong></div>
           <div class="record-chip record-coins"><small>MOEDAS</small><strong><span class="coin-dot" aria-hidden="true"></span><span id="menu-coins">0</span></strong></div>
@@ -91,7 +110,6 @@ Próxima: ESÔFAGO</div>
           <span class="btn-play-icon" aria-hidden="true">▶</span>
           <span>ME ENGULA!</span>
         </button>
-        <p class="press-start">Sobreviva à jornada digestiva</p>
 
         <nav class="menu-actions" aria-label="Opções do menu">
           <button id="btn-characters" class="btn-menu" type="button">PERSONAGENS</button>

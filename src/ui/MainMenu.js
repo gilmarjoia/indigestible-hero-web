@@ -13,6 +13,7 @@ import { SaveManager } from '../core/SaveManager.js';
 import { GAME_CONFIG } from '../config/GameConfig.js';
 import { drawCorn3DPreview } from '../player/CornPreview.js';
 import { POWERUP_MAPS, drawMapToCanvas } from '../sprites/index.js';
+import { BOCA_SCENE_MAPS } from '../sprites/bocaScene.js';
 
 export class MainMenu {
     /**
@@ -39,6 +40,8 @@ export class MainMenu {
         this._btnHowto = document.getElementById('btn-howto');
         this._howtoPanel = document.getElementById('howto-panel');
         this._customize = document.getElementById('customize');
+        this._menuRecords = document.getElementById('menu-records');
+        this._menuJourney = document.getElementById('menu-journey');
         this._btnBackTop = document.getElementById('btn-back-top');
         this._msgTimer = null;
         this._idleTimer = null; // idle animado (6 frames, 7 FPS)
@@ -92,6 +95,7 @@ export class MainMenu {
                 this._howtoPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
             }
         });
+        this._drawMenuScene();
         this._drawPowerUpIcons();
 
         this._refreshRecords();
@@ -125,6 +129,14 @@ export class MainMenu {
         }
     }
 
+    /** Boca pixel art da entrada: os mesmos assets do bioma Boca. */
+    _drawMenuScene() {
+        document.querySelectorAll('[data-boca]').forEach(canvas => {
+            const map = BOCA_SCENE_MAPS[canvas.dataset.boca];
+            if (map) drawMapToCanvas(canvas, map);
+        });
+    }
+
     /** Ícones reais dos power-ups no painel "como jogar". */
     _drawPowerUpIcons() {
         document.querySelectorAll('.howto-pu[data-powerup]').forEach(canvas => {
@@ -133,9 +145,15 @@ export class MainMenu {
         });
     }
 
-    /** Mostra o recorde salvo (0m / 0 quando ainda não há partida). */
+    /**
+     * Recordes só ocupam a entrada quando existe progresso real.
+     * Jogador novo vê a rota da jornada, sem três zeros na faixa nobre.
+     */
     _refreshRecords() {
         const save = SaveManager.load();
+        const hasProgress = save.bestDistance > 0 || save.bestScore > 0 || save.totalCoins > 0;
+        this._menuRecords?.classList.toggle('hidden', !hasProgress);
+        this._menuJourney?.classList.toggle('hidden', hasProgress);
         if (this._bestDistance) this._bestDistance.textContent = `${save.bestDistance}m`;
         if (this._bestScore) this._bestScore.textContent = `${save.bestScore}`;
         if (this._menuCoins) this._menuCoins.textContent = `${save.totalCoins}`;

@@ -172,8 +172,21 @@ export class CornModel3D {
         this.body.add(outline);
         // Barriga clara (frente) e mancha do germe (costas): o grão
         // liso ganha leitura de frente/costas sem grade nenhuma.
-        const belly = mesh(GEO.sphere, this._bellyMat, 0, -0.12, 0.24, 0.22, 0.25, 0.11);
+        const belly = mesh(GEO.sphere, this._bellyMat, 0, -0.27, 0.255, 0.105, 0.145, 0.065);
         this.body.add(belly);
+        // Identidade frontal do grão: brilho longitudinal e sombra
+        // lateral discretos, sem grade e sem transformar o germe
+        // pequeno numa barriga de emoji.
+        const frontHighlight = mesh(GEO.sphere, this._highlightMat,
+            -0.18, 0.20, 0.28, 0.030, 0.20, 0.028);
+        frontHighlight.rotation.z = 0.10;
+        this.body.add(frontHighlight);
+        for (const side of [-1, 1]) {
+            const frontShade = mesh(GEO.sphere, this._backShadeMat,
+                side * 0.335, -0.02, 0.15, 0.042, 0.23, 0.055);
+            frontShade.rotation.y = side * 0.45;
+            this.body.add(frontShade);
+        }
         this._buildBack();
 
         // ─── Rosto (frente, +Z) ───
@@ -201,7 +214,7 @@ export class CornModel3D {
             this.face.add(brow);
             this._brows.push({ mesh: brow, side, baseY: 0.465 });
 
-            const cheek = mesh(GEO.sphere, pink, side * 0.255, 0.10, 0.26, 0.075, 0.05, 0.035);
+            const cheek = mesh(GEO.sphere, pink, side * 0.26, 0.08, 0.255, 0.052, 0.034, 0.028);
             this.face.add(cheek);
         }
         // Boca: arco de sorriso + boca aberta (escala por expressão).
