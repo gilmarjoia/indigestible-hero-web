@@ -34,9 +34,12 @@ function _ensureRenderer() {
 }
 
 /**
- * Desenha o grão 3D de frente no canvas.
- * pose: 'idle' | 'dead' | 'run' (estado do animador procedural)
- * time: relógio da animação (idle respira/pisca de verdade)
+ * Desenha o grão 3D no canvas.
+ * pose: 'idle' | 'dead' | 'run' | 'hero' (estado do animador)
+ * 'hero' é a pose da entrada: correndo em três quartos para
+ * dentro da cena (rumo à garganta), olhando por cima do ombro
+ * para o jogador — corpo e pés apontam para o fundo, rosto
+ * continua visível. time: relógio da animação.
  */
 export function drawCorn3DPreview(canvas, characterId, accessoryId, pose = 'idle', time = 0) {
     if (!canvas) return;
@@ -52,11 +55,23 @@ export function drawCorn3DPreview(canvas, characterId, accessoryId, pose = 'idle
         entry.key = key;
     }
     const state = pose === 'dead' ? AnimState.DEAD
-        : pose === 'run' ? AnimState.RUNNING : AnimState.IDLE;
+        : (pose === 'run' || pose === 'hero') ? AnimState.RUNNING
+            : AnimState.IDLE;
     poseModel(entry.model, state, pose === 'dead' ? 1.0 : time,
         { speed: 12, runPhase: time * 13 });
-    // Leve giro 3/4 no idle para ler o volume do modelo.
-    entry.model.root.rotation.y = pose === 'idle' ? Math.sin(time * 0.9) * 0.28 : 0;
+    if (pose === 'hero') {
+        // Três quartos de costas: a frente do grão aponta para o
+        // fundo da cena (garganta), com balanço leve da corrida.
+        // O rosto gira de volta por cima do ombro para o jogador.
+        entry.model.root.rotation.y = Math.PI - 0.82
+            + Math.sin(time * 13) * 0.05;
+        entry.model.face.rotation.y = -1.3;
+    } else {
+        // Leve giro 3/4 no idle para ler o volume do modelo.
+        entry.model.root.rotation.y = pose === 'idle'
+            ? Math.sin(time * 0.9) * 0.28 : 0;
+        entry.model.face.rotation.y = 0;
+    }
     _scene.add(entry.model.root);
     _renderer.render(_scene, _camera);
     _scene.remove(entry.model.root);

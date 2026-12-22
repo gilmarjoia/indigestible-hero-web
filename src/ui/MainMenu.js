@@ -320,8 +320,9 @@ export class MainMenu {
             drawCorn3DPreview(this._skinPreview, sel.characterId, sel.accessoryId, 'idle', t);
         }
         if (this._logoCorn) {
-            // Herói correndo no lugar sobre a língua da entrada.
-            drawCorn3DPreview(this._logoCorn, sel.characterId, sel.accessoryId, 'run', t);
+            // Herói correndo sobre a língua rumo à garganta, em
+            // três quartos olhando por cima do ombro (pose hero).
+            drawCorn3DPreview(this._logoCorn, sel.characterId, sel.accessoryId, 'hero', t);
         }
     }
 

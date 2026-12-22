@@ -2077,3 +2077,37 @@ html, body {
 /* Power-ups ao lado do herói, fora da língua-pista. */
 .pu-popcorn { left: 11%; top: 49%; }
 .pu-magnet { right: 11%; top: 47%; }
+
+/* ============================================================
+   ENTRADA FIX 2 (2026-12-22): auditoria da entrada clareada.
+   1) Grão em três quartos rumo à garganta (pose hero no JS).
+   2) Título com margem segura; saliva fora das letras.
+   3) Cartões de power-up inteiros também em tela baixa.
+   ============================================================ */
+
+/* Título menor o bastante para respirar nas bordas em qualquer
+   fonte (a de reserva é mais larga que a Outfit real). */
+#logo { padding-inline: 10px; }
+.logo-main { font-size: clamp(1.9rem, 9.7vw, 3.4rem); }
+.logo-hero { font-size: clamp(2.5rem, 13.2vw, 4.4rem); }
+
+/* Saliva pendurada nos cantos, junto aos dentes, sem cair sobre
+   o I inicial nem o E final do título. */
+.menu-saliva { top: 62px; width: 20px; height: 30px; opacity: 0.85; }
+.saliva-a { left: 2%; }
+.saliva-b { right: 2%; top: 74px; }
+
+/* Tela baixa: cartões sobem e entram para a área segura, longe
+   das bordas da língua, sem cobrir o herói nem os selos. */
+@media (max-height: 700px) {
+  .logo-main { font-size: clamp(1.75rem, 9.4vw, 3rem); }
+  .logo-hero { font-size: clamp(2.2rem, 12.4vw, 3.8rem); }
+  .menu-saliva { top: 52px; }
+  .saliva-b { top: 62px; }
+  .menu-powerup { width: 38px; height: 38px; padding: 4px; }
+  .pu-popcorn { left: 13%; top: 45%; }
+  .badge-right { top: 54px; }
+  .pu-magnet { right: 4%; top: 45%; }
+  /* Moeda da trilha sai de cima do cartão do ímã. */
+  .trail-2 { right: 7%; bottom: 14px; }
+}
