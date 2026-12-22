@@ -137,9 +137,9 @@ export class MainMenu {
         });
     }
 
-    /** Ícones reais dos power-ups no painel "como jogar". */
+    /** Ícones reais dos power-ups: painel "como jogar" e cena da entrada. */
     _drawPowerUpIcons() {
-        document.querySelectorAll('.howto-pu[data-powerup]').forEach(canvas => {
+        document.querySelectorAll('[data-powerup]').forEach(canvas => {
             const map = POWERUP_MAPS[canvas.dataset.powerup];
             if (map) drawMapToCanvas(canvas, map);
         });

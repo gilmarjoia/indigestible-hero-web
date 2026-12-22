@@ -1838,3 +1838,242 @@ html, body {
 @media (prefers-reduced-motion: reduce) {
   .menu-saliva { animation: none !important; }
 }
+
+/* ============================================================
+   ENTRADA CLARA (2026-12-21): pedido do Gilmar — letras meio
+   escuras, clarear; arte que faça mais sentido para o jogo.
+   Cena: o grão na língua, prestes a ser engolido — boca clara
+   e viva, garganta com brilho ao fundo, trilha de moedas e
+   setas na língua apontando para dentro, power-ups flutuando.
+   Texto: painéis claros com letra escura e maior; título em
+   amarelo claro com contorno fino. Contraste alto em tudo.
+   ============================================================ */
+
+/* --- Cena clara: boca iluminada, garganta magenta com brilho --- */
+#main-menu {
+  background:
+    radial-gradient(130% 62% at 50% 38%, #a4133c 0%, #7b1030 52%, #4a0a24 100%);
+}
+.menu-throat { opacity: 0.5; }
+.menu-cheek { opacity: 0.9; filter: brightness(1.18) saturate(1.1); }
+.menu-palate { filter: brightness(1.15) saturate(1.08); }
+.menu-teeth { filter: brightness(1.06) drop-shadow(0 5px 0 rgba(43, 7, 20, 0.35)); }
+.menu-tongue-floor { filter: brightness(1.12) saturate(1.08); }
+/* Luz quente entrando pela boca aberta, de cima. */
+.menu-light {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(90% 46% at 50% -6%, rgba(255, 236, 190, 0.5) 0%, rgba(255, 180, 150, 0.18) 46%, rgba(255, 180, 150, 0) 72%);
+  pointer-events: none;
+}
+/* Brilho da garganta/esôfago ao fundo, atrás do herói: o destino. */
+.menu-throat-glow {
+  position: absolute;
+  left: 50%;
+  top: 47%;
+  width: min(74vw, 320px);
+  height: min(74vw, 320px);
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, rgba(255, 122, 162, 0.5) 0%, rgba(232, 56, 90, 0.32) 42%, rgba(232, 56, 90, 0) 70%);
+  animation: throatGlow 2.8s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+@keyframes throatGlow {
+  from { opacity: 0.75; transform: translate(-50%, -50%) scale(0.96); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1.05); }
+}
+/* Power-ups reais flutuando nas laterais: o jogo num relance. */
+.menu-powerup {
+  position: absolute;
+  width: 46px;
+  height: 46px;
+  padding: 5px;
+  border: 3px solid #2b0714;
+  border-radius: 15px;
+  background: #fff6e8;
+  box-shadow: inset 0 3px 0 #fff, 0 4px 0 rgba(43, 7, 20, 0.45);
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  animation: menuCoinFloat 2.9s ease-in-out infinite alternate;
+}
+.pu-popcorn { left: 4%; top: 47%; transform: rotate(-7deg); }
+.pu-magnet { right: 4%; top: 44%; animation-delay: -1.3s; }
+.coin-a { left: 6%; top: 33%; }
+.coin-b { right: 6%; top: 30%; }
+
+/* Trilha de moedas na língua, diminuindo rumo à garganta. */
+.trail-coin {
+  position: absolute;
+  z-index: 1;
+  border-radius: 50%;
+  border: 3px solid #b96a12;
+  background: radial-gradient(circle at 38% 32%, #fff3b0 0 22%, #ffd94d 52%, #f2a63a 100%);
+  box-shadow: inset 0 0 0 3px rgba(185, 106, 18, 0.4), 0 3px 0 rgba(74, 6, 22, 0.4);
+  animation: trailCoin 1.5s ease-in-out infinite alternate;
+}
+.trail-1 { left: 16%; bottom: 16px; width: 30px; height: 30px; }
+.trail-2 { right: 15%; bottom: 30px; width: 25px; height: 25px; animation-delay: -0.4s; }
+.trail-3 { left: 27%; bottom: 52px; width: 19px; height: 19px; animation-delay: -0.8s; }
+.trail-4 { right: 28%; bottom: 66px; width: 14px; height: 14px; animation-delay: -1.1s; }
+@keyframes trailCoin {
+  from { transform: translateY(0) scaleX(1); }
+  to { transform: translateY(-6px) scaleX(0.55); }
+}
+/* Setas na língua apontando para dentro da garganta. */
+.tongue-chevron {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  width: 54px;
+  height: 20px;
+  transform: translateX(-50%);
+  background: rgba(255, 246, 232, 0.85);
+  clip-path: polygon(0 100%, 50% 0, 100% 100%, 100% 62%, 50% 34%, 0 62%);
+  animation: chevronIn 1.6s ease-in-out infinite;
+}
+.chev-1 { bottom: 12px; }
+.chev-2 { bottom: 44px; width: 38px; height: 14px; opacity: 0.75; animation-delay: -0.8s; }
+@keyframes chevronIn {
+  0%, 100% { translate: 0 0; opacity: 0.55; }
+  50% { translate: 0 -7px; opacity: 1; }
+}
+.hero-tongue { filter: brightness(1.14) saturate(1.1) drop-shadow(0 7px 0 rgba(43, 7, 20, 0.35)); }
+
+/* --- Letras claras: título amarelo claro, contorno fino --- */
+.logo-the {
+  font-size: 0.82rem;
+  color: #ffffff;
+  text-shadow: 2px 2px 0 rgba(74, 6, 22, 0.85);
+}
+.logo-line {
+  background: linear-gradient(#fffde7 0%, #fff3b0 30%, #ffe45e 58%, #ffb703 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  -webkit-text-stroke: 1.5px rgba(74, 6, 22, 0.9);
+}
+#logo h1 { filter: drop-shadow(0 4px 0 rgba(74, 6, 22, 0.9)) drop-shadow(0 8px 16px rgba(0,0,0,0.4)); }
+/* Tagline: pílula clara, letra vinho escura e maior. */
+.tagline {
+  background: linear-gradient(#fffdf4, #ffe9f0);
+  color: #7b1030;
+  font-size: 0.94rem;
+  font-weight: 900;
+  box-shadow: inset 0 3px 0 #fff, 0 4px 0 rgba(43, 7, 20, 0.5);
+}
+/* Selos claros com letra escura. */
+.hero-badge { font-size: 0.6rem; font-weight: 700; }
+.badge-left { background: linear-gradient(#bdeaff, #7ad4ff); color: #083a5c; }
+.badge-right { background: linear-gradient(#ffe3ec, #ffb3c8); color: #7b1030; }
+
+/* Rota/recordes: painel claro, letra escura e maior. */
+#menu-journey {
+  background: linear-gradient(#fffdf4, #ffe9f0);
+  color: #5e0f24;
+  box-shadow: inset 0 3px 0 #fff, 0 4px 0 rgba(43, 7, 20, 0.5);
+}
+#menu-journey strong { font-size: 0.6rem; color: #a4133c; }
+#menu-journey span { font-size: 0.8rem; font-weight: 900; color: #5e0f24; }
+.record-chip { color: #2b0714; }
+.record-chip small { font-size: 0.52rem; opacity: 1; }
+.record-chip strong { font-size: 1.22rem; text-shadow: none; }
+.record-distance { background: linear-gradient(#c9f1ff, #8fdcff); }
+.record-score { background: linear-gradient(#e9d5ff, #c9a7f5); }
+.record-coins { background: linear-gradient(#fff3b0, #ffd94d); color: #4a2a05; }
+
+/* Botões: jogar continua dominante; secundários claros. */
+#btn-start {
+  background: linear-gradient(#fff3b0 55%, #ffd94d 55%);
+  color: #4a2a05;
+  font-size: clamp(1.05rem, 5.2vw, 1.34rem);
+}
+.btn-menu {
+  background: linear-gradient(#fffdf4, #ffe9f0);
+  color: #5e1f6e;
+  font-size: 0.68rem;
+  box-shadow: inset 0 3px 0 #fff, 0 4px 0 rgba(43, 7, 20, 0.55);
+}
+#btn-sound {
+  background: linear-gradient(#fffdf4, #ffe9f0);
+  color: #5e1f6e;
+  font-size: 0.68rem;
+  box-shadow: inset 0 3px 0 #fff, 0 4px 0 rgba(43, 7, 20, 0.55);
+}
+#btn-sound .sound-icon { color: #a4133c; }
+#btn-sound.sound-off .sound-icon { color: #8a4160; }
+
+/* Como jogar: títulos mais fortes sobre o cartão claro. */
+.howto-panel h2 { font-size: 0.84rem; color: #a4133c; }
+.howto-item strong { font-size: 0.84rem; color: #5e0f24; }
+.howto-item small { font-size: 0.74rem; color: #7b2d4d; font-weight: 700; }
+.howto-powerups-title { font-size: 0.64rem; color: #6d28a8; }
+.howto-note { font-size: 0.84rem; color: #7b2d4d; }
+.howto-pu { background: #fff6e8; }
+
+/* Loja: cartão claro, itens brancos com letra escura. */
+#customize {
+  background: linear-gradient(#fff8ee, #ffe3ec);
+  box-shadow: inset 0 4px 0 #fff, 0 6px 0 rgba(43, 7, 20, 0.5);
+}
+.customize-kicker { font-size: 0.58rem; color: #c21847; }
+#customize h2 { font-size: 0.84rem; color: #7b1030; text-shadow: none; }
+#skin-preview {
+  background: radial-gradient(circle, #fff3b0, #ffd1de 75%);
+  border: 3px solid #2b0714;
+}
+#customize .select-item {
+  background: #ffffff;
+  color: #5e0f24;
+  box-shadow: inset 0 3px 0 #fff, 0 3px 0 rgba(43, 7, 20, 0.4);
+}
+#customize .select-item.selected {
+  background: linear-gradient(#fff3b0, #ffd94d);
+  border-color: #a4133c;
+  color: #4a2a05;
+}
+.select-name { font-size: 0.82rem; font-weight: 900; }
+.select-state { font-size: 0.68rem; font-weight: 800; color: #7b2d4d; }
+.select-item.selected .select-state { color: #a4133c; }
+#customize .select-item:disabled { opacity: 0.82; }
+#shop-msg { color: #a4133c; font-weight: 900; }
+.btn-back { color: #5e1f6e; }
+
+@media (max-width: 380px) {
+  .tagline { font-size: 0.86rem; }
+  #menu-journey span { font-size: 0.72rem; }
+  .btn-menu { font-size: 0.6rem; }
+  .menu-powerup { width: 40px; height: 40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu-throat-glow, .menu-powerup, .trail-coin, .tongue-chevron { animation: none !important; }
+}
+
+/* Iteração da captura: rota cabendo inteira e power-ups livres. */
+#menu-journey span { font-size: 0.7rem; letter-spacing: 0; }
+.pu-popcorn { left: 5%; top: 53%; }
+.pu-magnet { right: 5%; top: 51%; }
+@media (max-width: 380px) {
+  #menu-journey span { font-size: 0.64rem; }
+}
+
+/* Power-ups flutuam sem achatar (animação própria, não a da moeda). */
+.menu-powerup { animation: powerupFloat 2.9s ease-in-out infinite alternate; }
+@keyframes powerupFloat {
+  from { transform: translateY(0) rotate(-5deg); }
+  to { transform: translateY(-12px) rotate(5deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .menu-powerup { animation: none !important; }
+}
+
+/* Power-ups acima da língua da base, inteiros na cena. */
+.menu-powerup { z-index: 2; }
+.pu-popcorn { left: 6%; }
+.pu-magnet { right: 6%; }
+
+/* Power-ups ao lado do herói, fora da língua-pista. */
+.pu-popcorn { left: 11%; top: 49%; }
+.pu-magnet { right: 11%; top: 47%; }
