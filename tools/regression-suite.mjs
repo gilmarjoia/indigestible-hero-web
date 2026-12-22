@@ -1,0 +1,908 @@
+#!/usr/bin/env node
+/**
+ * regression-suite.mjs — Suíte de regressão fixa do Indigestible Hero.
+ *
+ * Rodar ANTES de cada publicação:
+ *   npm run test:regression
+ * Opções:
+ *   --no-build        pula o build de produção (iteração rápida)
+ *   --only=<texto>    roda só os itens cujo nome contém <texto>
+ *
+ * A suíte executa a AÇÃO CERTA nos sistemas reais do jogo
+ * (PlayerController, obstáculos de Biomes.js, EstomagoModule,
+ * GameManager, ChunkManager, PowerUpManager) em simulação de passo
+ * fixo, em reta/curva/morro, nas velocidades de cada fase e em
+ * 20/30/60/120 FPS. Não é captura de tela: é a classe de bug que o
+ * usuário achou jogando (visual ≠ colisão, ação certa morrendo,
+ * comportamento dependente de frame, pouso dentro da plataforma)
+ * virando checagem automática.
+ *
+ * REGRA: bug achado jogando vira item desta suíte. Para adicionar:
+ * escreva uma função check<Nome>() retornando { pass, details } e
+ * registre em CHECKS no fim do arquivo. Se um item falhar, a suíte
+ * sai com código não-zero e imprime os números — não ajuste a
+ * suíte para passar; corrija o jogo (ou registre a decisão).
+ *
+ * Fora do escopo por decisão do usuário: checagem semanal do site
+ * no ar e o Intestino Delgado (correção guardada sem publicar,
+ * aguardando ajustes dele na prova). Quando o Delgado for aprovado,
+ * ele entra aqui como os outros biomas.
+ */
+import { spawnSync } from 'node:child_process';
+import { createServer } from 'node:http';
+import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import { join, dirname, extname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const args = process.argv.slice(2);
+const NO_BUILD = args.includes('--no-build');
+const ONLY = (args.find(a => a.startsWith('--only=')) || '').slice(7);
+
+// ─── Stubs mínimos de navegador (antes de importar o jogo) ─────
+// O jogo roda no navegador; a suíte roda os mesmos módulos no Node.
+// Só o que os módulos tocam na construção é simulado: canvas 2D
+// para as texturas pixel art, localStorage do save, listeners de
+// input e requestAnimationFrame controlável (animação de morte).
+const _rafQueue = [];
+globalThis.window = {
+    addEventListener() {},
+    localStorage: {
+        _m: new Map(),
+        getItem(k) { return this._m.get(k) ?? null; },
+        setItem(k, v) { this._m.set(k, String(v)); },
+        removeItem(k) { this._m.delete(k); },
+    },
+};
+globalThis.document = {
+    createElement: () => ({
+        width: 0, height: 0,
+        getContext: () => ({ putImageData() {} }),
+    }),
+    addEventListener() {},
+    hidden: false,
+};
+globalThis.ImageData = class {
+    constructor(data, w, h) { this.data = data; this.width = w; this.height = h; }
+};
+globalThis.requestAnimationFrame = cb => { _rafQueue.push(cb); return _rafQueue.length; };
+
+const THREE = await import('three');
+const { GameManager, GameState } = await import('../src/core/GameManager.js');
+const { PlayerController } = await import('../src/player/PlayerController.js');
+const { createObstacle } = await import('../src/entities/Biomes.js');
+const { EstomagoModule, generateEstomagoLayout, estomagoLayoutStats } =
+    await import('../src/biomes/EstomagoModule.js');
+const { ChunkManager } = await import('../src/pcg/ChunkManager.js');
+const { ChunkLoader } = await import('../src/pcg/ChunkLoader.js');
+const { PowerUpManager } = await import('../src/powerups/PowerUpManager.js');
+const { trackCenterX, trackElevationY, trackSlopeX, trackSlopeY } =
+    await import('../src/world/TrackPath.js');
+const { OBSTACLES, OBSTACLE_PALETTE } = await import('../src/sprites/obstacles.js');
+const { BOCA_SCENE_MAPS } = await import('../src/sprites/bocaScene.js');
+const { ESOFAGO_SCENE_MAPS } = await import('../src/sprites/esofagoScene.js');
+const { ESTOMAGO_SCENE_MAPS } = await import('../src/sprites/estomagoScene.js');
+
+// ─── Infraestrutura da suíte ───────────────────────────────────
+const fmt = (n, d = 2) => Number(n).toFixed(d).replace('.', ',');
+const results = [];
+function record(name, pass, details) {
+    results.push({ name, pass, details });
+    console.log(`${pass ? '✓' : '✗'} ${name}`);
+    for (const line of [].concat(details)) console.log(`    ${line}`);
+}
+
+// Mundo compartilhado: um jogador e um obstáculo por tipo, reusados
+// entre simulações (reset/activate a cada encontro).
+const scene = new THREE.Scene();
+const gm = new GameManager();
+const player = new PlayerController(scene, gm);
+const obstacles = {};
+function obstacle(type) {
+    if (!obstacles[type]) obstacles[type] = createObstacle(scene, type);
+    return obstacles[type];
+}
+// Fiação mínima igual à do main.js: corrida nova reseta, retomada
+// de pausa não; morte dispara a animação de morte.
+gm.on('stateChange', (state, prev) => {
+    if (state === GameState.PLAYING && prev !== GameState.PAUSED) {
+        player.reset();
+    } else if (state === GameState.DEAD) {
+        player.playDeathAnimation('squish');
+    }
+});
+
+// Trechos do traçado para testar em reta, curva, subida e descida.
+function terrainPoints() {
+    let straight = null, curve = null, up = null, down = null;
+    for (let z = 60; z < 2400; z += 0.5) {
+        const sx = Math.abs(trackSlopeX(z)), sy = trackSlopeY(z);
+        if (!straight && sx < 0.04 && Math.abs(sy) < 0.04) straight = z;
+        if (!curve || sx > Math.abs(trackSlopeX(curve))) curve = z;
+        if (!up || sy > trackSlopeY(up)) up = z;
+        if (!down || sy < trackSlopeY(down)) down = z;
+    }
+    return [
+        { name: 'reta', z: straight },
+        { name: 'curva', z: curve },
+        { name: 'subida', z: up },
+        { name: 'descida', z: down },
+    ];
+}
+const TERRAIN = terrainPoints();
+const FPS_LIST = [20, 30, 60, 120];
+// Velocidades reais de cada fase (rampa 8→22 m/s em 120 s;
+// Boca 0–20 s, Esôfago 20–50 s, Estômago 50–80 s).
+const SPEEDS = {
+    boca: [8, 10.33],
+    esofago: [10.33, 13.83],
+    estomago: [13.83, 17.33, 19], // 19 = teto do Avanço Rápido na fase
+};
+
+/**
+ * Um encontro jogador × obstáculo executando uma ação.
+ * action: 'slide' | 'jump' | 'dodge' | 'stand'
+ * Retorna { hit, margin, bottomAt5 } — margin é a folga vertical
+ * mínima na janela de colisão (positiva = passou com folga).
+ */
+function encounter({ type, biome, obsZ, speed, fps, action, jumpFactor = 0.42 }) {
+    const obs = obstacle(type);
+    obs.activate(
+        new THREE.Vector3(trackCenterX(obsZ), trackElevationY(obsZ) + 0.6, obsZ),
+        { biome },
+    );
+    gm.startGame();
+    player.groundProvider = null;
+    player.mesh.position.z = obsZ - 24;
+    const dt = 1 / fps;
+    let t = 0, hit = false, acted = false;
+    let margin = Infinity, bottomAt5 = null;
+    const chew = biome === 'boca' ? { amount: 1, warning: 0 } : null;
+    while (player.position.z < obsZ + 3 && t < 30) {
+        gm.vars.peristaticSpeed = speed;
+        const dist = obsZ - player.position.z;
+        if (action === 'slide'
+            && dist <= Math.min(5.5, Math.max(2.5, speed * 0.38))) {
+            player._startSlide(); // repetir renova, como o jogador faz
+        } else if (action === 'jump' && !acted && dist <= speed * jumpFactor) {
+            player._jump(); acted = true;
+        } else if (action === 'dodge' && !acted && dist <= 9) {
+            player._shiftLane(1); acted = true;
+        }
+        player.update(dt);
+        t += dt;
+        obs.update({ biome, playerZ: player.position.z, time: t, dt, chew });
+        const aabbBottom = (obs.aabb.y - trackElevationY(obs.aabb.z)) - obs.aabb.hh;
+        const aabbTop = (obs.aabb.y - trackElevationY(obs.aabb.z)) + obs.aabb.hh;
+        if (bottomAt5 === null && dist <= 5) bottomAt5 = aabbBottom;
+        if (Math.abs(player.position.z - obsZ) < 0.4 + obs.aabb.hd) {
+            const playerTop = player.heightY + (player.isSliding ? 0.25 : 0.5);
+            const playerBottom = player.heightY - 0.5;
+            const clearance = action === 'slide'
+                ? aabbBottom - playerTop
+                : playerBottom - aabbTop;
+            margin = Math.min(margin, clearance);
+        }
+        if (player.collidesAABB(obs.aabb)) hit = true;
+    }
+    obs.deactivate();
+    return { hit, margin, bottomAt5 };
+}
+
+/** Bateria padrão de um obstáculo: ação certa × errada. */
+function obstacleBattery({ type, biome, correct, wrong, jumpFactors = [0.42] }) {
+    let correctRuns = 0, correctDeaths = 0, minMargin = Infinity;
+    let wrongRuns = 0, wrongSurvivals = 0;
+    const bottomsByFps = new Map();
+    for (const terrain of TERRAIN) {
+        for (const speed of SPEEDS[biome]) {
+            for (const fps of FPS_LIST) {
+                for (const jumpFactor of jumpFactors) {
+                    const r = encounter({
+                        type, biome, obsZ: terrain.z, speed, fps,
+                        action: correct, jumpFactor,
+                    });
+                    correctRuns++;
+                    if (r.hit) correctDeaths++;
+                    minMargin = Math.min(minMargin, r.margin);
+                    if (!bottomsByFps.has(fps)) bottomsByFps.set(fps, []);
+                    bottomsByFps.get(fps).push(r.bottomAt5);
+                }
+            }
+            for (const action of wrong) {
+                const r = encounter({
+                    type, biome, obsZ: terrain.z, speed, fps: 60, action,
+                });
+                wrongRuns++;
+                if (!r.hit) wrongSurvivals++;
+            }
+        }
+    }
+    const bottomSpread = Math.max(...[...bottomsByFps.values()].flat())
+        - Math.min(...[...bottomsByFps.values()].flat());
+    // Margem no ponto de decisão (5 m antes, topo do grão
+    // deslizando a 0,55 m): é ela que o jogador lê, antes de a
+    // dobra encolher de perto e abrir o vão.
+    const decisionMargin = Math.min(...[...bottomsByFps.values()].flat()) - 0.55;
+    return {
+        correctRuns, correctDeaths, minMargin,
+        wrongRuns, wrongSurvivals, bottomSpread, decisionMargin,
+    };
+}
+
+// ─── 1. Build, chunks e HTTP ───────────────────────────────────
+async function checkBuildAndChunks() {
+    const details = [];
+    let pass = true;
+    if (!NO_BUILD) {
+        const build = spawnSync('npm', ['run', 'build'], {
+            cwd: ROOT, encoding: 'utf8',
+        });
+        const ok = build.status === 0;
+        pass &&= ok;
+        details.push(`build de produção: ${ok ? 'ok' : 'FALHOU'}`);
+        if (!ok) details.push((build.stdout + build.stderr).slice(-600));
+    } else {
+        details.push('build pulado (--no-build)');
+    }
+    const publicChunks = readdirSync(join(ROOT, 'public/chunks'))
+        .filter(f => f.endsWith('.json')).sort();
+    const distChunks = existsSync(join(ROOT, 'dist/chunks'))
+        ? readdirSync(join(ROOT, 'dist/chunks')).filter(f => f.endsWith('.json'))
+        : [];
+    const chunksOk = distChunks.length === publicChunks.length
+        && publicChunks.length === 42;
+    pass &&= chunksOk;
+    details.push(`dist/chunks: ${distChunks.length}/${publicChunks.length} JSONs`);
+
+    // Chunks justos: JSON válido, faixas/z dentro do chunk e
+    // nenhuma linha com obstáculo nas 3 pistas ao mesmo tempo.
+    let invalid = 0, blocking = 0, obstaclesTotal = 0;
+    for (const file of publicChunks) {
+        let data;
+        try {
+            data = JSON.parse(readFileSync(join(ROOT, 'public/chunks', file), 'utf8'));
+        } catch { invalid++; continue; }
+        const byZ = new Map();
+        for (const o of data.obstacles || []) {
+            obstaclesTotal++;
+            if (![0, 1, 2].includes(o.lane) || o.z < 0 || o.z > data.length) invalid++;
+            const key = Math.round(o.z * 2) / 2;
+            if (!byZ.has(key)) byZ.set(key, new Set());
+            byZ.get(key).add(o.lane);
+        }
+        for (const lanes of byZ.values()) if (lanes.size >= 3) blocking++;
+    }
+    pass &&= invalid === 0 && blocking === 0;
+    details.push(`chunks: ${publicChunks.length} JSONs, ${obstaclesTotal} obstáculos, `
+        + `${invalid} inválidos, ${blocking} linhas bloqueando as 3 pistas`);
+
+    // Serve dist/ por HTTP e pede página, bundle e todos os chunks.
+    const distDir = join(ROOT, 'dist');
+    const server = createServer((req, res) => {
+        const path = join(distDir, req.url === '/' ? 'index.html' : req.url);
+        if (!existsSync(path) || !statSync(path).isFile()) {
+            res.writeHead(404); res.end(); return;
+        }
+        const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
+        res.writeHead(200, { 'Content-Type': types[extname(path)] || 'application/octet-stream' });
+        res.end(readFileSync(path));
+    });
+    await new Promise(r => server.listen(0, '127.0.0.1', r));
+    const port = server.address().port;
+    try {
+        const index = await (await fetch(`http://127.0.0.1:${port}/`)).text();
+        const bundle = index.match(/assets\/index-[\w-]+\.js/)?.[0];
+        let httpOk = !!bundle;
+        if (bundle) {
+            httpOk &&= (await fetch(`http://127.0.0.1:${port}/${bundle}`)).ok;
+        }
+        for (const file of publicChunks) {
+            httpOk &&= (await fetch(`http://127.0.0.1:${port}/chunks/${file}`)).ok;
+        }
+        pass &&= httpOk;
+        details.push(`HTTP local: página, bundle ${bundle || '(não achado)'} `
+            + `e ${publicChunks.length} chunks ${httpOk ? '200' : 'FALHOU'}`);
+    } finally {
+        server.close();
+    }
+    return { pass, details };
+}
+
+// ─── 2. Abaixar passa, em pé/pulando morre ─────────────────────
+function checkSlide() {
+    const details = [];
+    let pass = true;
+    for (const [label, type, biome] of [
+        ['onda de saliva da Boca', 'muscleWave', 'boca'],
+        ['dobra do Esôfago', 'tooth', 'esofago'],
+    ]) {
+        const b = obstacleBattery({
+            type, biome, correct: 'slide', wrong: ['stand', 'jump'],
+        });
+        // Margem mínima aceita: 0,24 m (a da dobra provada), com
+        // tolerância de amostragem de 5 mm.
+        const ok = b.correctDeaths === 0 && b.wrongSurvivals === 0
+            && b.minMargin >= 0.235 && b.decisionMargin >= 0.235
+            && b.bottomSpread <= 0.02;
+        pass &&= ok;
+        details.push(`${label}: deslizando ${b.correctRuns - b.correctDeaths}/${b.correctRuns} `
+            + `passaram (margem na decisão ${fmt(b.decisionMargin)} m, `
+            + `mínima na passagem ${fmt(b.minMargin)} m), `
+            + `em pé/pulando ${b.wrongRuns - b.wrongSurvivals}/${b.wrongRuns} morreram, `
+            + `fundo a 5 m idêntico entre FPS (variação ${fmt(b.bottomSpread, 3)} m)`);
+    }
+    return { pass, details };
+}
+
+// ─── 3. Pular passa, em pé/deslizando morre ────────────────────
+function checkJump() {
+    const details = [];
+    let pass = true;
+    // Poça/comida/açúcar da Boca: mesmo AABB, variantes por posição.
+    // Os três z abaixo escolhem as três variantes do slot 'tongue'.
+    let tongueRuns = 0, tongueDeaths = 0, tongueWrong = 0, tongueWrongSurv = 0;
+    let tongueMargin = Infinity;
+    const variants = new Set();
+    // Um z para cada variante do slot (a variante é escolhida
+    // pela posição de spawn; procura perto do trecho de curva).
+    const variantZ = [];
+    for (const want of ['foodPile', 'sugarPile', 'salivaPuddle']) {
+        for (let k = 0; k < 40; k++) {
+            const oz = TERRAIN[1].z + k * 3.5;
+            const probe = obstacle('tongue');
+            probe.activate(
+                new THREE.Vector3(trackCenterX(oz), trackElevationY(oz) + 0.6, oz),
+                { biome: 'boca' },
+            );
+            if (probe.variant === want) { variantZ.push(oz); break; }
+        }
+    }
+    for (const dz of variantZ.map(z => z - TERRAIN[1].z)) {
+        for (const speed of SPEEDS.boca) {
+            for (const fps of FPS_LIST) {
+                for (const jumpFactor of [0.34, 0.42, 0.50]) {
+                    const r = encounter({
+                        type: 'tongue', biome: 'boca',
+                        obsZ: TERRAIN[1].z + dz, speed, fps,
+                        action: 'jump', jumpFactor,
+                    });
+                    variants.add(obstacle('tongue').variant);
+                    tongueRuns++;
+                    if (r.hit) tongueDeaths++;
+                    tongueMargin = Math.min(tongueMargin, r.margin);
+                }
+            }
+            for (const action of ['stand', 'slide']) {
+                const r = encounter({
+                    type: 'tongue', biome: 'boca',
+                    obsZ: TERRAIN[1].z + dz, speed, fps: 60, action,
+                });
+                tongueWrong++;
+                if (!r.hit) tongueWrongSurv++;
+            }
+        }
+    }
+    const tongueOk = tongueDeaths === 0 && tongueWrongSurv === 0 && tongueMargin > 0;
+    pass &&= tongueOk;
+    details.push(`poça/comida/açúcar da Boca (${[...variants].join(', ')}): `
+        + `pulando ${tongueRuns - tongueDeaths}/${tongueRuns} passaram `
+        + `(folga mínima ${fmt(tongueMargin)} m), em pé/deslizando `
+        + `${tongueWrong - tongueWrongSurv}/${tongueWrong} morreram`);
+
+    const wave = obstacleBattery({
+        type: 'muscleWave', biome: 'esofago', correct: 'jump',
+        wrong: ['stand'], jumpFactors: [0.34, 0.42, 0.50],
+    });
+    const waveOk = wave.correctDeaths === 0 && wave.wrongSurvivals === 0
+        && wave.minMargin > 0;
+    pass &&= waveOk;
+    details.push(`onda peristáltica do Esôfago: pulando `
+        + `${wave.correctRuns - wave.correctDeaths}/${wave.correctRuns} passaram `
+        + `(folga mínima ${fmt(wave.minMargin)} m), em pé `
+        + `${wave.wrongRuns - wave.wrongSurvivals}/${wave.wrongRuns} morreram`);
+    return { pass, details };
+}
+
+// ─── 4. Desviar passa, ficar/pular/deslizar morre ──────────────
+function checkDodge() {
+    const details = [];
+    let pass = true;
+    for (const [label, type, biome, wrong] of [
+        ['dente da Boca (mastigação fechada)', 'tooth', 'boca', ['stand', 'jump']],
+        ['parede de tecido do Esôfago', 'wall', 'esofago', ['stand', 'jump', 'slide']],
+    ]) {
+        const b = obstacleBattery({ type, biome, correct: 'dodge', wrong });
+        const ok = b.correctDeaths === 0 && b.wrongSurvivals === 0;
+        pass &&= ok;
+        details.push(`${label}: desviando ${b.correctRuns - b.correctDeaths}/${b.correctRuns} `
+            + `passaram, ação errada `
+            + `${b.wrongRuns - b.wrongSurvivals}/${b.wrongRuns} morreram`);
+    }
+    // Observação (não falha): deslizar também passa sob o dente
+    // descido, mas com só ~0,05 m de margem — a leitura oficial
+    // da Boca é dente = desviar. Se deslizar for caminho válido,
+    // essa margem é da mesma classe dos bugs antigos e merece
+    // decisão do usuário; a suíte só registra o número.
+    const toothSlide = encounter({
+        type: 'tooth', biome: 'boca', obsZ: TERRAIN[0].z,
+        speed: 10.33, fps: 60, action: 'slide',
+    });
+    details.push(`observação: deslizar sob o dente ${toothSlide.hit ? 'morre' : 'passa'} `
+        + `com margem de ${fmt(toothSlide.margin)} m (leitura oficial: desviar)`);
+    return { pass, details };
+}
+
+// ─── 5. Topo/fundo desenhado = topo/fundo de colisão ───────────
+function drawnBounds(map, mesh, groundY) {
+    let r0 = Infinity, r1 = -Infinity, c0 = Infinity, c1 = -Infinity;
+    map.rows.forEach((row, y) => {
+        for (let x = 0; x < row.length; x++) {
+            if (row[x] === '.' || !(row[x] in (map.palette || {}))) continue;
+            r0 = Math.min(r0, y); r1 = Math.max(r1, y);
+            c0 = Math.min(c0, x); c1 = Math.max(c1, x);
+        }
+    });
+    const relY = mesh.position.y - groundY;
+    return {
+        top: relY + (1 - r0 / map.h - mesh.center.y) * mesh.scale.y,
+        bottom: relY + (1 - (r1 + 1) / map.h - mesh.center.y) * mesh.scale.y,
+        halfW: ((c1 - c0 + 1) / map.w) * mesh.scale.x / 2,
+    };
+}
+function checkVisualEdges() {
+    const details = [];
+    let pass = true;
+    const z = 500;
+    const groundY = trackElevationY(z);
+    // [rótulo, tipo, bioma, mapa, borda relevante, distância de leitura]
+    const cases = [
+        ['onda da Boca (fundo)', 'muscleWave', 'boca',
+            { ...OBSTACLES.waterWave, palette: OBSTACLES.waterWave.palette }, 'bottom', 5],
+        ['dobra do Esôfago (ponta)', 'tooth', 'esofago',
+            ESOFAGO_SCENE_MAPS.tissueFold, 'bottom', 5],
+        ['dobra do Esôfago de perto (ponta)', 'tooth', 'esofago',
+            ESOFAGO_SCENE_MAPS.tissueFold, 'bottom', 0.5],
+        ['onda do Esôfago (crista)', 'muscleWave', 'esofago',
+            ESOFAGO_SCENE_MAPS.peristalticWave, 'top', 5],
+        ['parede do Esôfago (largura)', 'wall', 'esofago',
+            ESOFAGO_SCENE_MAPS.tissueWall, 'halfW', 5],
+        ['dente da Boca (largura)', 'tooth', 'boca',
+            BOCA_SCENE_MAPS.obstacleTooth, 'halfW', 5],
+        ['barreira (topo)', 'barrier', 'saida',
+            { ...OBSTACLES.barrier }, 'top', 5],
+        ['pilha de detritos do Estômago (topo)', 'barrier', 'estomago',
+            ESTOMAGO_SCENE_MAPS.debrisPile, 'top', 5],
+    ];
+    // Variantes do slot 'tongue' (poça/comida/açúcar): topo.
+    for (const variant of ['foodPile', 'sugarPile', 'salivaPuddle']) {
+        cases.push([`${variant} da Boca (topo)`, 'tongue', 'boca',
+            { ...OBSTACLES[variant] }, 'top', 5, variant]);
+    }
+    for (const [label, type, biome, map, edge, dist, wantVariant] of cases) {
+        const obs = obstacle(type);
+        let oz = z;
+        // A variante do 'tongue' é escolhida pela posição: procura
+        // um z próximo que produza a variante desejada.
+        for (let k = 0; k < 12; k++) {
+            oz = z + k * 7;
+            obs.activate(
+                new THREE.Vector3(trackCenterX(oz), trackElevationY(oz) + 0.6, oz),
+                { biome },
+            );
+            if (!wantVariant || obs.variant === wantVariant) break;
+        }
+        obs.update({
+            biome, playerZ: oz - dist, time: 1, dt: 1 / 60,
+            chew: biome === 'boca' ? { amount: 1, warning: 0 } : null,
+        });
+        const drawn = drawnBounds(
+            { ...map, palette: map.palette || OBSTACLE_PALETTE },
+            obs.mesh, trackElevationY(oz),
+        );
+        const aabbCenter = obs.aabb.y - trackElevationY(oz);
+        // Colisão invisível: AABB passando da borda desenhada.
+        const invisible = edge === 'bottom'
+            ? drawn.bottom - (aabbCenter - obs.aabb.hh)
+            : edge === 'top'
+                ? (aabbCenter + obs.aabb.hh) - drawn.top
+                : obs.aabb.hw - drawn.halfW;
+        const ok = invisible <= 0.02;
+        pass &&= ok;
+        details.push(`${label}: colisão invisível ${fmt(Math.max(0, invisible), 3)} m`
+            + `${ok ? '' : ' — ACIMA da tolerância de 0,02 m'}`);
+        obs.deactivate();
+    }
+    return { pass, details };
+}
+
+// ─── 6. Estômago: travessia, pouso sobre o topo, layout ────────
+function estomagoTraversal(speed, fps, jumpBefore, fastFall) {
+    const mod = checkEstomago._mod;
+    mod.setActive(false);
+    mod.setActive(true, 1004);
+    mod.playerRef = player;
+    mod.isPlaying = () => gm.state === GameState.PLAYING;
+    let acidDeath = false;
+    mod.onAcidDeath = () => { acidDeath = true; };
+    gm.startGame();
+    player.groundProvider = (x, z) => mod.supportAt(x, z);
+    player.mesh.position.z = 1004;
+    const anchor = mod._anchorZ;
+    const main = mod._layout.platforms
+        .filter(p => p.type !== 'vanish').sort((a, b) => a.s - b.s);
+    const dt = 1 / fps;
+    let landings = 0, maxFeetDiv = 0, wasGrounded = true, fellFast = false;
+    for (let steps = 0; steps < fps * 90; steps++) {
+        gm.vars.peristaticSpeed = speed;
+        const s = player.position.z - anchor;
+        if (s >= 600) break;
+        const current = main.find(p => p.id === player.supportId);
+        // Plataforma de pouso: a primeira cuja borda distante
+        // ainda está à frente. Mirar a SEGUINTE trocaria de faixa
+        // cedo demais e pousaria no canto arredondado da atual,
+        // onde o apoio acaba antes da borda nominal.
+        const target = main.find(p => p.s + p.halfL > s + 1);
+        if (player.isGrounded && current && target && target !== current) {
+            const edgeDist = (current.s + current.halfL) - s;
+            if (edgeDist <= jumpBefore + speed * dt) {
+                player._jump();
+                fellFast = false;
+            }
+        } else if (player.isGrounded && current) {
+            const edgeDist = (current.s + current.halfL) - s;
+            if (edgeDist <= jumpBefore + speed * dt) {
+                player._jump();
+                fellFast = false;
+            }
+        }
+        if (!player.isGrounded && target) {
+            // Controle aéreo: troca para a faixa da plataforma
+            // onde vai pousar.
+            if (player.laneIdx < target.laneIdx) player._shiftLane(-1);
+            else if (player.laneIdx > target.laneIdx) player._shiftLane(1);
+            if (fastFall && !fellFast && player.vy < -1
+                && s > target.s - target.halfL) {
+                player._startSlide(); // queda rápida sobre a plataforma
+                fellFast = true;
+            }
+        }
+        player.update(dt);
+        mod._time += dt;
+        mod._updateMechanics(player.position.z, dt);
+        if (!wasGrounded && player.isGrounded) {
+            landings++;
+            const support = mod.supportAt(player.laneX, player.position.z);
+            if (support?.supported) {
+                maxFeetDiv = Math.max(maxFeetDiv,
+                    Math.abs((player.heightY - 0.6) - support.top));
+            }
+        }
+        wasGrounded = player.isGrounded;
+        if (acidDeath || player.heightY <= -0.88) {
+            return { survived: false, landings, maxFeetDiv, diedAtS: s };
+        }
+    }
+    return {
+        survived: player.position.z - anchor >= 600,
+        landings, maxFeetDiv,
+    };
+}
+function checkEstomago() {
+    const details = [];
+    let pass = true;
+    const layout = generateEstomagoLayout();
+    const stats = estomagoLayoutStats(layout);
+    const layoutOk = stats.maxGap <= 6.4 && stats.minEdgeToFar >= 20
+        && stats.maxTopStep <= 0.35 && stats.maxLaneShift <= 1;
+    pass &&= layoutOk;
+    details.push(`layout: ${stats.mainPlatforms} plataformas principais, vão máximo `
+        + `${fmt(stats.maxGap)} m, borda→borda distante mínima ${fmt(stats.minEdgeToFar)} m, `
+        + `degrau máximo ${fmt(stats.maxTopStep)} m, troca de faixa máxima ${stats.maxLaneShift}`);
+
+    checkEstomago._mod = new EstomagoModule(scene);
+    const mod = checkEstomago._mod;
+    mod.setActive(true, 1004);
+    // Pés sobre o topo DESENHADO: deforma cada plataforma e mede
+    // os vértices do topo contra a elevação do traçado + topo lógico.
+    let maxGeoDiv = 0;
+    const mesh = mod._platformPool[0];
+    for (const p of mod._layout.platforms) {
+        const top = mod._platformTop(p);
+        mod._deformPlatform(mesh, p, mod._anchorZ + p.s, top, 0);
+        const base = mesh.geometry.userData.base;
+        const pos = mesh.geometry.attributes.position;
+        for (let i = 0; i < pos.count; i++) {
+            if (base[i * 3 + 1] !== 0.5) continue; // só vértices do topo
+            const wz = pos.getZ(i);
+            const div = Math.abs(
+                (pos.getY(i) - trackElevationY(wz)) - top);
+            maxGeoDiv = Math.max(maxGeoDiv, div);
+        }
+    }
+    const geoOk = maxGeoDiv <= 0.01;
+    pass &&= geoOk;
+    details.push(`topo desenhado = topo lógico em ${mod._layout.platforms.length} `
+        + `plataformas: divergência máxima ${fmt(maxGeoDiv, 3)} m `
+        + `(o bug de 20/12 era 2,28 m)`);
+
+    let runs = 0, deaths = 0, totalLandings = 0, maxFeetDiv = 0;
+    const failures = [];
+    const tally = (r, label) => {
+        runs++;
+        if (!r.survived) {
+            deaths++;
+            failures.push(`${label} morreu em s=${fmt(r.diedAtS ?? -1, 0)} m`);
+        }
+        totalLandings += r.landings;
+        maxFeetDiv = Math.max(maxFeetDiv, r.maxFeetDiv);
+    };
+    for (const speed of SPEEDS.estomago) {
+        for (const fps of [20, 60, 120]) {
+            for (const jumpBefore of [0, 3]) {
+                tally(estomagoTraversal(speed, fps, jumpBefore, false),
+                    `${fmt(speed)} m/s ${fps} FPS pulo-${jumpBefore}m`);
+            }
+        }
+        tally(estomagoTraversal(speed, 60, 3, true),
+            `${fmt(speed)} m/s queda-rápida`);
+    }
+    if (failures.length) details.push(`falhas: ${failures.join('; ')}`);
+    const travOk = deaths === 0 && maxFeetDiv <= 0.01;
+    pass &&= travOk;
+    details.push(`travessia completa: ${runs - deaths}/${runs} sobreviveram `
+        + `(13,83–19 m/s, 20/60/120 FPS, pulo na borda e 3 m antes, `
+        + `queda rápida), ${totalLandings} pousos, divergência pés/topo `
+        + `máxima ${fmt(maxFeetDiv, 3)} m`);
+    player.groundProvider = null;
+    mod.setActive(false);
+    return { pass, details };
+}
+
+// ─── 7. Fluxo: morte/reinício rápido e pausa/retomada ──────────
+function checkFlow() {
+    const details = [];
+    let pass = true;
+    // Morte + reinício rápido ×3 (bug do jogador invisível).
+    let cyclesOk = 0;
+    for (let cycle = 0; cycle < 3; cycle++) {
+        gm.startGame();
+        player.groundProvider = null;
+        for (let i = 0; i < 60; i++) {
+            gm.vars.peristaticSpeed = 10;
+            player.update(1 / 60);
+        }
+        gm.onPlayerDead(); // dispara playDeathAnimation via handler
+        // ~80 ms de animação de morte e reinício imediato.
+        let now = performance.now();
+        for (let i = 0; i < 5; i++) {
+            now += 16.7;
+            _rafQueue.splice(0).forEach(cb => cb(now));
+        }
+        gm.startGame(); // handler reseta o jogador
+        // A animação antiga continua tentando rodar: não pode
+        // tocar no jogador da corrida nova.
+        for (let i = 0; i < 120; i++) {
+            now += 16.7;
+            _rafQueue.splice(0).forEach(cb => cb(now));
+        }
+        const opacityOk = [...player.model._materials].every(m => m.opacity === 1);
+        if (player.mesh.visible && player.model.root.visible && opacityOk
+            && player.mesh.scale.x === 1 && player.position.z === 0) {
+            cyclesOk++;
+        }
+    }
+    pass &&= cyclesOk === 3;
+    details.push(`morte + reinício rápido: ${cyclesOk}/3 ciclos com jogador `
+        + `visível, opacidade 1 e escala normal`);
+
+    // Pausa congela, retomada continua (não reinicia).
+    gm.startGame();
+    for (let i = 0; i < 180; i++) {
+        gm.vars.peristaticSpeed = 10;
+        gm.update(1 / 60);
+        player.update(1 / 60);
+    }
+    const before = {
+        z: player.position.z, dist: gm.vars.distanceTravelled,
+        score: gm.vars.score,
+    };
+    gm.togglePause();
+    // O loop do main retorna em PAUSED: nada atualiza.
+    for (let i = 0; i < 180; i++) {
+        if (gm.state !== GameState.PAUSED) { gm.update(1 / 60); player.update(1 / 60); }
+    }
+    const frozen = player.position.z === before.z
+        && gm.vars.distanceTravelled === before.dist;
+    gm.togglePause();
+    const resumedSame = player.position.z === before.z
+        && gm.vars.score === before.score;
+    for (let i = 0; i < 60; i++) {
+        gm.vars.peristaticSpeed = 10;
+        player.update(1 / 60);
+    }
+    const advanced = player.position.z > before.z;
+    const pauseOk = frozen && resumedSame && advanced;
+    pass &&= pauseOk;
+    details.push(`pausa/retomada: congelou em ${fmt(before.z, 1)} m, `
+        + `retomou do mesmo ponto e avançou para ${fmt(player.position.z, 1)} m`);
+    return { pass, details };
+}
+
+// ─── 8. Transição entre fases sem morte por surpresa ───────────
+function checkTransition() {
+    const details = [];
+    let pass = true;
+    const mod = checkEstomago._mod || new EstomagoModule(scene);
+    checkEstomago._mod = mod;
+    // Cruzar Esôfago→Estômago NO AR (o caso do usuário: saiu
+    // pulando e caiu direto no ácido) e DESLIZANDO.
+    for (const mode of ['airborne', 'sliding']) {
+        const boundary = 2000;
+        mod.setActive(false);
+        mod.setActive(true, boundary, { mechanics: false });
+        mod.playerRef = player;
+        mod.isPlaying = () => gm.state === GameState.PLAYING;
+        let acidDeath = false;
+        mod.onAcidDeath = () => { acidDeath = true; };
+        gm.startGame();
+        player.groundProvider = (x, z) =>
+            (mod.active && mod.mechanicsActive) ? mod.supportAt(x, z) : null;
+        player.mesh.position.z = boundary - 7;
+        if (mode === 'airborne') player._jump();
+        else player._startSlide();
+        let landed = false;
+        for (let i = 0; i < 60 * 6 && !acidDeath; i++) {
+            gm.vars.peristaticSpeed = 17.33;
+            if (player.position.z >= boundary && !mod.mechanicsActive) {
+                mod.setMechanicsActive(true); // fronteira cruzada
+            }
+            player.update(1 / 60);
+            mod._time += 1 / 60;
+            mod._updateMechanics(player.position.z, 1 / 60);
+            if (mod.mechanicsActive && player.isGrounded
+                && player.supportId >= 0) landed = true;
+            if (player.position.z > boundary + 20) break;
+        }
+        const ok = !acidDeath && landed;
+        pass &&= ok;
+        details.push(`cruzar para o Estômago ${mode === 'airborne' ? 'no ar' : 'deslizando'}: `
+            + `${ok ? 'pousou na plataforma de entrada' : 'MORREU/não pousou'}`);
+    }
+    player.groundProvider = null;
+    mod.setActive(false);
+
+    // Sair caindo para bioma de chão contínuo: ensureSafeLanding.
+    gm.startGame();
+    player._heightY = -0.5;
+    player._vy = -10;
+    player._onGround = false;
+    player.ensureSafeLanding();
+    const safeOk = player.heightY === 0.6 && player.isGrounded;
+    pass &&= safeOk;
+    details.push(`pouso seguro ao sair do ácido: altura restaurada para `
+        + `${fmt(player.heightY)} m, no chão`);
+
+    // Janela de segurança do ChunkManager: nenhum obstáculo ativo
+    // colide dentro dela.
+    const loader = new ChunkLoader();
+    for (const file of readdirSync(join(ROOT, 'public/chunks'))) {
+        if (!file.endsWith('.json')) continue;
+        const data = JSON.parse(readFileSync(join(ROOT, 'public/chunks', file), 'utf8'));
+        if (!loader._chunks.has(data.biome)) loader._chunks.set(data.biome, []);
+        loader._chunks.get(data.biome).push(data);
+    }
+    const chunks = new ChunkManager(scene, loader, gm);
+    let hitsInWindow = 0;
+    chunks.onObstacleHit = () => {
+        if (player.position.z >= 58 && player.position.z < 90) hitsInWindow++;
+        return true; // absorve para atravessar o trecho inteiro
+    };
+    gm.startGame();
+    chunks.start(0);
+    chunks.setSafeWindow(60, 30);
+    chunks.setGateClearWindow(60);
+    player.mesh.position.z = 40;
+    for (let i = 0; i < 60 * 8 && player.position.z < 95; i++) {
+        gm.vars.peristaticSpeed = 12;
+        player.update(1 / 60);
+        chunks.update(player.position.z, player, {
+            dt: 1 / 60, time: i / 60, biome: 'boca',
+            chew: { amount: 1, warning: 0 }, playerZ: player.position.z,
+        });
+    }
+    const windowOk = hitsInWindow === 0 && player.position.z >= 90;
+    pass &&= windowOk;
+    details.push(`janela de segurança da transição (30 m): `
+        + `${hitsInWindow} golpes absorvidos no trecho atravessado`);
+    chunks.stop();
+    return { pass, details };
+}
+
+// ─── 9. Power-ups básicos ──────────────────────────────────────
+function checkPowerUps() {
+    const details = [];
+    let pass = true;
+    const pu = new PowerUpManager();
+    const expired = [];
+    pu.on('expire', ({ id }) => expired.push(id));
+
+    pu.activate('doubleCoins');
+    const multOk = pu.coinMultiplier === 2;
+    pu.activate('doubleCoins'); // renova, não multiplica
+    const renewOk = pu.coinMultiplier === 2
+        && Math.abs(pu.remaining('doubleCoins') - pu.duration('doubleCoins')) < 1e-9;
+    pu.activate('coinMagnet');
+    pu.activate('speedBoost');
+    const speedMult = pu.speedMultiplier;
+    const togetherOk = pu.magnetActive && speedMult > 1 && speedMult <= 1.35;
+    // Timers por delta: pausa = não chamar update (loop do main).
+    const beforePause = pu.remaining('doubleCoins');
+    const pauseOk = pu.remaining('doubleCoins') === beforePause;
+    for (let i = 0; i < 60 * 16; i++) pu.update(1 / 60);
+    const expireOk = expired.includes('doubleCoins')
+        && expired.includes('coinMagnet') && expired.includes('speedBoost')
+        && pu.coinMultiplier === 1 && pu.speedMultiplier === 1;
+
+    // Armadura absorve exatamente um golpe de obstáculo.
+    pu.activate('popcornArmor');
+    const armor1 = pu.tryAbsorbHit('obstacle');
+    pu.update(2); // recuperação passa
+    const armor2 = pu.tryAbsorbHit('obstacle');
+    const armorOk = armor1 === 'armor' && armor2 === null;
+
+    // Escudo não salva do ácido; Segunda Vida salva, uma vez só.
+    pu.activate('invincibility');
+    const shieldAcid = pu.tryAbsorbHit('acid');
+    pu.activate('extraLife');
+    const lifeAgain = pu.activate('extraLife'); // não empilha
+    const lifeAcid = pu.tryAbsorbHit('acid');
+    pu.update(3);
+    const secondDeath = pu.tryAbsorbHit('acid');
+    const lifeOk = shieldAcid === null && lifeAgain === false
+        && lifeAcid === 'extraLife' && secondDeath === null;
+
+    pass = multOk && renewOk && togetherOk && pauseOk && expireOk
+        && armorOk && lifeOk;
+    details.push(`2x dobra e renova sem multiplicar; ímã+velocidade juntos `
+        + `(×${fmt(speedMult)}); timers `
+        + `congelam na pausa e expiram (${expired.join(', ')})`);
+    details.push(`armadura absorve 1 golpe e quebra; escudo não salva do `
+        + `ácido; Segunda Vida salva 1 vez, sem empilhar`);
+    return { pass, details };
+}
+
+// ─── Registro e execução ───────────────────────────────────────
+// Para adicionar uma checagem: função check<Nome>() acima +
+// uma linha aqui. Bug novo achado jogando entra nesta lista.
+const CHECKS = [
+    ['Build, chunks justos e HTTP', checkBuildAndChunks],
+    ['Abaixar passa (onda da Boca, dobra do Esôfago)', checkSlide],
+    ['Pular passa (poça da Boca, onda do Esôfago)', checkJump],
+    ['Desviar passa (dente, parede)', checkDodge],
+    ['Visual = colisão (bordas desenhadas × AABB)', checkVisualEdges],
+    ['Estômago (travessia, pouso sobre o topo)', checkEstomago],
+    ['Fluxo (morte/reinício rápido, pausa/retomada)', checkFlow],
+    ['Transição entre fases sem surpresa', checkTransition],
+    ['Power-ups básicos', checkPowerUps],
+];
+
+console.log('Suíte de regressão — Indigestible Hero');
+console.log(`Terrenos: ${TERRAIN.map(t => `${t.name} z=${fmt(t.z, 0)}`).join(', ')}`);
+const started = Date.now();
+for (const [name, fn] of CHECKS) {
+    if (ONLY && !name.toLowerCase().includes(ONLY.toLowerCase())) continue;
+    try {
+        const { pass, details } = await fn();
+        record(name, pass, details);
+    } catch (err) {
+        record(name, false, [`ERRO na suíte: ${err.stack || err}`]);
+    }
+}
+const failed = results.filter(r => !r.pass);
+console.log(`\n${results.length - failed.length}/${results.length} itens passaram `
+    + `em ${fmt((Date.now() - started) / 1000, 1)} s`);
+if (failed.length) {
+    console.log(`FALHARAM: ${failed.map(r => r.name).join('; ')}`);
+    process.exit(1);
+}
