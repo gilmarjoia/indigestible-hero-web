@@ -47,6 +47,14 @@ export class MainMenu {
         this._idleTimer = null; // idle animado (6 frames, 7 FPS)
         this._idleFrame = 0;
         this._idleSelection = null;
+        // Abertura da entrada (2026-12-22): o grão cai do alto,
+        // pousa na língua e fica de frente em pose heroica.
+        // Repete a cada volta ao menu; é curta (~1 s) e o botão
+        // ME ENGULA! fica clicável desde o primeiro frame.
+        this._heroStage = this._el.querySelector('.hero-stage');
+        this._entryStart = performance.now();
+        this._reducedMotion = window.matchMedia
+            ?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
         const start = () => {
             if (this._starting) return;
@@ -104,6 +112,9 @@ export class MainMenu {
 
     show() {
         this._starting = false;
+        // Voltou ao menu: a queda da abertura repete (curta e
+        // sem travar o botão de jogar).
+        this._entryStart = performance.now();
         this._el.classList.remove('fade-out');
         this._el.style.display = '';
         this._refreshRecords();
@@ -319,11 +330,44 @@ export class MainMenu {
         if (this._skinPreview) {
             drawCorn3DPreview(this._skinPreview, sel.characterId, sel.accessoryId, 'idle', t);
         }
-        if (this._logoCorn) {
-            // Herói correndo sobre a língua rumo à garganta, em
-            // três quartos olhando por cima do ombro (pose hero).
-            drawCorn3DPreview(this._logoCorn, sel.characterId, sel.accessoryId, 'hero', t);
+        if (this._logoCorn) this._drawEntryHero(sel, t);
+    }
+
+    /**
+     * Abertura: queda do alto (0–0,62 s, acelerando), pouso na
+     * língua com squash e splash (0,62–1,0 s) e pose heroica
+     * de frente em idle vivo daí em diante. A posição vertical
+     * e a sombra vão por variáveis CSS no palco; o atributo
+     * data-entry-phase expõe a fase para sondas de captura.
+     * Movimento reduzido: entra direto na pose, sem queda.
+     */
+    _drawEntryHero(sel, t) {
+        const stage = this._heroStage;
+        const elapsed = this._reducedMotion
+            ? 99 : (performance.now() - this._entryStart) / 1000;
+        const FALL = 0.62, LAND = 0.38;
+        let phase, pose, poseTime, dropPx = 0, shadow = 1, splash = 1;
+        if (elapsed < FALL) {
+            phase = 'fall'; pose = 'fall'; poseTime = elapsed;
+            const p = elapsed / FALL;
+            // Cai acelerando, do alto da tela até a língua.
+            dropPx = -Math.round(window.innerHeight * 0.46 * (1 - Math.pow(p, 1.7)));
+            shadow = 0.30 + p * 0.70;
+        } else if (elapsed < FALL + LAND) {
+            phase = 'land'; pose = 'land';
+            poseTime = (elapsed - FALL) / LAND;
+            splash = Math.min(1, poseTime / 0.55);
+        } else {
+            phase = 'pose'; pose = 'pose'; poseTime = t;
+            splash = 1;
         }
+        if (stage) {
+            stage.dataset.entryPhase = phase;
+            stage.style.setProperty('--entry-drop', `${dropPx}px`);
+            stage.style.setProperty('--entry-shadow', shadow.toFixed(3));
+            stage.style.setProperty('--entry-splash', splash.toFixed(3));
+        }
+        drawCorn3DPreview(this._logoCorn, sel.characterId, sel.accessoryId, pose, poseTime);
     }
 
     _startIdle() {

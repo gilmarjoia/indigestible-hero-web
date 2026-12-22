@@ -2111,3 +2111,60 @@ html, body {
   /* Moeda da trilha sai de cima do cartão do ímã. */
   .trail-2 { right: 7%; bottom: 14px; }
 }
+
+/* ============================================================
+   ABERTURA COM QUEDA (2026-12-22): pedido do Gilmar — nada de
+   personagem correndo nem de costas na tela principal. O grão
+   cai do alto, pousa na língua e fica de frente em pose
+   heroica. A linha do tempo vive no MainMenu.js e chega aqui
+   por variáveis no palco: --entry-drop (altura da queda),
+   --entry-shadow (sombra crescendo na aproximação) e
+   --entry-splash (splash de saliva do pouso).
+   ============================================================ */
+.hero-stage {
+  --entry-drop: 0px;
+  --entry-shadow: 1;
+  --entry-splash: 0;
+}
+#logo-corn {
+  transform: translateY(calc(-24px + var(--entry-drop)));
+  pointer-events: none;
+}
+.hero-shadow {
+  transform: translateX(-50%) scale(var(--entry-shadow));
+  opacity: calc(0.35 + var(--entry-shadow) * 0.65);
+  animation: none;
+}
+/* Splash de saliva do pouso: anel achatado + gotas, some rápido. */
+.hero-splash {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  bottom: 30px;
+  width: 170px;
+  height: 44px;
+  border: 5px solid rgba(168, 224, 255, 0.9);
+  border-radius: 50%;
+  pointer-events: none;
+  transform: translateX(-50%)
+    scale(calc(0.35 + var(--entry-splash) * 0.85));
+  opacity: calc((1 - var(--entry-splash)) * 0.95);
+}
+.hero-splash::before,
+.hero-splash::after {
+  content: "";
+  position: absolute;
+  width: 11px;
+  height: 15px;
+  border-radius: 50% 50% 60% 60%;
+  background: rgba(168, 224, 255, 0.95);
+}
+.hero-splash::before { left: 6px; top: -16px; }
+.hero-splash::after { right: 10px; top: -22px; }
+@media (max-height: 700px) {
+  #logo-corn { transform: translateY(calc(-20px + var(--entry-drop))); }
+  .hero-splash { bottom: 23px; width: 140px; height: 36px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-splash { display: none; }
+}
