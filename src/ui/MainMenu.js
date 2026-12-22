@@ -65,16 +65,22 @@ export class MainMenu {
         };
         this._btnStart.addEventListener('click', start);
 
-        // O tema do menu só pode nascer de um gesto (autoplay):
-        // o primeiro toque/clique/tecla na entrada libera o áudio.
+        // Música do menu tocando ao entrar (pedido do Gilmar):
+        // tentamos o autoplay já na abertura da página. Se o
+        // navegador bloquear (regra da plataforma: sem som antes
+        // de qualquer interação), o tema começa no primeiríssimo
+        // gesto qualquer — toque em qualquer lugar, clique ou
+        // tecla — sem exigir o botão de som. Mudo salvo manda.
+        this._audio?.tryAutoplayMenu();
         const unlockAudio = () => {
-            this._audio?.init();
-            this._audio?.playMenuBGM();
+            if (this._el.style.display === 'none') return;
+            if (!this._audio?.enabled) return;
+            this._audio.init();
+            this._audio.playMenuBGM();
         };
-        this._el.addEventListener('pointerdown', unlockAudio);
-        window.addEventListener('keydown', () => {
-            if (this._el.style.display !== 'none') unlockAudio();
-        });
+        window.addEventListener('pointerdown', unlockAudio);
+        window.addEventListener('touchstart', unlockAudio, { passive: true });
+        window.addEventListener('keydown', unlockAudio);
 
         this._btnSound?.addEventListener('click', () => {
             this._audio?.init();
@@ -120,14 +126,16 @@ export class MainMenu {
         this._refreshRecords();
         this._buildSelection();
         this._refreshSoundButton();
-        // Voltando ao menu com áudio já liberado, o tema retoma.
-        if (this._audio?.ready) this._audio.playMenuBGM();
+        // Voltando ao menu, o tema do menu retoma (o do jogo para
+        // na troca: um sequenciador só, sem sobreposição).
+        if (this._audio?.enabled) this._audio.playMenuBGM();
     }
 
     _clickSound() {
-        this._audio?.init();
-        this._audio?.playMenuBGM();
-        this._audio?.playSFX('click');
+        if (!this._audio?.enabled) return;
+        this._audio.init();
+        this._audio.playMenuBGM();
+        this._audio.playSFX('click');
     }
 
     _refreshSoundButton() {

@@ -73,8 +73,10 @@ export function drawCorn3DPreview(canvas, characterId, accessoryId, pose = 'idle
         model.root.rotation.set(0, 0, 0);
         _applyLanding(model, Math.min(1, Math.max(0, time)));
     } else if (pose === 'pose') {
-        // De frente, balanço mínimo: a pose é o assunto.
-        model.root.rotation.set(0, Math.sin(time * 0.9) * 0.07, 0);
+        // De frente o tempo todo, mas vivo: balanço de corpo
+        // inteiro acompanhando o idle (nada de costas/corrida).
+        model.root.rotation.set(
+            0, Math.sin(time * 0.9) * 0.10, Math.sin(time * 1.7) * 0.025);
         _applyHeroPose(model, time);
     } else {
         model.root.rotation.z = 0;
@@ -132,24 +134,72 @@ function _applyLanding(model, p) {
 }
 
 /**
- * Pose heroica de frente: mãos na cintura, pernas afastadas,
- * peito aberto, sobrancelha determinada e sorriso confiante,
- * sobre o idle vivo (respiração/piscada do estado IDLE).
+ * Pose heroica de frente, VIVA (2026-12-22: abertura estava
+ * estática demais). Base: mãos na cintura, pernas afastadas,
+ * peito aberto, sobre o idle (respiração/piscada). Por cima,
+ * em ciclos desencontrados para não virar ritmo mecânico:
+ * - olhar passeando (pupilas varrem e param, como quem espera);
+ * - aceno ocasional com um braço (~1 s a cada ~6,4 s);
+ * - pulinho ocasional no lugar (~0,55 s a cada ~8,7 s),
+ *   com squash na saída e no pouso, sem sair da língua;
+ * - sobrancelha/sorriso respirando junto.
+ * Sempre de frente; nada de corrida nem de costas no menu.
  */
 function _applyHeroPose(model, t) {
-    const sway = Math.sin(t * 2.2) * 0.03;
+    const sway = Math.sin(t * 2.2) * 0.045;
+
+    // Aceno: envelope sobe e desce dentro da janela do ciclo.
+    const waveCycle = t % 6.4;
+    const waveP = (waveCycle - 4.7) / 1.1;
+    const waveEnv = (waveP > 0 && waveP < 1) ? Math.sin(waveP * Math.PI) : 0;
+    const waveFlap = Math.sin(t * 11) * 0.38 * waveEnv;
+
+    // Pulinho: arco curto com squash nas pontas.
+    const hopCycle = (t + 2.3) % 8.7;
+    const hopP = hopCycle / 0.55;
+    const hopping = hopP < 1;
+    const hopY = hopping ? Math.sin(hopP * Math.PI) * 0.17 : 0;
+    const hopSquash = hopping
+        ? 1 - Math.sin(Math.min(1, hopP * 3) * Math.PI) * 0.10
+            - Math.sin(Math.max(0, (hopP - 0.72) / 0.28) * Math.PI) * 0.12
+        : 1;
+    if (hopping || waveEnv > 0) {
+        model.rig.position.y += hopY;
+        model.rig.scale.y *= hopSquash;
+        model.rig.scale.x *= 1 + (1 - hopSquash) * 0.6;
+        model.rig.scale.z *= 1 + (1 - hopSquash) * 0.6;
+    }
+
     for (const arm of model.arms) {
-        arm.shoulder.rotation.set(-0.08 + sway, 0, arm.side * 1.02);
-        arm.elbow.rotation.set(-0.18, 0, -arm.side * 1.28);
+        // Braço do aceno é o da direita da tela (side > 0).
+        const waving = arm.side > 0 ? waveEnv : 0;
+        const out = 1.02 + waving * 1.62;
+        arm.shoulder.rotation.set(
+            -0.08 + sway - waving * 0.25, 0, arm.side * out);
+        arm.elbow.rotation.set(
+            -0.18, 0,
+            -arm.side * (1.28 * (1 - waving) + 0.18 * waving)
+                + (arm.side > 0 ? waveFlap : 0));
     }
     for (const leg of model.legs) {
-        leg.hip.rotation.set(0, 0, leg.side * 0.28);
-        leg.knee.rotation.x = 0.15;
-        leg.shoe.rotation.x = 0;
+        const tuck = hopping ? Math.sin(hopP * Math.PI) : 0;
+        leg.hip.rotation.set(-0.38 * tuck, 0, leg.side * (0.28 - tuck * 0.08));
+        leg.knee.rotation.x = 0.15 + tuck * 0.55;
+        leg.shoe.rotation.x = tuck * 0.3;
     }
-    model.body.rotation.x = -0.05;
+    model.body.rotation.x = -0.05 + Math.sin(t * 2.2) * 0.015;
+    model.body.rotation.z = Math.sin(t * 1.7) * 0.03;
+
+    // Olhar: varre para um lado, segura, volta — sem metrônomo.
+    const gaze = Math.sin(t * 0.55) + Math.sin(t * 0.23 + 1.7) * 0.6;
+    const pupilX = Math.max(-0.85, Math.min(0.85, gaze * 0.62))
+        + waveEnv * 0.35;
     model.applyFace({
-        brow: 0.8, mouthOpen: 0, smile: 1.18,
-        eyeOpen: _blink(t), pupilX: Math.sin(t * 0.7) * 0.25, pupilY: 0.1,
+        brow: 0.8 + Math.sin(t * 1.3) * 0.12 + waveEnv * 0.25,
+        mouthOpen: waveEnv * 0.35 + (hopping ? 0.3 : 0),
+        smile: 1.18 + Math.sin(t * 0.9) * 0.08,
+        eyeOpen: _blink(t),
+        pupilX,
+        pupilY: 0.1 + Math.sin(t * 0.8 + 0.6) * 0.22 - waveEnv * 0.15,
     });
 }

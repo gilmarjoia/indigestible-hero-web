@@ -2168,3 +2168,310 @@ html, body {
 @media (prefers-reduced-motion: reduce) {
   .hero-splash { display: none; }
 }
+
+/* ============================================================
+   ABERTURA VIVA (2026-12-22): pedido do Gilmar — a abertura
+   estava estática demais. A boca inteira respira e mastiga
+   de leve, a língua ondula, saliva pinga, moedas e setas
+   fluem rumo à garganta, power-ups e selos balançam, o
+   título entra animado com brilho passando e o botão
+   convida pulsando. Só transform/opacity (leve no celular),
+   durações desencontradas para não virar ritmo mecânico nem
+   caleidoscópio. A queda do grão e a pose de frente ficam;
+   o idle vivo dele vive no CornPreview.js.
+   ============================================================ */
+
+/* --- A boca mastigando de leve, sem fechar sobre o grão --- */
+.menu-teeth-top {
+  animation: jawTop 3.7s ease-in-out infinite alternate;
+  will-change: transform;
+}
+.menu-teeth-bottom {
+  animation: jawBottom 3.7s ease-in-out infinite alternate;
+  will-change: transform;
+}
+@keyframes jawTop {
+  0% { transform: translateY(0); }
+  55% { transform: translateY(4px); }
+  100% { transform: translateY(7px); }
+}
+@keyframes jawBottom {
+  0% { transform: translateY(0); }
+  55% { transform: translateY(-3px); }
+  100% { transform: translateY(-6px); }
+}
+/* Dentes individuais com micro-atraso: a fileira não é um bloco. */
+.menu-teeth canvas { animation: toothSway 2.9s ease-in-out infinite alternate; }
+.menu-teeth canvas:nth-child(2) { animation-delay: -0.5s; }
+.menu-teeth canvas:nth-child(3) { animation-delay: -1.1s; }
+.menu-teeth canvas:nth-child(4) { animation-delay: -0.8s; }
+.menu-teeth canvas:nth-child(5) { animation-delay: -1.6s; }
+.menu-teeth canvas:nth-child(6) { animation-delay: -0.3s; }
+@keyframes toothSway {
+  from { translate: 0 0; }
+  to { translate: 0 3px; }
+}
+/* Bochechas respirando para dentro, céu da boca descendo junto. */
+.menu-cheek-left { animation: cheekLeft 4.6s ease-in-out infinite alternate; }
+.menu-cheek-right { animation: cheekRight 5.3s ease-in-out infinite alternate; }
+@keyframes cheekLeft {
+  from { transform: translateX(0) scaleX(1); }
+  to { transform: translateX(10px) scaleX(1.04); }
+}
+@keyframes cheekRight {
+  from { transform: translateX(0) scaleX(1); }
+  to { transform: translateX(-10px) scaleX(1.04); }
+}
+.menu-palate { animation: palateDown 3.7s ease-in-out infinite alternate; }
+@keyframes palateDown {
+  from { transform: translateY(0); }
+  to { transform: translateY(6px); }
+}
+/* Fundo da garganta respirando, luz quente tremulando de leve. */
+.menu-throat {
+  transform-origin: 50% 44%;
+  animation: throatBreath 5.8s ease-in-out infinite alternate;
+}
+@keyframes throatBreath {
+  from { transform: scale(1); }
+  to { transform: scale(1.035); }
+}
+.menu-light { animation: mouthLight 4.4s ease-in-out infinite alternate; }
+@keyframes mouthLight {
+  from { opacity: 0.82; }
+  to { opacity: 1; }
+}
+.menu-throat-glow { animation-duration: 2.2s; }
+
+/* --- Língua ondulando como músculo vivo --- */
+.menu-tongue-floor {
+  transform-origin: 50% 100%;
+  animation: tongueFloorWave 3.4s ease-in-out infinite alternate;
+}
+@keyframes tongueFloorWave {
+  0% { transform: translateY(0) scaleY(1); }
+  50% { transform: translateY(-7px) scaleY(1.025); }
+  100% { transform: translateY(3px) scaleY(0.995); }
+}
+.hero-tongue {
+  transform-origin: 50% 100%;
+  animation: heroTongueWave 2.7s ease-in-out infinite alternate;
+}
+@keyframes heroTongueWave {
+  0% { transform: translateX(-50%) translateY(0) skewX(-0.7deg) scaleY(1); }
+  55% { transform: translateX(-50%) translateY(-5px) skewX(0.5deg) scaleY(1.03); }
+  100% { transform: translateX(-50%) translateY(2px) skewX(0.9deg) scaleY(0.99); }
+}
+
+/* --- Saliva: fios esticando e gotas pingando dos dentes --- */
+.menu-saliva {
+  transform-origin: 50% 0;
+  animation: salivaStretch 2.6s ease-in-out infinite alternate;
+}
+.saliva-b { animation-duration: 3.1s; animation-delay: -1.4s; }
+@keyframes salivaStretch {
+  0% { transform: translateY(0) scaleY(0.92); opacity: 0.75; }
+  70% { transform: translateY(5px) scaleY(1.22); opacity: 0.95; }
+  100% { transform: translateY(8px) scaleY(1.34); opacity: 0.85; }
+}
+.saliva-drop {
+  position: absolute;
+  z-index: 1;
+  width: 10px;
+  height: 15px;
+  border-radius: 50% 50% 62% 62%;
+  background: radial-gradient(circle at 36% 30%, #ffffff 0 18%, #a8e0ff 55%, #5db9ec 100%);
+  box-shadow: inset -2px -3px 0 rgba(43, 120, 180, 0.35);
+  opacity: 0;
+  animation: salivaFall 3.4s ease-in infinite;
+  will-change: transform, opacity;
+}
+.drop-a { left: 7%; top: 96px; animation-delay: 0.4s; }
+.drop-b { right: 6%; top: 108px; width: 8px; height: 12px; animation-delay: 1.7s; animation-duration: 4.1s; }
+.drop-c { left: 92%; top: 150px; width: 7px; height: 11px; animation-delay: 2.6s; animation-duration: 4.8s; }
+@keyframes salivaFall {
+  0% { transform: translateY(0) scale(0.5, 0.7); opacity: 0; }
+  18% { transform: translateY(10px) scale(0.9, 1.15); opacity: 0.95; }
+  72% { transform: translateY(150px) scale(0.85, 1.3); opacity: 0.9; }
+  88% { transform: translateY(196px) scale(1.5, 0.45); opacity: 0.55; }
+  100% { transform: translateY(202px) scale(1.9, 0.25); opacity: 0; }
+}
+
+/* --- Brilhos subindo no ar úmido da boca --- */
+.menu-mote {
+  position: absolute;
+  z-index: 1;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #ffffff 0 30%, rgba(255, 209, 222, 0.65) 62%, rgba(255, 209, 222, 0) 100%);
+  opacity: 0;
+  animation: moteRise 5.2s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+.mote-a { left: 22%; top: 58%; animation-delay: 0s; }
+.mote-b { left: 76%; top: 62%; width: 5px; height: 5px; animation-delay: -1.6s; animation-duration: 6.1s; }
+.mote-c { left: 33%; top: 70%; width: 6px; height: 6px; animation-delay: -3.1s; animation-duration: 5.6s; }
+.mote-d { left: 65%; top: 52%; animation-delay: -2.2s; animation-duration: 6.8s; }
+.mote-e { left: 12%; top: 66%; width: 5px; height: 5px; animation-delay: -4.2s; animation-duration: 5.9s; }
+.mote-f { left: 86%; top: 72%; width: 6px; height: 6px; animation-delay: -0.9s; animation-duration: 6.4s; }
+@keyframes moteRise {
+  0% { transform: translate(0, 0) scale(0.7); opacity: 0; }
+  22% { opacity: 0.9; }
+  55% { transform: translate(9px, -86px) scale(1.1); opacity: 0.75; }
+  100% { transform: translate(-7px, -168px) scale(0.6); opacity: 0; }
+}
+
+/* --- Moedas e brilhos da cena dançando --- */
+.menu-coin { animation: coinDance 2.3s ease-in-out infinite alternate; }
+.coin-b { animation-duration: 2.9s; animation-delay: -0.8s; }
+.coin-c { animation-duration: 2.6s; animation-delay: -1.5s; }
+.coin-d { animation-duration: 3.2s; animation-delay: -2s; }
+@keyframes coinDance {
+  0% { transform: translate(0, 0) scaleX(1) rotate(-7deg); }
+  55% { transform: translate(3px, -13px) scaleX(0.35) rotate(3deg); }
+  100% { transform: translate(-3px, -20px) scaleX(0.9) rotate(9deg); }
+}
+.menu-spark { animation-duration: 1.35s; }
+.spark-b { animation-duration: 1.7s; }
+.spark-c { animation-duration: 1.5s; }
+.spark-d { animation-duration: 1.9s; }
+
+/* --- Trilha fluindo rumo à garganta, setas empurrando --- */
+.trail-coin { animation: trailFlow 2.4s ease-in infinite; }
+.trail-2 { animation-delay: -0.6s; }
+.trail-3 { animation-delay: -1.2s; }
+.trail-4 { animation-delay: -1.8s; }
+@keyframes trailFlow {
+  0% { transform: translateY(10px) scale(1.06) scaleX(1); opacity: 0.55; }
+  35% { transform: translateY(-4px) scale(1) scaleX(0.45); opacity: 1; }
+  75% { transform: translateY(-22px) scale(0.78) scaleX(0.9); opacity: 0.95; }
+  100% { transform: translateY(-38px) scale(0.6) scaleX(0.5); opacity: 0.25; }
+}
+.tongue-chevron { animation-duration: 1.25s; }
+.chev-2 { animation-delay: -0.62s; }
+
+/* Pipoca acima da língua da base também em tela alta. */
+.pu-popcorn { top: 45.5%; }
+
+/* --- Power-ups e selos com balanço próprio --- */
+.menu-powerup { animation: powerupDance 2.5s ease-in-out infinite alternate; }
+.pu-magnet { animation-duration: 3s; animation-delay: -1.3s; }
+@keyframes powerupDance {
+  0% { transform: translateY(0) rotate(-8deg) scale(1); }
+  55% { transform: translateY(-14px) rotate(2deg) scale(1.07); }
+  100% { transform: translateY(-19px) rotate(8deg) scale(1.03); }
+}
+.hero-badge { animation: badgeWiggle 1.9s ease-in-out infinite alternate; }
+.badge-right { animation-duration: 2.3s; animation-delay: -0.9s; }
+@keyframes badgeWiggle {
+  0% { translate: 0 0; rotate: -2.5deg; }
+  55% { translate: 0 -8px; rotate: 2deg; }
+  100% { translate: 0 -11px; rotate: 3.5deg; }
+}
+
+/* --- Título entrando animado, com brilho passando --- */
+.logo-the { animation: titleDrop 0.7s cubic-bezier(0.2, 1.5, 0.4, 1) both; }
+.logo-main {
+  animation: titlePop 0.75s cubic-bezier(0.2, 1.6, 0.4, 1) 0.08s both,
+    titleShine 3.6s ease-in-out 1.1s infinite;
+}
+.logo-hero {
+  animation: titlePop 0.75s cubic-bezier(0.2, 1.6, 0.4, 1) 0.2s both,
+    titleShine 3.6s ease-in-out 1.35s infinite;
+}
+.logo-line {
+  /* Diagonal para o brilho varrer as letras de lado a lado. */
+  background-image: linear-gradient(100deg,
+    #ffb703 0%, #ffe45e 26%, #fffde7 46%, #fff3b0 58%, #ffb703 82%);
+  background-size: 220% 100%;
+  background-position: 85% 0;
+}
+@keyframes titleDrop {
+  from { transform: translateY(-26px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@keyframes titlePop {
+  0% { transform: translateY(-34px) scale(0.72) rotate(-2deg); opacity: 0; }
+  65% { transform: translateY(4px) scale(1.05) rotate(0.6deg); opacity: 1; }
+  100% { transform: translateY(0) scale(1) rotate(0deg); opacity: 1; }
+}
+@keyframes titleShine {
+  0%, 55%, 100% { background-position: 85% 0; }
+  78% { background-position: 12% 0; }
+}
+.tagline { animation: taglinePop 0.65s cubic-bezier(0.2, 1.6, 0.4, 1) 0.42s both; }
+@keyframes taglinePop {
+  from { transform: translateY(16px) scale(0.85); opacity: 0; }
+  to { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+/* --- Painéis e botões entrando em cascata --- */
+#menu-journey, #menu-records {
+  animation: panelRise 0.6s cubic-bezier(0.2, 1.4, 0.4, 1) 0.95s both;
+}
+.menu-actions .btn-menu {
+  animation: panelRise 0.55s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+.menu-actions .btn-menu:first-child { animation-delay: 1.18s; }
+.menu-actions .btn-menu:last-child { animation-delay: 1.3s; }
+@keyframes panelRise {
+  from { transform: translateY(22px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+/* --- ME ENGULA! convidando: pulso com anel de brilho --- */
+#btn-start.pulse {
+  position: relative;
+  animation: startInvite 1.5s ease-in-out 1.05s infinite;
+}
+@keyframes startInvite {
+  0%, 100% {
+    transform: scale(1);
+    box-shadow: inset 0 4px 0 rgba(255,255,255,0.5),
+      0 5px 0 rgba(43, 7, 20, 0.55), 0 0 0 0 rgba(255, 217, 77, 0.55);
+  }
+  50% {
+    transform: scale(1.055);
+    box-shadow: inset 0 4px 0 rgba(255,255,255,0.5),
+      0 7px 0 rgba(43, 7, 20, 0.55), 0 0 0 13px rgba(255, 217, 77, 0);
+  }
+}
+#btn-start .btn-play-icon {
+  display: inline-block;
+  animation: playNudge 1.5s ease-in-out infinite;
+}
+@keyframes playNudge {
+  0%, 100% { transform: translateX(0) scale(1); }
+  50% { transform: translateX(3px) scale(1.14); }
+}
+/* "THE" dourado com contorno: lê mesmo com os dentes descendo atrás. */
+.logo-the {
+  color: #ffe45e;
+  text-shadow: 2px 2px 0 rgba(74, 6, 22, 0.95), -1px -1px 0 rgba(74, 6, 22, 0.8);
+}
+/* Botão de som balançando a nota de leve quando ligado. */
+#btn-sound:not(.sound-off) .sound-icon {
+  display: inline-block;
+  animation: soundNote 1.1s ease-in-out infinite alternate;
+}
+@keyframes soundNote {
+  from { transform: rotate(-9deg) translateY(1px); }
+  to { transform: rotate(9deg) translateY(-2px); }
+}
+
+/* Movimento reduzido: cena calma, pose direta, sem cascata. */
+@media (prefers-reduced-motion: reduce) {
+  .menu-teeth-top, .menu-teeth-bottom, .menu-teeth canvas,
+  .menu-cheek-left, .menu-cheek-right, .menu-palate,
+  .menu-throat, .menu-light, .menu-tongue-floor, .hero-tongue,
+  .menu-saliva, .saliva-drop, .menu-mote, .menu-coin,
+  .menu-spark, .trail-coin, .tongue-chevron, .menu-powerup,
+  .hero-badge, .logo-the, .logo-main, .logo-hero, .tagline,
+  #menu-journey, #menu-records, .menu-actions .btn-menu,
+  #btn-start.pulse, #btn-start .btn-play-icon,
+  #btn-sound .sound-icon {
+    animation: none !important;
+  }
+  .saliva-drop, .menu-mote { display: none; }
+}

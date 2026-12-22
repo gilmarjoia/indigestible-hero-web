@@ -1,19 +1,31 @@
 /**
  * AudioManager.js — música épica procedural + efeitos arcade (WebAudio)
  *
- * Sem arquivos de áudio: tudo é sintetizado. A trilha é um loop de
- * 8 compassos em Ré menor heroico (Dm – Bb – F – C – Dm – Bb – F – A),
- * a 144 BPM no gameplay, com camadas que entram conforme a intensidade
- * (pad de cordas, baixo pulsante, bateria, acordes de força, melodia
- * "metais" e arpejo cintilante). O menu usa o mesmo tema mais lento
- * (112 BPM) e espaçado, para a entrada já soar como aventura sem
- * atropelar a leitura da tela.
+ * Sem arquivos de áudio: tudo é sintetizado. São DOIS temas:
+ *
+ * - Gameplay: loop épico de 8 compassos em Ré menor heroico
+ *   (Dm – Bb – F – C – Dm – Bb – F – A), a 144 BPM, com camadas
+ *   que entram conforme a intensidade (pad de cordas, baixo
+ *   pulsante, bateria, acordes de força, melodia "metais" e
+ *   arpejo cintilante).
+ * - Menu (2026-12-22, pedido do Gilmar): composição própria,
+ *   diferente da de dentro do jogo — Fá maior ensolarado
+ *   (F – C – Dm – Bb – F – C – Gm – C), 104 BPM, clima de
+ *   abertura/convite: melodia saltitante em marimba de triângulo
+ *   com eco, baixo dançante raiz–quinta, acordes curtos no
+ *   contratempo, chocalho suave e brilhos. Loop de 8 compassos
+ *   que resolve de volta ao início sem corte perceptível.
  *
  * Mixagem: barramentos separados de música e efeitos, compressor no
  * master para não clipar, música abaixo dos efeitos importantes e
  * preferência de som liga/desliga persistente (localStorage).
- * O contexto só é criado/retomado após gesto do usuário (política
- * de autoplay dos navegadores).
+ *
+ * Autoplay: tentamos ligar o tema do menu assim que a página abre
+ * (tryAutoplayMenu). Navegadores bloqueiam som antes de qualquer
+ * interação — regra da plataforma, não escolha nossa. Se bloquear,
+ * o sequenciador fica armado com o relógio congelado e a música
+ * começa no primeiríssimo gesto qualquer (toque, clique ou tecla),
+ * sem exigir o botão de som. Mudo salvo é respeitado: nem tentamos.
  */
 
 const SOUND_KEY = 'ih_soundEnabled';
@@ -46,6 +58,27 @@ const BARS = [
 const STEPS_PER_BAR = 16;
 const TOTAL_STEPS = BARS.length * STEPS_PER_BAR;
 
+/**
+ * Tema do MENU — composição própria, não é o tema do jogo.
+ * Fá maior, 104 BPM, frase saltitante de convite: a melodia
+ * sobe em arpejo, responde descendo e o último compasso
+ * (Gm – C, ii–V) puxa o loop de volta ao Fá inicial.
+ * bass = notas do baixo dançante por colcheia (raiz/quinta/oitava).
+ */
+const MENU_BPM = 104;
+const GAME_BPM = 144;
+const MENU_BARS = [
+    { root: 41, chord: [53, 57, 60], lead: [77,0,81,0, 84,0,81,77, 81,0,0,79, 77,0,0,0] }, // F
+    { root: 36, chord: [48, 52, 55], lead: [76,0,79,0, 84,0,79,76, 79,0,0,74, 72,0,0,0] }, // C
+    { root: 38, chord: [50, 53, 57], lead: [74,0,77,0, 81,0,77,74, 79,0,77,0, 76,0,0,0] }, // Dm
+    { root: 34, chord: [46, 50, 53], lead: [70,0,74,0, 77,0,82,0, 81,0,77,74, 77,0,0,0] }, // Bb
+    { root: 41, chord: [53, 57, 60], lead: [77,0,81,0, 84,0,86,84, 81,0,79,77, 81,0,0,0] }, // F
+    { root: 36, chord: [48, 52, 55], lead: [79,0,76,0, 72,0,76,79, 84,0,0,79, 76,0,0,0] }, // C
+    { root: 43, chord: [55, 58, 62], lead: [74,0,79,0, 82,0,79,74, 77,0,74,0, 70,0,0,0] }, // Gm
+    { root: 36, chord: [48, 52, 55], lead: [72,0,76,0, 79,0,84,0, 79,0,76,74, 72,0,0,0] }, // C → volta ao F
+];
+const MENU_TOTAL_STEPS = MENU_BARS.length * STEPS_PER_BAR;
+
 export class AudioManager {
     constructor() {
         this._ctx = null;
@@ -60,6 +93,8 @@ export class AudioManager {
         this._intensity = 0.55; // 0..1 — camadas da trilha
         this._paused = false;
         this._enabled = this._loadEnabled();
+        // 'not-attempted' | 'running' | 'blocked' | 'muted'
+        this._autoplayState = 'not-attempted';
     }
 
     _loadEnabled() {
@@ -74,6 +109,21 @@ export class AudioManager {
 
     /** true depois que um gesto do usuário liberou o áudio. */
     get ready() { return !!this._ctx; }
+
+    /** Sondas (captura/teste): tema atual e estado do sequenciador. */
+    get mode() { return this._mode; }
+    get bgmPlaying() { return !!this._bgmTimer; }
+    get ctxState() { return this._ctx ? this._ctx.state : 'none'; }
+    get autoplayState() { return this._autoplayState; }
+
+    /** Os dois temas lado a lado — menu ≠ jogo, em números. */
+    get themeInfo() {
+        const leads = bars => bars.flatMap(b => b.lead.filter(n => n > 0));
+        return {
+            menu: { bpm: MENU_BPM, key: 'F maior', bars: MENU_BARS.length, leadNotes: leads(MENU_BARS) },
+            game: { bpm: GAME_BPM, key: 'Dm', bars: BARS.length, leadNotes: leads(BARS) },
+        };
+    }
 
     /** Liga/desliga todo o som e persiste a preferência. */
     setEnabled(on) {
@@ -92,8 +142,34 @@ export class AudioManager {
     toggleEnabled() { return this.setEnabled(!this._enabled); }
 
     /**
-     * Cria/retoma o contexto. Deve ser chamado a partir de um gesto
-     * do usuário (toque/clique/tecla) para o navegador liberar o som.
+     * Tenta ligar o tema do menu assim que a página abre.
+     * Se o navegador permitir (contexto já nasce 'running'),
+     * a música toca de imediato. Se bloquear ('suspended'),
+     * o sequenciador fica armado e o primeiro gesto qualquer
+     * retoma o contexto — a música entra aí, sem botão de som.
+     * Mudo salvo: nem tenta, a preferência manda.
+     */
+    tryAutoplayMenu() {
+        if (!this._enabled) {
+            this._autoplayState = 'muted';
+            return this._autoplayState;
+        }
+        this.playMenuBGM();
+        const settle = () => {
+            this._autoplayState = this._ctx?.state === 'running'
+                ? 'running' : 'blocked';
+            return this._autoplayState;
+        };
+        settle();
+        // O resume() é assíncrono: confirma o estado quando resolver.
+        this._ctx?.resume?.().then(settle).catch(settle);
+        return this._autoplayState;
+    }
+
+    /**
+     * Cria/retoma o contexto. Chamado no autoplay e a partir de
+     * gestos do usuário (toque/clique/tecla), que é quando o
+     * navegador libera o som de fato.
      */
     init() {
         if (!this._ctx) {
@@ -149,23 +225,43 @@ export class AudioManager {
         this._intensity = Math.max(0, Math.min(1, v));
     }
 
-    /** Tema do menu: mesmo motivo, mais lento e espaçado. */
+    /**
+     * Tema do menu: composição própria em Fá maior (ver MENU_BARS),
+     * diferente da música de dentro do jogo. Um sequenciador só:
+     * trocar de tema para o anterior e mergulha o barramento por
+     * um instante, então menu e gameplay nunca tocam sobrepostos.
+     */
     playMenuBGM() {
         this.init();
         if (this._mode === 'menu' && this._bgmTimer) return;
+        const switching = !!this._bgmTimer;
         this._mode = 'menu';
         this._bgmStep = 0;
+        this._paused = false;
+        if (switching) this._duckMusic();
         this._startBGM();
     }
 
-    /** Tema de gameplay: loop épico completo, do início. */
+    /** Tema de gameplay: loop épico em Ré menor, do início. */
     playBGM() {
         this.init();
+        const switching = !!this._bgmTimer && this._mode !== 'game';
         this._mode = 'game';
         this._bgmStep = 0;
         this._paused = false;
         if (this._ctx?.state === 'suspended') this._ctx.resume().catch(() => {});
+        if (switching) this._duckMusic();
         this._startBGM();
+    }
+
+    /** Mergulho rápido do barramento na troca de tema (sem sobrepor). */
+    _duckMusic() {
+        if (!this._musicBus || !this._ctx) return;
+        const t = this._ctx.currentTime;
+        const g = this._musicBus.gain;
+        g.cancelScheduledValues(t);
+        g.setTargetAtTime(0.06, t, 0.03);
+        g.setTargetAtTime(0.52, t + 0.22, 0.09);
     }
 
     /** Pausa música e efeitos congelando o relógio de áudio. */
@@ -189,8 +285,9 @@ export class AudioManager {
         this._bgmNextTime = this._ctx.currentTime + 0.06;
         this._bgmTimer = setInterval(() => {
             if (!this._ctx || this._paused) return;
+            const total = this._mode === 'menu' ? MENU_TOTAL_STEPS : TOTAL_STEPS;
             while (this._bgmNextTime < this._ctx.currentTime + 0.14) {
-                this._scheduleStep(this._bgmStep % TOTAL_STEPS, this._bgmNextTime);
+                this._scheduleStep(this._bgmStep % total, this._bgmNextTime);
                 this._bgmStep++;
                 this._bgmNextTime += this._stepSeconds();
             }
@@ -209,12 +306,101 @@ export class AudioManager {
     }
 
     _stepSeconds() {
-        const bpm = this._mode === 'menu' ? 112 : 144;
+        const bpm = this._mode === 'menu' ? MENU_BPM : GAME_BPM;
         return 60 / bpm / 4; // semicolcheias
     }
 
-    /** Agenda todas as camadas de um passo do sequenciador. */
+    /** Agenda um passo: menu tem sequenciador próprio. */
     _scheduleStep(step, when) {
+        if (this._mode === 'menu') {
+            this._scheduleMenuStep(step, when);
+            return;
+        }
+        this._scheduleGameStep(step, when);
+    }
+
+    /**
+     * Um passo do tema do menu (Fá maior, 104 BPM): marimba
+     * saltitante, baixo dançante raiz–quinta–oitava, acordes
+     * curtos no contratempo, chocalho e brilhos. Energia de
+     * convite, sem a bateria pesada nem os metais do gameplay.
+     */
+    _scheduleMenuStep(step, when) {
+        const bar = MENU_BARS[Math.floor(step / STEPS_PER_BAR)];
+        const s = step % STEPS_PER_BAR;
+        const stepDur = this._stepSeconds();
+
+        // Almofada macia do acorde, só no início do compasso.
+        if (s === 0) {
+            for (const midi of bar.chord) {
+                this._tone(mf(midi + 12), when, stepDur * 16, {
+                    type: 'triangle', gain: 0.016,
+                    attack: stepDur * 4, filterFreq: 1800, bus: this._musicBus,
+                });
+            }
+        }
+
+        // Baixo dançante: raiz, quinta, oitava, quinta (colcheias).
+        if (s % 2 === 0) {
+            const jump = [0, 7, 12, 7][Math.floor(s / 2) % 4];
+            this._tone(mf(bar.root + 12 + jump), when, stepDur * 1.7, {
+                type: 'triangle', gain: 0.085, filterFreq: 1000, bus: this._musicBus,
+            });
+        }
+
+        // Pulso leve: bumbo macio nos tempos 1 e 3, chocalho nas
+        // semicolcheias ímpares, palma discreta no contratempo.
+        if (s === 0 || s === 8) this._kick(when, 0.07);
+        if (s % 2 === 1) {
+            this._noise(when, 0.035, {
+                gain: s % 4 === 3 ? 0.020 : 0.012,
+                filterType: 'highpass', freq: 8200, bus: this._musicBus,
+            });
+        }
+        if (s === 4 || s === 12) {
+            this._noise(when, 0.07, {
+                gain: 0.028, filterType: 'bandpass', freq: 1900, q: 1.1,
+                bus: this._musicBus,
+            });
+        }
+
+        // Acordes curtos no contratempo (o "tchac" do convite).
+        if (s === 6 || s === 14) {
+            for (const midi of bar.chord) {
+                this._tone(mf(midi + 12), when, stepDur * 1.4, {
+                    type: 'square', gain: 0.014, filterFreq: 2600, bus: this._musicBus,
+                });
+            }
+        }
+
+        // Melodia marimba: triângulo com ataque rápido e eco,
+        // dobrada uma oitava acima bem baixinho para cintilar.
+        const lead = bar.lead[s];
+        if (lead) {
+            this._tone(mf(lead), when, stepDur * 3.2, {
+                type: 'triangle', gain: 0.075, attack: 0.004,
+                filterFreq: 4200, bus: this._musicBus, echo: true,
+            });
+            this._tone(mf(lead + 12), when, stepDur * 1.8, {
+                type: 'sine', gain: 0.018, filterFreq: 6000,
+                bus: this._musicBus, echo: true,
+            });
+        }
+
+        // Brilhos de sino no fim de cada dois compassos.
+        const barIdx = Math.floor(step / STEPS_PER_BAR);
+        if (barIdx % 2 === 1 && (s === 10 || s === 13)) {
+            const notes = [...bar.chord.map(m => m + 24), bar.chord[0] + 36];
+            const midi = notes[s === 10 ? 2 : 3];
+            this._tone(mf(midi), when, stepDur * 2.4, {
+                type: 'sine', gain: 0.026, filterFreq: 6400,
+                bus: this._musicBus, echo: true,
+            });
+        }
+    }
+
+    /** Agenda todas as camadas de um passo do tema do jogo. */
+    _scheduleGameStep(step, when) {
         const bar = BARS[Math.floor(step / STEPS_PER_BAR)];
         const s = step % STEPS_PER_BAR;
         const stepDur = this._stepSeconds();
