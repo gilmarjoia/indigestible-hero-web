@@ -101,14 +101,15 @@ Próxima: ESÔFAGO</div>
 
     <div class="cine-darkness" aria-hidden="true"></div>
     <div class="mouth-wipe" aria-hidden="true"></div>
-    <p class="cine-skip" aria-hidden="true">Toque para pular</p>
 
     <button id="btn-sound" type="button" aria-label="Desligar som" aria-pressed="true">
       <span class="sound-icon" aria-hidden="true">♪</span><span id="sound-label">SOM</span>
     </button>
-    <!-- Enquanto o navegador segura o som: qualquer toque liga
-         a música, sem precisar apertar botão nenhum. -->
-    <p id="sound-hint" class="hidden" aria-hidden="true">♪ Toque em qualquer lugar para ouvir a música</p>
+    <!-- Aviso único da abertura: enquanto a intro roda e o
+         navegador segura o som, um toque pula e liga a música.
+         O texto muda conforme o estado (MainMenu); some depois
+         do primeiro gesto ou do fim da intro com som liberado. -->
+    <p id="sound-hint" class="hidden" aria-hidden="true">♪ Toque para pular e ouvir a música</p>
 
     <div class="menu-content">
       <section class="menu-hero" aria-label="The Indigestible Hero">

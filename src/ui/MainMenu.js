@@ -110,6 +110,7 @@ export class MainMenu {
                 this._audio.unlock(onStart ? 'game' : 'menu')
                     .then(() => this._refreshSoundHint());
             }
+            this._refreshSoundHint();
         };
         // Todos os gestos que navegadores móveis aceitam como
         // ativação para áudio, em captura na janela: nenhum
@@ -209,11 +210,13 @@ export class MainMenu {
             root: this._el,
             reducedMotion: this._reducedMotion,
             onEvent: (id) => {
+                if (id === 'introDone') { this._refreshSoundHint(); return; }
                 if (this._audio?.unlocked) this._audio.playSFX(id);
             },
             drawHero: (pose, time) => this._drawHeroFrame(pose, time),
         });
         this._anim.startIntro();
+        this._refreshSoundHint();
     }
 
     /** Sonda da animação do menu (captura/teste). */
@@ -237,6 +240,7 @@ export class MainMenu {
         if (this._shopBuilt) this._buildShop(true);
         this._refreshSoundButton();
         this._anim?.showReturning();
+        this._refreshSoundHint();
         // Voltando ao menu, o tema do menu retoma (o do jogo para
         // na troca: um sequenciador só, sem sobreposição).
         if (this._audio?.enabled) this._audio.playMenuBGM();
@@ -249,13 +253,24 @@ export class MainMenu {
     }
 
     /**
-     * Aviso honesto enquanto o navegador segura o som: qualquer
-     * toque liga a música, não precisa apertar botão nenhum.
-     * Some assim que o áudio libera ou se estiver mudo.
+     * Aviso único da abertura (auditoria 2026-12-23: dois avisos
+     * competiam, um sobre os dentes e outro ilegível embaixo).
+     * Enquanto a intro roda, ele diz que um toque pula; se o
+     * navegador ainda segura o som, diz também que o toque liga
+     * a música — quem não tocou ainda precisa saber disso.
+     * Depois da intro, só resta o aviso de som enquanto estiver
+     * bloqueado; liberou ou está mudo, some.
      */
     _refreshSoundHint() {
         if (!this._soundHint) return;
-        const show = !!this._audio?.enabled && !this._audio.unlocked;
+        const blocked = !!this._audio?.enabled && !this._audio.unlocked;
+        const intro = !!this._anim?.introActive;
+        const show = intro || blocked;
+        this._soundHint.textContent = intro && blocked
+            ? '♪ Toque para pular e ouvir a música'
+            : intro
+                ? 'Toque para pular'
+                : '♪ Toque em qualquer lugar para ouvir a música';
         this._soundHint.classList.toggle('hidden', !show);
     }
 

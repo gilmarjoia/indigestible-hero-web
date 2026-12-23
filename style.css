@@ -2754,12 +2754,16 @@ html, body {
 #main-menu:not(.cine-world-on) .menu-powerup,
 #main-menu:not(.cine-world-on) .trail-coin,
 #main-menu:not(.cine-world-on) .tongue-chevron,
-#main-menu:not(.cine-world-on) .hero-badge {
+#main-menu:not(.cine-world-on) .hero-badge,
+#main-menu:not(.cine-world-on) .menu-saliva {
   opacity: 0;
-  animation-play-state: paused;
+  /* Sem animation: keyframes com opacity vencem o opacity:0
+     acima e moedas/setas apareciam ja no estagio 1, embora
+     o mundo so ganhe vida no estagio 4 (spec do Gilmar). */
+  animation: none !important;
 }
 .menu-coin, .menu-spark, .menu-powerup, .trail-coin,
-.tongue-chevron, .hero-badge {
+.tongue-chevron, .hero-badge, .menu-saliva {
   transition: opacity 0.7s ease;
 }
 
@@ -2916,7 +2920,8 @@ html, body {
   #main-menu.cine-boot .menu-content { opacity: 1; }
   #main-menu:not(.cine-world-on) .menu-coin,
   #main-menu:not(.cine-world-on) .menu-powerup,
-  #main-menu:not(.cine-world-on) .hero-badge { opacity: 1; }
+  #main-menu:not(.cine-world-on) .hero-badge,
+  #main-menu:not(.cine-world-on) .menu-saliva { opacity: 1; }
   .howto-panel, #btn-start, .btn-menu, #btn-sound { transition: none; }
 }
 /* Intro terminada: as cascatas CSS antigas de entrada não
@@ -3003,4 +3008,64 @@ html, body {
 }
 @media (max-height: 700px) {
   .hero-tongue { height: calc(92px + 34dvh); }
+}
+
+/* ============================================================
+   VISUAIS DA INTRO (2026-12-23): auditoria da entrega de som
+   e língua contínua — 3 pontos com prova antes de publicar.
+   1) Mundo só no estágio 4 (regra acima) e topo da língua
+      orgânico, sem corte reto de passarela.
+   2) Um aviso só, discreto e legível, fora de dentes/título.
+   3) Tela baixa: ímã sem cobertura do selo, THE com margem.
+   ============================================================ */
+
+/* Topo da língua em cúpula arredondada se perdendo na
+   garganta: o polígono antigo terminava numa aresta reta
+   (40%–60% no topo) que lia como passarela rosa cortada no
+   meio da tela. A cúpula + fade no topo dissolvem a borda
+   no fundo, mantendo a peça contínua com a parte de baixo. */
+.hero-tongue {
+  clip-path: polygon(50% 0, 55% 0.7%, 59.5% 2.2%, 63% 4.5%,
+    66.5% 8%, 70% 13%, 75% 21%, 82% 34%, 90% 52%, 96% 74%,
+    100% 100%, 0 100%, 4% 74%, 10% 52%, 18% 34%, 25% 21%,
+    30% 13%, 34% 8%, 37% 4.5%, 40.5% 2.2%, 45% 0.7%);
+  -webkit-mask-image: linear-gradient(transparent 0,
+    rgba(0, 0, 0, 0.45) 3.5%, #000 9%, #000 58%,
+    rgba(0, 0, 0, 0.72) 78%, transparent 98%);
+  mask-image: linear-gradient(transparent 0,
+    rgba(0, 0, 0, 0.45) 3.5%, #000 9%, #000 58%,
+    rgba(0, 0, 0, 0.72) 78%, transparent 98%);
+}
+
+/* Aviso único: pílula clara pequena sobre a língua, entre o
+   herói e a rota/recordes — fora dos dentes e do título,
+   sem cobrir botões. Letra vinho sobre creme, contraste alto.
+   O texto e a visibilidade vivem no MainMenu. */
+#sound-hint {
+  top: 54.5dvh;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 92vw;
+  white-space: nowrap;
+  padding: 6px 13px;
+  font-size: 0.8rem;
+  line-height: 1.2;
+}
+
+/* Ímã um pouco mais baixo também em tela alta: nos extremos
+   do balanço ele encostava no selo POWER-UPS!. */
+.pu-magnet { top: 49%; }
+
+/* Tela baixa (360×640): THE desce para fora dos dentes
+   superiores (o palco encolhe o mesmo tanto, a primeira tela
+   continua fechando) e os cartões descem para baixo dos
+   selos, inteiros e sem cobertura nos extremos do balanço. */
+@media (max-height: 700px) {
+  .menu-hero {
+    padding-top: max(72px, calc(env(safe-area-inset-top) + 64px));
+  }
+  .hero-stage { height: 158px; }
+  #logo-corn { width: 160px; height: 160px; }
+  .pu-popcorn, .pu-magnet { top: 50%; }
+  #sound-hint { top: 54dvh; font-size: 0.76rem; }
 }

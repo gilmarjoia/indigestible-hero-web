@@ -83,7 +83,6 @@ export class MainMenuAnimationController {
         this._stats = [q('#menu-journey'), q('#menu-records')].filter(Boolean);
         this._play = q('#btn-start');
         this._actions = qa('.menu-actions .btn-menu');
-        this._skipHint = q('.cine-skip');
         this._particles = qa('.cine-particle');
         this._wipe = q('.mouth-wipe');
 
@@ -322,10 +321,6 @@ export class MainMenuAnimationController {
         this._applyReveal([this._actions[0]], win(t, 5.34, 5.78));
         this._applyReveal([this._actions[1]], win(t, 5.46, 5.9));
 
-        if (this._skipHint) {
-            const hint = win(t, 0.7, 1.1) * (1 - win(t, 5.2, 5.7));
-            this._skipHint.style.opacity = String(hint * 0.92);
-        }
     }
 
     _applyHero(t) {
@@ -393,6 +388,10 @@ export class MainMenuAnimationController {
         this._t = 0;
         this._shineAt = 7;
         this._showSettled();
+        // O aviso único (pular + música) é do MainMenu: ele
+        // precisa saber que a intro acabou para atualizar o
+        // texto — depois do modo virar idle, senão lê intro ativa.
+        this._onEvent?.('introDone');
     }
 
     /** Menu completo e interativo, idle ligado, sem resíduo inline. */
@@ -417,7 +416,6 @@ export class MainMenuAnimationController {
         if (this._scene) this._scene.style.transform = '';
         if (this._teethTop) this._teethTop.style.transform = '';
         if (this._teethBottom) this._teethBottom.style.transform = '';
-        if (this._skipHint) this._skipHint.style.opacity = '0';
         if (this._wipe) {
             this._wipe.style.opacity = '0';
             this._wipe.style.removeProperty('--wipe-rx');
