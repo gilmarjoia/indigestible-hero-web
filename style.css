@@ -2706,3 +2706,226 @@ html, body {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.05); }
 }
+
+/* ============================================================
+   INTRODUÇÃO CINEMATOGRÁFICA DO MENU (2026-12-23): spec do
+   Gilmar — title screen arcade 16-bit em 5 estágios (~6 s),
+   coordenada pelo MainMenuAnimationController (timeline com
+   delta time). Layout, tipografia, botões, estatísticas e
+   assets existentes preservados; só a apresentação anima.
+   Performance: transform/opacity, partículas contadas,
+   prévia 3D a 15 FPS, cena do jogo sem renderizar atrás.
+   ============================================================ */
+
+/* Estado de boot (antes do JS assumir): escuro, sem flash do
+   menu pronto. O controlador troca cine-boot por cine-intro. */
+.cine-darkness {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  background:
+    radial-gradient(88% 62% at 50% 44%, rgba(20, 2, 10, 0.55) 0%, rgba(10, 1, 6, 0.94) 78%),
+    #0a0106;
+  opacity: 0;
+}
+#main-menu.cine-boot .cine-darkness { opacity: 1; }
+#main-menu.cine-boot .menu-content { opacity: 0; }
+
+/* Durante a intro o controlador manda nos transforms: as
+   cascatas CSS antigas de entrada saem de cena. */
+#main-menu.cine-intro .logo-the,
+#main-menu.cine-intro .logo-line,
+#main-menu.cine-intro .tagline,
+#main-menu.cine-intro #menu-journey,
+#main-menu.cine-intro #menu-records,
+#main-menu.cine-intro .menu-actions .btn-menu {
+  animation: none !important;
+}
+#main-menu.cine-intro #btn-start.pulse { animation: none; }
+#main-menu.cine-intro .menu-teeth-top,
+#main-menu.cine-intro .menu-teeth-bottom { animation: none; }
+/* Mundo ainda dormindo nos estágios 1–3: elementos leves
+   escondidos e pausados até o estágio 4 ligar a cena. */
+#main-menu:not(.cine-world-on) .menu-coin,
+#main-menu:not(.cine-world-on) .menu-spark,
+#main-menu:not(.cine-world-on) .saliva-drop,
+#main-menu:not(.cine-world-on) .menu-mote,
+#main-menu:not(.cine-world-on) .menu-powerup,
+#main-menu:not(.cine-world-on) .trail-coin,
+#main-menu:not(.cine-world-on) .tongue-chevron,
+#main-menu:not(.cine-world-on) .hero-badge {
+  opacity: 0;
+  animation-play-state: paused;
+}
+.menu-coin, .menu-spark, .menu-powerup, .trail-coin,
+.tongue-chevron, .hero-badge {
+  transition: opacity 0.7s ease;
+}
+
+/* Letras do título: cascata do controlador, brilho metálico
+   por letra sem distorcer a tipografia. */
+.logo-letter {
+  display: inline-block;
+  background-image: linear-gradient(100deg,
+    #ffb703 0%, #ffe45e 30%, #fffde7 50%, #fff3b0 64%, #ffb703 88%);
+  background-size: 220% 100%;
+  background-position: 85% 0;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+/* Reflexo ocasional: só anima durante o brilho (controlador
+   liga a classe ~0,95 s a cada ~7 s no idle). */
+#main-menu.cine-title-shine .logo-letter {
+  animation: cineTitleShine 0.95s ease-in-out;
+}
+@keyframes cineTitleShine {
+  0% { background-position: 92% 0; }
+  55% { background-position: 8% 0; }
+  100% { background-position: 85% 0; }
+}
+
+/* Partículas douradas pixel do impacto do título. */
+#logo { position: relative; }
+.cine-particle {
+  position: absolute;
+  left: 50%;
+  top: 52%;
+  width: 7px;
+  height: 7px;
+  margin: -3px 0 0 -3px;
+  background: linear-gradient(135deg, #fff3b0, #ffb703);
+  box-shadow: 2px 2px 0 rgba(74, 6, 22, 0.55);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+.cine-particle:nth-of-type(3n) { width: 5px; height: 5px; }
+.cine-particle:nth-of-type(4n) { width: 9px; height: 9px; }
+
+/* "Toque para pular": discreto, some quando o menu revela. */
+.cine-skip {
+  position: absolute;
+  z-index: 36;
+  left: 50%;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  margin: 0;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(43, 7, 20, 0.72);
+  white-space: nowrap;
+  color: #ffe9f2;
+  font-weight: 800;
+  font-size: 0.85rem;
+  text-shadow: 2px 2px 0 rgba(74, 6, 22, 0.9);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Wipe orgânico da transição: bordas escuras da boca fecham
+   sobre a cena enquanto a câmera entra. */
+.mouth-wipe {
+  --wipe-rx: 84%;
+  --wipe-ry: 68%;
+  position: absolute;
+  inset: 0;
+  z-index: 35;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    ellipse var(--wipe-rx) var(--wipe-ry) at 50% 46%,
+    rgba(43, 2, 13, 0) 52%,
+    rgba(74, 6, 22, 0.88) 82%,
+    #2b020d 100%);
+}
+#main-menu.cine-transition { transition: opacity 0.38s ease; }
+#main-menu.cine-transition .menu-content {
+  transition: transform 0.95s ease-in, opacity 0.8s ease-in;
+  transform: scale(1.07);
+  opacity: 0.25;
+}
+/* Herói pulando em direção à câmera na transição. */
+#logo-corn {
+  transform: translateY(calc(-24px + var(--entry-drop)))
+    scale(var(--cine-hero-scale, 1));
+}
+@media (max-height: 700px) {
+  #logo-corn {
+    transform: translateY(calc(-20px + var(--entry-drop)))
+      scale(var(--cine-hero-scale, 1));
+  }
+}
+
+/* --- Interações: feedback em todo elemento tocável --- */
+#btn-start { transition: transform 0.09s ease; }
+#btn-start:active { transform: scale(0.94) translateY(3px); }
+.btn-menu { transition: transform 0.12s ease; }
+.btn-menu:active { transform: scale(0.95) translateY(2px); }
+.btn-menu.btn-bounce { animation: cineBtnBounce 0.42s cubic-bezier(0.2, 1.6, 0.4, 1); }
+@keyframes cineBtnBounce {
+  0% { transform: scale(1); }
+  40% { transform: scale(0.92); }
+  72% { transform: scale(1.05); }
+  100% { transform: scale(1); }
+}
+#btn-sound { transition: transform 0.12s ease, filter 0.2s ease, opacity 0.2s ease; }
+#btn-sound:active { transform: scale(0.93); }
+#btn-sound .sound-icon {
+  display: inline-block;
+  transition: transform 0.28s cubic-bezier(0.2, 1.6, 0.4, 1), color 0.2s ease;
+}
+#btn-sound.sound-off .sound-icon { transform: rotate(-24deg) scale(0.88); }
+
+/* COMO JOGAR: painel deslizante, mesma identidade visual. */
+.howto-panel {
+  display: block;
+  overflow: hidden;
+  max-height: 0;
+  opacity: 0;
+  transform: translateY(-10px);
+  padding-top: 0;
+  padding-bottom: 0;
+  border-width: 0;
+  visibility: hidden;
+  transition: max-height 0.42s ease, opacity 0.32s ease,
+    transform 0.42s cubic-bezier(0.2, 1.2, 0.4, 1),
+    padding 0.42s ease, visibility 0s linear 0.42s;
+}
+.howto-panel.open {
+  max-height: 560px;
+  opacity: 1;
+  transform: translateY(0);
+  padding-top: 16px;
+  padding-bottom: 14px;
+  border-width: 4px;
+  visibility: visible;
+  transition: max-height 0.42s ease, opacity 0.32s ease,
+    transform 0.42s cubic-bezier(0.2, 1.2, 0.4, 1),
+    padding 0.42s ease, visibility 0s;
+}
+.howto-panel.hidden { display: block; }
+
+/* Movimento reduzido: intro curta/simplificada é o menu direto
+   (controlador pula a timeline); nada de partículas nem wipe. */
+@media (prefers-reduced-motion: reduce) {
+  .cine-darkness, .cine-particle, .mouth-wipe, .cine-skip {
+    display: none !important;
+  }
+  #main-menu.cine-boot .menu-content { opacity: 1; }
+  #main-menu:not(.cine-world-on) .menu-coin,
+  #main-menu:not(.cine-world-on) .menu-powerup,
+  #main-menu:not(.cine-world-on) .hero-badge { opacity: 1; }
+  .howto-panel, #btn-start, .btn-menu, #btn-sound { transition: none; }
+}
+/* Intro terminada: as cascatas CSS antigas de entrada não
+   reiniciam quando a classe da intro sai. */
+#main-menu.cine-done .logo-the,
+#main-menu.cine-done .logo-line,
+#main-menu.cine-done .tagline,
+#main-menu.cine-done #menu-journey,
+#main-menu.cine-done #menu-records,
+#main-menu.cine-done .menu-actions .btn-menu {
+  animation: none !important;
+}

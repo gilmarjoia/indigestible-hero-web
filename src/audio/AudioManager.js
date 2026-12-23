@@ -771,6 +771,65 @@ export class AudioManager {
             case 'puExpire':
                 this._jingle([N.A5, N.F5], 0.07, 'triangle', 0.12);
                 break;
+            // ─── Introdução cinematográfica do menu ───
+            case 'mouthOpen': // boca despertando: pop úmido engraçado
+                this._tone(220, now, 0.34, {
+                    type: 'sine', gain: 0.22, slideTo: 520, filterFreq: 1400,
+                });
+                this._noise(now + 0.05, 0.22, {
+                    gain: 0.045, filterType: 'lowpass', freq: 1100,
+                });
+                this._tone(mf(N.C5), now + 0.3, 0.1, {
+                    type: 'triangle', gain: 0.1, slideTo: mf(N.G5),
+                });
+                break;
+            case 'heroLand': // pouso na língua: baque macio + squeak
+                this._tone(130, now, 0.16, {
+                    type: 'sine', gain: 0.28, slideTo: 58, filterFreq: 650,
+                });
+                this._noise(now, 0.09, {
+                    gain: 0.07, filterType: 'lowpass', freq: 1000,
+                });
+                this._tone(mf(N.G5), now + 0.04, 0.12, {
+                    type: 'triangle', gain: 0.09, slideTo: mf(N.C6),
+                });
+                break;
+            case 'heroBounce': // quique cartoon curto
+                this._tone(mf(N.E5), now, 0.16, {
+                    type: 'triangle', gain: 0.14, slideTo: mf(N.B5),
+                });
+                break;
+            case 'titleReveal': // cascata dourada do título (Fá maior)
+                this._jingle([N.F4, N.A4, N.C5, N.F5], 0.09, 'triangle', 0.2);
+                this._tone(mf(N.F3), now + 0.36, 0.3, {
+                    type: 'triangle', gain: 0.16,
+                });
+                this._noise(now + 0.36, 0.18, {
+                    gain: 0.04, filterType: 'highpass', freq: 6200,
+                });
+                break;
+            case 'coinSparkle': // brilho quando o mundo acorda
+                this._tone(mf(N.C6), now, 0.12, {
+                    type: 'sine', gain: 0.12, filterFreq: 6800,
+                });
+                this._tone(mf(N.G6), now + 0.07, 0.16, {
+                    type: 'sine', gain: 0.1, filterFreq: 7200,
+                });
+                this._tone(mf(N.E6), now + 0.15, 0.2, {
+                    type: 'triangle', gain: 0.08,
+                });
+                break;
+            case 'transition': // whoosh + gulp entrando na boca
+                this._noise(now, 0.55, {
+                    gain: 0.13, filterType: 'bandpass', freq: 900, q: 0.8,
+                });
+                this._tone(480, now + 0.12, 0.5, {
+                    type: 'sine', gain: 0.18, slideTo: 120, filterFreq: 1200,
+                });
+                this._tone(mf(N.F4), now + 0.42, 0.22, {
+                    type: 'triangle', gain: 0.12, slideTo: mf(N.C4),
+                });
+                break;
             default:
                 this._tone(mf(N.C4), now, 0.1, { type: 'square', gain: 0.14 });
                 break;

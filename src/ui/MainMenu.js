@@ -14,6 +14,7 @@ import { GAME_CONFIG } from '../config/GameConfig.js';
 import { drawCorn3DPreview } from '../player/CornPreview.js';
 import { POWERUP_MAPS, drawMapToCanvas } from '../sprites/index.js';
 import { BOCA_SCENE_MAPS } from '../sprites/bocaScene.js';
+import { MainMenuAnimationController } from './MainMenuAnimationController.js';
 
 export class MainMenu {
     /**
@@ -44,8 +45,8 @@ export class MainMenu {
         this._menuJourney = document.getElementById('menu-journey');
         this._btnBackTop = document.getElementById('btn-back-top');
         this._msgTimer = null;
-        this._idleTimer = null;
         this._idleSelection = null;
+        this._anim = null; // MainMenuAnimationController
         // Performance da abertura (2026-12-22): a loja (19
         // prévias 3D) só é construída quando acessada, e só o
         // grão visível é renderizado, a 15 FPS. Antes eram duas
@@ -54,34 +55,34 @@ export class MainMenu {
         this._shopVisible = false;
         this._previewQueue = [];
         this._previewToken = 0;
-        // Intro curta + queda na tela inicial (2026-12-22): a
-        // intro (~2,8 s) mostra o grão caindo em direção à boca,
-        // sendo engolido e o título surgindo; depois transiciona
-        // para o menu, onde ele pousa de frente em pose. Toque
-        // em qualquer lugar pula a intro (e libera o som); o
-        // ME ENGULA! funciona sem esperar. Movimento reduzido
-        // vai direto ao menu, já na pose.
+        // Introdução cinematográfica (2026-12-23): timeline de
+        // ~6 s em 5 estágios coordenada pelo
+        // MainMenuAnimationController. Toque fora dos botões
+        // pula (e libera o som); botões funcionam durante a
+        // intro; movimento reduzido vai direto ao menu.
         this._heroStage = this._el.querySelector('.hero-stage');
-        this._introEl = document.getElementById('intro');
-        this._introCorn = document.getElementById('intro-corn');
-        this._introActive = false;
-        this._introTimer = null;
-        this._introToken = 0;
-        this._introStart = 0;
-        this._entryStart = performance.now();
         this._reducedMotion = window.matchMedia
             ?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
         const start = () => {
             if (this._starting) return;
             this._starting = true;
-            this._finishIntro();
             // O clique é o gesto que libera o áudio: aguarda a
             // retomada e já pede o tema do jogo (sem sobrepor o
             // do menu — um sequenciador só).
             this._audio?.unlock('game')
                 .then(() => this._audio?.playSFX('start'));
-            this._hide(() => gm.startGame());
+            // Transição de ~0,95 s: grão pula em direção à
+            // câmera, wipe orgânico fecha e a primeira fase
+            // começa no meio da transição (chunks já carregados
+            // no boot — nada bloqueia esperando asset).
+            this._anim.startTransition(
+                () => {
+                    this._el.classList.add('fade-out');
+                    gm.startGame();
+                },
+                () => { this._el.style.display = 'none'; },
+            );
         };
         this._btnStart.addEventListener('click', start);
 
@@ -96,10 +97,12 @@ export class MainMenu {
         const onFirstGesture = (event) => {
             if (this._el.style.display === 'none') return;
             if (event.target?.closest?.('#btn-sound')) return;
+            const onButton = !!event.target?.closest?.('button');
             const onStart = !!event.target?.closest?.('#btn-start');
-            if (this._introActive && !onStart) {
-                // Toque pula a intro e não aciona o botão debaixo.
-                this._finishIntro();
+            if (this._anim?.introActive && !onButton) {
+                // Toque fora dos botões pula a intro e não
+                // aciona o que estiver debaixo.
+                this._anim.skipIntro();
                 this._suppressNextClick = true;
             }
             if (this._audio?.enabled && !this._audio.unlocked) {
@@ -145,6 +148,8 @@ export class MainMenu {
         this._refreshSoundButton();
 
         this._btnCharacters?.addEventListener('click', () => {
+            this._anim?.skipIntro();
+            this._bounceButton(this._btnCharacters);
             this._clickSound();
             this._buildShop();
             this._customize?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -154,8 +159,12 @@ export class MainMenu {
             this._el.querySelector('.menu-content')?.scrollTo({ top: 0, behavior: 'smooth' });
         });
         this._btnHowto?.addEventListener('click', () => {
+            this._anim?.skipIntro();
+            this._bounceButton(this._btnHowto);
             this._clickSound();
-            const open = this._howtoPanel?.classList.toggle('hidden') === false;
+            // Painel deslizante (CSS), mesma identidade visual.
+            this._howtoPanel?.classList.remove('hidden');
+            const open = this._howtoPanel?.classList.toggle('open') ?? false;
             this._btnHowto.setAttribute('aria-expanded', String(open));
             if (open) {
                 this._howtoPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -175,61 +184,44 @@ export class MainMenu {
             }, { threshold: 0.04 });
             this._shopObserver.observe(this._customize);
         }
-        this._startIntro();
-        this._startIdle();
+        // Controlador único da apresentação: intro, idle e
+        // transição. Sons dos estágios só tocam com o áudio já
+        // liberado (autoplay permitido ou gesto anterior).
+        this._anim = new MainMenuAnimationController({
+            root: this._el,
+            reducedMotion: this._reducedMotion,
+            onEvent: (id) => {
+                if (this._audio?.unlocked) this._audio.playSFX(id);
+            },
+            drawHero: (pose, time) => this._drawHeroFrame(pose, time),
+        });
+        this._anim.startIntro();
+    }
+
+    /** Sonda da animação do menu (captura/teste). */
+    get animationState() { return this._anim?.state; }
+
+    _bounceButton(btn) {
+        if (!btn || this._reducedMotion) return;
+        btn.classList.remove('btn-bounce');
+        void btn.offsetWidth; // reinicia a animação
+        btn.classList.add('btn-bounce');
     }
 
     show() {
         this._starting = false;
-        // Voltou ao menu: sem repetir a intro; só a queda curta
-        // até a pose (e o botão de jogar nunca espera).
-        this._entryStart = performance.now();
+        // Voltou ao menu: sem repetir a intro inteira e sem
+        // duplicar loops — o controlador só retoma o idle.
         this._el.classList.remove('fade-out');
         this._el.style.display = '';
         this._refreshRecords();
         this._syncSelection();
         if (this._shopBuilt) this._buildShop(true);
         this._refreshSoundButton();
-        this._startIdle();
+        this._anim?.showReturning();
         // Voltando ao menu, o tema do menu retoma (o do jogo para
         // na troca: um sequenciador só, sem sobreposição).
         if (this._audio?.enabled) this._audio.playMenuBGM();
-    }
-
-    /** Intro de ~2,8 s; movimento reduzido pula direto ao menu. */
-    _startIntro() {
-        if (this._reducedMotion || !this._introEl) {
-            this._entryStart = performance.now() - 2000; // já na pose
-            return;
-        }
-        this._introActive = true;
-        this._introStart = performance.now();
-        // A queda no menu começa quando o overlay começa a sair.
-        this._entryStart = this._introStart + 2350;
-        this._introEl.classList.remove('hidden', 'intro-out');
-        this._introEl.dataset.introPhase = 'fall';
-        this._introTimer = setTimeout(() => this._finishIntro(), 2800);
-    }
-
-    _finishIntro() {
-        if (!this._introActive) return;
-        this._introActive = false;
-        clearTimeout(this._introTimer);
-        this._introTimer = null;
-        if (this._introEl) {
-            this._introEl.dataset.introPhase = 'done';
-            this._introEl.classList.add('intro-out');
-            const token = ++this._introToken;
-            setTimeout(() => {
-                if (token === this._introToken && !this._introActive) {
-                    this._introEl?.classList.add('hidden');
-                }
-            }, 240);
-        }
-        // Se pulou no meio, a queda até a pose começa agora.
-        if (performance.now() < this._entryStart) {
-            this._entryStart = performance.now();
-        }
     }
 
     _clickSound() {
@@ -454,83 +446,23 @@ export class MainMenu {
     }
 
     /**
-     * Idle do menu a 15 FPS, SÓ o grão visível: o da intro
-     * durante a intro, o da loja com a loja na tela, senão o
-     * herói da entrada. Antes eram dois a 30 FPS sempre.
+     * Redesenho da prévia 3D pedido pelo controlador (15 FPS),
+     * SÓ o grão visível: herói da entrada durante intro/idle/
+     * transição, prévia da loja com a loja na tela no idle.
+     * Antes eram dois a 30 FPS sempre + cena atrás do menu.
      */
-    _drawIdle() {
+    _drawHeroFrame(pose, time) {
         const sel = this._idleSelection;
         if (!sel || document.hidden) return;
-        const t = performance.now() / 1000;
-        if (this._introActive && this._introCorn) {
-            const elapsed = (performance.now() - this._introStart) / 1000;
-            if (this._introEl) {
-                this._introEl.dataset.introPhase = elapsed < 0.9
-                    ? 'fall' : elapsed < 1.55 ? 'swallow' : 'title';
-            }
-            drawCorn3DPreview(this._introCorn,
-                sel.characterId, sel.accessoryId, 'fall', elapsed);
-        } else if (this._shopVisible && this._skinPreview) {
+        if (pose === 'pose' && this._shopVisible && this._skinPreview
+            && !this._anim?.introActive && !this._anim?.transitioning) {
             drawCorn3DPreview(this._skinPreview,
-                sel.characterId, sel.accessoryId, 'idle', t);
-        } else if (this._logoCorn) {
-            this._drawEntryHero(sel, t);
+                sel.characterId, sel.accessoryId, 'idle', time);
+            return;
         }
-    }
-
-    /**
-     * Abertura: queda do alto (0–0,62 s, acelerando), pouso na
-     * língua com squash e splash (0,62–1,0 s) e pose heroica
-     * de frente em idle vivo daí em diante. A posição vertical
-     * e a sombra vão por variáveis CSS no palco; o atributo
-     * data-entry-phase expõe a fase para sondas de captura.
-     * Movimento reduzido: entra direto na pose, sem queda.
-     */
-    _drawEntryHero(sel, t) {
-        const stage = this._heroStage;
-        const elapsed = this._reducedMotion
-            ? 99 : (performance.now() - this._entryStart) / 1000;
-        const FALL = 0.62, LAND = 0.38;
-        let phase, pose, poseTime, dropPx = 0, shadow = 1, splash = 1;
-        if (elapsed < FALL) {
-            phase = 'fall'; pose = 'fall'; poseTime = elapsed;
-            const p = elapsed / FALL;
-            // Cai acelerando, do alto da tela até a língua.
-            dropPx = -Math.round(window.innerHeight * 0.46 * (1 - Math.pow(p, 1.7)));
-            shadow = 0.30 + p * 0.70;
-        } else if (elapsed < FALL + LAND) {
-            phase = 'land'; pose = 'land';
-            poseTime = (elapsed - FALL) / LAND;
-            splash = Math.min(1, poseTime / 0.55);
-        } else {
-            phase = 'pose'; pose = 'pose'; poseTime = t;
-            splash = 1;
+        if (this._logoCorn) {
+            drawCorn3DPreview(this._logoCorn,
+                sel.characterId, sel.accessoryId, pose, time);
         }
-        if (stage) {
-            stage.dataset.entryPhase = phase;
-            stage.style.setProperty('--entry-drop', `${dropPx}px`);
-            stage.style.setProperty('--entry-shadow', shadow.toFixed(3));
-            stage.style.setProperty('--entry-splash', splash.toFixed(3));
-        }
-        drawCorn3DPreview(this._logoCorn, sel.characterId, sel.accessoryId, pose, poseTime);
-    }
-
-    _startIdle() {
-        if (this._idleTimer) return;
-        this._drawIdle();
-        this._idleTimer = setInterval(() => {
-            if (this._el.style.display === 'none') return;
-            this._drawIdle();
-        }, 1000 / 15);
-    }
-
-    _hide(cb) {
-        this._finishIntro();
-        if (this._idleTimer) { clearInterval(this._idleTimer); this._idleTimer = null; }
-        this._el.classList.add('fade-out');
-        setTimeout(() => {
-            this._el.style.display = 'none';
-            cb?.();
-        }, 500);
     }
 }

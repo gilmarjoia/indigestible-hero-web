@@ -74,6 +74,11 @@ export function drawCorn3DPreview(canvas, characterId, accessoryId, pose = 'idle
     } else if (pose === 'land') {
         model.root.rotation.set(0, 0, 0);
         _applyLanding(model, Math.min(1, Math.max(0, time)));
+    } else if (pose === 'leap') {
+        // Transição ao gameplay: pula em direção à câmera,
+        // braços abertos para cima, pernas recolhidas, de frente.
+        model.root.rotation.set(0, Math.sin(time * 6) * 0.08, 0);
+        _applyLeap(model, time);
     } else if (pose === 'pose') {
         // De frente o tempo todo, mas vivo: balanço de corpo
         // inteiro acompanhando o idle (nada de costas/corrida).
@@ -203,5 +208,25 @@ function _applyHeroPose(model, t) {
         eyeOpen: _blink(t),
         pupilX,
         pupilY: 0.1 + Math.sin(t * 0.8 + 0.6) * 0.22 - waveEnv * 0.15,
+    });
+}
+
+/** Pulo em direção à câmera (transição menu → gameplay). */
+function _applyLeap(model, t) {
+    const stretch = 1 + Math.min(1, t * 2.4) * 0.14;
+    model.rig.scale.set(2 - stretch, stretch, 2 - stretch);
+    for (const arm of model.arms) {
+        arm.shoulder.rotation.set(-0.35, 0, arm.side * 2.35);
+        arm.elbow.rotation.set(-0.25, 0, -arm.side * 0.3);
+    }
+    for (const leg of model.legs) {
+        leg.hip.rotation.set(-0.55, 0, leg.side * 0.3);
+        leg.knee.rotation.x = 0.85;
+        leg.shoe.rotation.x = 0.35;
+    }
+    model.body.rotation.x = -0.1;
+    model.applyFace({
+        brow: 0.95, mouthOpen: 0.45, smile: 1.25,
+        eyeOpen: 1, pupilX: 0, pupilY: 0.25,
     });
 }
