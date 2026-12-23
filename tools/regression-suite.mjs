@@ -872,6 +872,86 @@ function checkPowerUps() {
     return { pass, details };
 }
 
+// ─── 10. Opções: gráficos, sons e idioma ───────────────────────
+// Pedido do Gilmar (2026-12-23): portão com som, opções de
+// gráficos/sons/idioma. O que dá para provar sem aparelho:
+// migração do mudo antigo, detecção de idioma, cobertura das
+// traduções nos 3 idiomas e perfis gráficos distintos. Som
+// ouvido, FPS e o toque no portão são veredito do aparelho.
+async function checkOptions() {
+    const details = [];
+    const settings = await import('../src/settings.js');
+    const i18n = await import('../src/i18n.js');
+    const { migrateSettings, detectLanguage, resolveGraphics,
+        GRAPHICS_PROFILES } = settings;
+    const { STRINGS, translate } = i18n;
+
+    // Migração: mudo salvo pelo botão antigo continua mudo.
+    const legacy = migrateSettings(null, '0', 'pt-BR');
+    const legacyOk = legacy.musicOn === false && legacy.sfxOn === false;
+    const fresh = migrateSettings(null, null, 'en-US');
+    const freshOk = fresh.musicOn && fresh.sfxOn
+        && fresh.graphics === 'auto' && fresh.language === 'en';
+    const saved = migrateSettings(
+        { graphics: 'low', musicOn: false, sfxOn: true,
+          musicVolume: 0.4, sfxVolume: 2, language: 'es' }, '1', 'pt-BR');
+    const savedOk = saved.graphics === 'low' && saved.musicOn === false
+        && saved.sfxOn === true && saved.musicVolume === 0.4
+        && saved.sfxVolume === 1 && saved.language === 'es';
+    const detectOk = detectLanguage('es-MX') === 'es'
+        && detectLanguage('en-GB') === 'en'
+        && detectLanguage('fr-FR') === 'pt'
+        && detectLanguage('') === 'pt';
+    details.push(`migração do mudo antigo ${legacyOk ? 'ok' : 'FALHOU'}; `
+        + `primeira abertura ${freshOk ? 'ok' : 'FALHOU'}; `
+        + `salvo prevalece ${savedOk ? 'ok' : 'FALHOU'}; `
+        + `detecção pt/en/es ${detectOk ? 'ok' : 'FALHOU'}`);
+
+    // Cobertura: mesmas chaves e listas do mesmo tamanho.
+    const keys = Object.keys(STRINGS.pt);
+    let coverageOk = true;
+    for (const lang of ['en', 'es']) {
+        for (const key of keys) {
+            const value = STRINGS[lang][key];
+            if (value === undefined) coverageOk = false;
+            if (Array.isArray(STRINGS.pt[key])
+                && (!Array.isArray(value)
+                    || value.length !== STRINGS.pt[key].length)) {
+                coverageOk = false;
+            }
+        }
+        if (Object.keys(STRINGS[lang]).length !== keys.length) {
+            coverageOk = false;
+        }
+    }
+    const varsOk = translate('en', 'shop.buy', { cost: 150 }) === 'BUY • 150'
+        && translate('es', 'hud.next', { name: 'BOCA' }) === 'Siguiente: BOCA'
+        && translate('pt', 'menu.play') === 'ME ENGULA!';
+    details.push(`${keys.length} chaves nos 3 idiomas `
+        + `${coverageOk ? 'completas' : 'FALHOU'}; `
+        + `variáveis ${varsOk ? 'ok' : 'FALHOU'}`);
+
+    // Gráficos: níveis com efeito real e distinto.
+    const caps = ['auto', 'high', 'medium', 'low']
+        .map(level => GRAPHICS_PROFILES[level].dprCap);
+    const parts = ['auto', 'high', 'medium', 'low']
+        .map(level => GRAPHICS_PROFILES[level].particleScale);
+    const gfxOk = caps.join() === '2,3,1.5,1'
+        && parts.join() === '1,1.5,0.6,0.3'
+        && resolveGraphics('auto', 3).dpr === 2
+        && resolveGraphics('high', 3).dpr === 3
+        && resolveGraphics('low', 3).dpr === 1
+        && resolveGraphics('medium', 1).dpr === 1;
+    details.push(`tetos de resolução ${caps.join('/')} e partículas `
+        + `${parts.join('/')} ${gfxOk ? 'ok' : 'FALHOU'}`);
+
+    return {
+        pass: legacyOk && freshOk && savedOk && detectOk
+            && coverageOk && varsOk && gfxOk,
+        details,
+    };
+}
+
 // ─── Registro e execução ───────────────────────────────────────
 // Para adicionar uma checagem: função check<Nome>() acima +
 // uma linha aqui. Bug novo achado jogando entra nesta lista.
@@ -885,6 +965,7 @@ const CHECKS = [
     ['Fluxo (morte/reinício rápido, pausa/retomada)', checkFlow],
     ['Transição entre fases sem surpresa', checkTransition],
     ['Power-ups básicos', checkPowerUps],
+    ['Opções (gráficos, sons, idioma)', checkOptions],
 ];
 
 console.log('Suíte de regressão — Indigestible Hero');

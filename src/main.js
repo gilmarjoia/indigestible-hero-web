@@ -17,6 +17,9 @@ import { Effects } from './effects/Effects.js';
 import { PowerUpManager } from './powerups/PowerUpManager.js';
 import { PowerUpVisuals } from './powerups/PowerUpVisuals.js';
 import { GAME_CONFIG } from './config/GameConfig.js';
+import { getSettings, updateSettings, onSettingsChange, resolveGraphics }
+    from './settings.js';
+import { t } from './i18n.js';
 
 async function init() {
     // 1. Core Systems
@@ -34,6 +37,15 @@ async function init() {
     const player = new PlayerController(scn.scene, gm);
     // Efeitos cartoon (pool de sprites; só visual).
     const effects = new Effects(scn.scene);
+    // Nível gráfico das opções: resolução do canvas (Renderer lê
+    // no resize) + escala de partículas, aplicados na hora.
+    const applyGraphics = () => {
+        effects.particleScale =
+            resolveGraphics(getSettings().graphics).particleScale;
+        rend.resize();
+    };
+    applyGraphics();
+    onSettingsChange(applyGraphics);
 
     const loader = new ChunkLoader();
     // Quantidade de chunks por fase: 5 nas fases novas (boca/saida) e
@@ -109,7 +121,7 @@ async function init() {
             player.revive(spot.laneX, spot.z, spot.height);
             chunks.setSafeWindow(player.position.z, 14);
             audio.playSFX('puRevive');
-            hud.showPowerUpToast('SEGUNDA VIDA!', '#F22E4C');
+            hud.showPowerUpToast(t('powerup.extraLife'), '#F22E4C');
         }
         // 'armor': som/toast/quebra visual nos eventos do manager.
         return true;
@@ -188,12 +200,12 @@ async function init() {
     };
     powerups.on('activate', ({ id, def }) => {
         audio.playSFX(PU_SOUNDS[id]);
-        hud.showPowerUpToast(def.label, def.color);
+        hud.showPowerUpToast(t(`powerup.${id}`), def.color);
     });
     powerups.on('expire', () => audio.playSFX('puExpire'));
     powerups.on('armorBreak', () => {
         audio.playSFX('puPopBreak');
-        hud.showPowerUpToast('ARMADURA QUEBROU!', '#FFE9C4');
+        hud.showPowerUpToast(t('toast.armorBroke'), '#FFE9C4');
     });
     const menu = new MainMenu(gm, () => player.applySkin(), audio);
     const go = new GameOverScreen(gm);
@@ -435,7 +447,8 @@ async function init() {
     loop.start();
 
     // Debug access
-    window.game = { gm, player, chunks, rend, scn, effects, powerups, puVisuals, audio, menu };
+    window.game = { gm, player, chunks, rend, scn, effects, powerups, puVisuals, audio, menu,
+        hud, options: { getSettings, updateSettings, t } };
 }
 
 init().catch(console.error);

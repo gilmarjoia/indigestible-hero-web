@@ -320,6 +320,10 @@ export class MainMenuAnimationController {
         this._applyReveal([this._play], win(t, 5.16, 5.62), true);
         this._applyReveal([this._actions[0]], win(t, 5.34, 5.78));
         this._applyReveal([this._actions[1]], win(t, 5.46, 5.9));
+        // OPÇÕES (2026-12-23) entra por último na cascata.
+        if (this._actions[2]) {
+            this._applyReveal([this._actions[2]], win(t, 5.58, 6.0));
+        }
 
     }
 

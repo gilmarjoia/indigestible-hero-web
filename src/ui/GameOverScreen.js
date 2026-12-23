@@ -9,24 +9,10 @@
 import { SaveManager } from '../core/SaveManager.js';
 import { GAME_CONFIG } from '../config/GameConfig.js';
 import { drawCorn3DPreview } from '../player/CornPreview.js';
+import { t, tList, onLanguageChange } from '../i18n.js';
 
-const DEATH_MSGS = [
-    'VOCÊ FOI DIGERIDO!',
-    'O ÁCIDO VENCEU!',
-    'AS BACTÉRIAS PEGARAM!',
-    'LEVADO PELOS GASES!',
-    'O PERISTALTISMO VENCEU!',
-    'ESMAGADO PELAS VILOSIDADES!',
-    'O MILHO CAIU!',
-];
-
-// Tela de vitória reaproveita a mesma tela de game over (mesmo elemento,
-// mesmos recordes) — só muda o milho (sorrindo), a mensagem e o botão.
-const WIN_MSGS = [
-    'VOCÊ ESCAPOU!',
-    'O MILHO VENCEU!',
-    'JORNADA COMPLETA!',
-];
+// Mensagens sorteadas de morte/vitória vivem no i18n
+// (deathMsgs/winMsgs nos três idiomas).
 
 export class GameOverScreen {
     constructor(gm) {
@@ -55,6 +41,15 @@ export class GameOverScreen {
             this.show();
         });
 
+        // Idioma trocado com a tela aberta: mesmos números e
+        // mesma mensagem sorteada, texto no idioma novo.
+        onLanguageChange(() => {
+            if (this._last && !this._el.classList.contains('hidden')) {
+                const { score, coins, distance, save, mode, msgIndex } = this._last;
+                this._populate(score, coins, distance, save, mode, msgIndex);
+            }
+        });
+
         gm.on('playerWon', ({ score, coins, distance }) => {
             // Vitória também registra a partida (mesmo save, um só lugar
             // por fim de jogo — morte OU vitória, nunca os dois).
@@ -64,10 +59,11 @@ export class GameOverScreen {
         });
     }
 
-    _populate(score, coins, distance, save, mode = 'dead') {
-        const msgs = mode === 'won' ? WIN_MSGS : DEATH_MSGS;
-        const pick = msgs[Math.floor(Math.random() * msgs.length)];
-        this._msg.textContent = pick;
+    _populate(score, coins, distance, save, mode = 'dead', msgIndex = null) {
+        const msgs = tList(mode === 'won' ? 'winMsgs' : 'deathMsgs');
+        const idx = msgIndex ?? Math.floor(Math.random() * msgs.length);
+        this._last = { score, coins, distance, save, mode, msgIndex: idx };
+        this._msg.textContent = msgs[idx % msgs.length];
         // Grão 3D: achatado na derrota, sorrindo na vitória.
         if (this._corn) {
             drawCorn3DPreview(this._corn,
@@ -78,7 +74,7 @@ export class GameOverScreen {
         this._msg.classList.toggle('win', mode === 'won');
         // Na vitória o botão convida a jogar de novo, não a "tentar de novo".
         if (this._btnRestart) {
-            this._btnRestart.textContent = mode === 'won' ? 'JOGAR NOVAMENTE!' : 'TENTAR DE NOVO!';
+            this._btnRestart.textContent = t(mode === 'won' ? 'go.playAgain' : 'go.retry');
         }
         this._goDistance.textContent = `${distance}m`;
         this._goCoins.textContent = coins;

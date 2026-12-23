@@ -32,8 +32,8 @@ Próxima: ESÔFAGO</div>
       </div>
     </div>
     <div id="hud-right">
-      <button id="btn-pause" type="button" aria-label="Pausar">❚❚</button>
-      <div id="hud-score">PONTOS <span id="score-count">0</span></div>
+      <button id="btn-pause" type="button" aria-label="Pausar" data-i18n-aria="hud.pause">❚❚</button>
+      <div id="hud-score"><span data-i18n="hud.score">PONTOS</span> <span id="score-count">0</span></div>
     </div>
     <!-- Toast de ativação de power-up -->
     <div id="powerup-toast" class="hidden"></div>
@@ -102,9 +102,6 @@ Próxima: ESÔFAGO</div>
     <div class="cine-darkness" aria-hidden="true"></div>
     <div class="mouth-wipe" aria-hidden="true"></div>
 
-    <button id="btn-sound" type="button" aria-label="Desligar som" aria-pressed="true">
-      <span class="sound-icon" aria-hidden="true">♪</span><span id="sound-label">SOM</span>
-    </button>
     <!-- Aviso único da abertura: enquanto a intro roda e o
          navegador segura o som, um toque pula e liga a música.
          O texto muda conforme o estado (MainMenu); some depois
@@ -116,13 +113,13 @@ Próxima: ESÔFAGO</div>
         <div id="logo">
           <p class="logo-the">THE</p>
           <h1 aria-label="INDIGESTIBLE HERO"><span class="logo-line logo-main"><span class="logo-letter" aria-hidden="true">I</span><span class="logo-letter" aria-hidden="true">N</span><span class="logo-letter" aria-hidden="true">D</span><span class="logo-letter" aria-hidden="true">I</span><span class="logo-letter" aria-hidden="true">G</span><span class="logo-letter" aria-hidden="true">E</span><span class="logo-letter" aria-hidden="true">S</span><span class="logo-letter" aria-hidden="true">T</span><span class="logo-letter" aria-hidden="true">I</span><span class="logo-letter" aria-hidden="true">B</span><span class="logo-letter" aria-hidden="true">L</span><span class="logo-letter" aria-hidden="true">E</span></span><span class="logo-line logo-hero"><span class="logo-letter" aria-hidden="true">H</span><span class="logo-letter" aria-hidden="true">E</span><span class="logo-letter" aria-hidden="true">R</span><span class="logo-letter" aria-hidden="true">O</span></span></h1>
-          <p class="tagline">Um pequeno grão. Uma grande aventura!</p>
+          <p class="tagline" data-i18n="menu.tagline">Um pequeno grão. Uma grande aventura!</p>
           <span class="cine-particle" aria-hidden="true"></span><span class="cine-particle" aria-hidden="true"></span><span class="cine-particle" aria-hidden="true"></span><span class="cine-particle" aria-hidden="true"></span><span class="cine-particle" aria-hidden="true"></span><span class="cine-particle" aria-hidden="true"></span><span class="cine-particle" aria-hidden="true"></span><span class="cine-particle" aria-hidden="true"></span><span class="cine-particle" aria-hidden="true"></span><span class="cine-particle" aria-hidden="true"></span><span class="cine-particle" aria-hidden="true"></span><span class="cine-particle" aria-hidden="true"></span><span class="cine-particle" aria-hidden="true"></span><span class="cine-particle" aria-hidden="true"></span>
         </div>
 
         <div class="hero-stage">
-          <span class="hero-badge badge-left">6 FASES</span>
-          <span class="hero-badge badge-right">POWER-UPS!</span>
+          <span class="hero-badge badge-left" data-i18n="menu.badgeStages">6 FASES</span>
+          <span class="hero-badge badge-right" data-i18n="menu.badgePowerups">POWER-UPS!</span>
           <canvas class="hero-tongue" data-boca="tongue" width="256" height="512" aria-hidden="true"></canvas>
           <span class="trail-coin trail-1" aria-hidden="true"></span>
           <span class="trail-coin trail-2" aria-hidden="true"></span>
@@ -130,68 +127,125 @@ Próxima: ESÔFAGO</div>
           <span class="trail-coin trail-4" aria-hidden="true"></span>
           <span class="tongue-chevron chev-1" aria-hidden="true"></span>
           <span class="tongue-chevron chev-2" aria-hidden="true"></span>
-          <canvas id="logo-corn" width="256" height="256" title="O Grão Herói"></canvas>
+          <canvas id="logo-corn" width="256" height="256"></canvas>
           <div class="hero-splash" aria-hidden="true"></div>
           <div class="hero-shadow" aria-hidden="true"></div>
         </div>
 
-        <div id="menu-journey" aria-label="A jornada pelo corpo">
-          <strong>SUA JORNADA COMEÇA NA BOCA</strong>
-          <span>BOCA → ESÔFAGO → ESTÔMAGO → INTESTINOS → SAÍDA</span>
+        <div id="menu-journey" aria-label="A jornada pelo corpo" data-i18n-aria="menu.journeyLabel">
+          <strong data-i18n="menu.journeyTitle">SUA JORNADA COMEÇA NA BOCA</strong>
+          <span data-i18n="menu.journeyRoute">BOCA → ESÔFAGO → ESTÔMAGO → INTESTINOS → SAÍDA</span>
         </div>
 
-        <div id="menu-records" class="hidden" aria-label="Seus recordes">
-          <div class="record-chip record-distance"><small>DISTÂNCIA</small><strong id="best-distance">0m</strong></div>
-          <div class="record-chip record-score"><small>PONTOS</small><strong id="best-score">0</strong></div>
-          <div class="record-chip record-coins"><small>MOEDAS</small><strong><span class="coin-dot" aria-hidden="true"></span><span id="menu-coins">0</span></strong></div>
+        <div id="menu-records" class="hidden" aria-label="Seus recordes" data-i18n-aria="menu.recordsLabel">
+          <div class="record-chip record-distance"><small data-i18n="menu.recordDistance">DISTÂNCIA</small><strong id="best-distance">0m</strong></div>
+          <div class="record-chip record-score"><small data-i18n="menu.recordScore">PONTOS</small><strong id="best-score">0</strong></div>
+          <div class="record-chip record-coins"><small data-i18n="menu.recordCoins">MOEDAS</small><strong><span class="coin-dot" aria-hidden="true"></span><span id="menu-coins">0</span></strong></div>
         </div>
 
         <button id="btn-start" class="btn-primary pulse" type="button">
           <span class="btn-play-icon" aria-hidden="true">▶</span>
-          <span>ME ENGULA!</span>
+          <span data-i18n="menu.play">ME ENGULA!</span>
         </button>
 
         <nav class="menu-actions" aria-label="Opções do menu">
-          <button id="btn-characters" class="btn-menu" type="button">PERSONAGENS</button>
-          <button id="btn-howto" class="btn-menu" type="button" aria-expanded="false" aria-controls="howto-panel">COMO JOGAR</button>
+          <button id="btn-characters" class="btn-menu" type="button" data-i18n="menu.characters">PERSONAGENS</button>
+          <button id="btn-howto" class="btn-menu" type="button" aria-expanded="false" aria-controls="howto-panel" data-i18n="menu.howto">COMO JOGAR</button>
+          <button id="btn-options" class="btn-menu" type="button" aria-expanded="false" aria-controls="options-panel" data-i18n="menu.options">OPÇÕES</button>
         </nav>
 
-        <section id="howto-panel" class="howto-panel hidden" aria-label="Como jogar">
-          <h2>COMO JOGAR</h2>
+        <section id="howto-panel" class="howto-panel hidden" aria-label="Como jogar" data-i18n-aria="howto.title">
+          <h2 data-i18n="howto.title">COMO JOGAR</h2>
           <div class="howto-grid">
-            <div class="howto-item"><span class="gesture-icon">↔</span><strong>Deslize</strong><small>Troque de faixa</small></div>
-            <div class="howto-item"><span class="gesture-icon">↑</span><strong>Deslize p/ cima</strong><small>Pule obstáculos</small></div>
-            <div class="howto-item"><span class="gesture-icon">↓</span><strong>Deslize p/ baixo</strong><small>Abaixe e deslize</small></div>
+            <div class="howto-item"><span class="gesture-icon">↔</span><strong data-i18n="howto.swipe">Deslize</strong><small data-i18n="howto.swipeSub">Troque de faixa</small></div>
+            <div class="howto-item"><span class="gesture-icon">↑</span><strong data-i18n="howto.swipeUp">Deslize p/ cima</strong><small data-i18n="howto.swipeUpSub">Pule obstáculos</small></div>
+            <div class="howto-item"><span class="gesture-icon">↓</span><strong data-i18n="howto.swipeDown">Deslize p/ baixo</strong><small data-i18n="howto.swipeDownSub">Abaixe e deslize</small></div>
           </div>
-          <p class="howto-powerups-title">PEGUE OS POWER-UPS</p>
+          <p class="howto-powerups-title" data-i18n="howto.powerups">PEGUE OS POWER-UPS</p>
           <div class="howto-powerups">
-            <canvas class="howto-pu" data-powerup="doubleCoins" width="48" height="48" title="Moedas em dobro"></canvas>
-            <canvas class="howto-pu" data-powerup="coinMagnet" width="48" height="48" title="Ímã de moedas"></canvas>
-            <canvas class="howto-pu" data-powerup="invincibility" width="48" height="48" title="Invencibilidade"></canvas>
-            <canvas class="howto-pu" data-powerup="speedBoost" width="48" height="48" title="Avanço rápido"></canvas>
-            <canvas class="howto-pu" data-powerup="popcornArmor" width="48" height="48" title="Modo pipoca"></canvas>
-            <canvas class="howto-pu" data-powerup="extraLife" width="48" height="48" title="Segunda vida"></canvas>
+            <canvas class="howto-pu" data-powerup="doubleCoins" width="48" height="48" title="Moedas em dobro" data-i18n-title="powerup.doubleCoins"></canvas>
+            <canvas class="howto-pu" data-powerup="coinMagnet" width="48" height="48" title="Ímã de moedas" data-i18n-title="powerup.coinMagnet"></canvas>
+            <canvas class="howto-pu" data-powerup="invincibility" width="48" height="48" title="Invencibilidade" data-i18n-title="powerup.invincibility"></canvas>
+            <canvas class="howto-pu" data-powerup="speedBoost" width="48" height="48" title="Avanço rápido" data-i18n-title="powerup.speedBoost"></canvas>
+            <canvas class="howto-pu" data-powerup="popcornArmor" width="48" height="48" title="Modo pipoca" data-i18n-title="powerup.popcornArmor"></canvas>
+            <canvas class="howto-pu" data-powerup="extraLife" width="48" height="48" title="Segunda vida" data-i18n-title="powerup.extraLife"></canvas>
           </div>
-          <p class="howto-note">No teclado: setas ou WASD. P pausa a corrida.</p>
+          <p class="howto-note" data-i18n="howto.note">No teclado: setas ou WASD. P pausa a corrida.</p>
         </section>
       </section>
 
       <!-- Seleção de personagem e acessório (loja com moedas) -->
-      <section id="customize" aria-label="Personagens e acessórios">
+      <section id="customize" aria-label="Personagens e acessórios" data-i18n-aria="shop.characters">
         <div class="customize-head">
           <div>
-            <p class="customize-kicker">MONTE SEU HERÓI</p>
-            <h2>PERSONAGENS</h2>
+            <p class="customize-kicker" data-i18n="shop.kicker">MONTE SEU HERÓI</p>
+            <h2 data-i18n="shop.characters">PERSONAGENS</h2>
           </div>
-          <canvas id="skin-preview" width="128" height="128" title="Personagem selecionado"></canvas>
+          <canvas id="skin-preview" width="128" height="128"></canvas>
         </div>
         <div id="skin-grid" class="select-grid"></div>
-        <h2 class="accessories-title">ACESSÓRIOS</h2>
+        <h2 class="accessories-title" data-i18n="shop.accessories">ACESSÓRIOS</h2>
         <div id="accessory-grid" class="select-grid"></div>
         <p id="shop-msg" class="hidden"></p>
-        <button id="btn-back-top" class="btn-menu btn-back" type="button">↑ VOLTAR AO TOPO</button>
+        <button id="btn-back-top" class="btn-menu btn-back" type="button" data-i18n="shop.backTop">↑ VOLTAR AO TOPO</button>
       </section>
     </div>
+
+    <!-- Portão "toque para começar" (2026-12-23): o navegador
+         bloqueia som antes de qualquer gesto, então a intro
+         cinematográfica só começa depois deste toque — aí ela
+         roda inteira já com som sincronizado desde o estágio 1.
+         Com som desligado nas opções o portão nem aparece. -->
+    <div id="tap-gate" class="hidden" role="button" tabindex="0"
+         aria-label="Toque para começar" data-i18n-aria="gate.tap">
+      <p class="gate-title">THE INDIGESTIBLE HERO</p>
+      <canvas id="gate-corn" width="256" height="256" aria-hidden="true"></canvas>
+      <p class="gate-tap" data-i18n="gate.tap">TOQUE PARA COMEÇAR</p>
+      <p class="gate-sub" data-i18n="gate.sub">♪ com som desde a abertura</p>
+    </div>
+
+    <!-- Opções: gráficos, sons e idioma (salvos, na hora). -->
+    <section id="options-panel" class="hidden" aria-label="Opções" data-i18n-aria="options.title">
+      <div class="options-card">
+        <h2 data-i18n="options.title">OPÇÕES</h2>
+
+        <h3 data-i18n="options.graphics">GRÁFICOS</h3>
+        <div class="opt-chips" id="opt-graphics" role="group" aria-label="Gráficos" data-i18n-aria="options.graphics">
+          <button type="button" data-graphics="auto" data-i18n="gfx.auto">Automática</button>
+          <button type="button" data-graphics="high" data-i18n="gfx.high">Alta</button>
+          <button type="button" data-graphics="medium" data-i18n="gfx.medium">Média</button>
+          <button type="button" data-graphics="low" data-i18n="gfx.low">Baixa</button>
+        </div>
+        <p id="opt-graphics-desc" class="opt-desc"></p>
+
+        <h3 data-i18n="options.sound">SONS</h3>
+        <div class="opt-row">
+          <span class="opt-label" data-i18n="options.music">Música</span>
+          <button id="opt-music-toggle" class="opt-toggle" type="button" aria-pressed="true">Ligado</button>
+        </div>
+        <div class="opt-row opt-volume">
+          <label for="opt-music-volume" data-i18n="options.volume">Volume</label>
+          <input id="opt-music-volume" type="range" min="0" max="100" step="1" value="100" />
+        </div>
+        <div class="opt-row">
+          <span class="opt-label" data-i18n="options.sfx">Efeitos</span>
+          <button id="opt-sfx-toggle" class="opt-toggle" type="button" aria-pressed="true">Ligado</button>
+        </div>
+        <div class="opt-row opt-volume">
+          <label for="opt-sfx-volume" data-i18n="options.volume">Volume</label>
+          <input id="opt-sfx-volume" type="range" min="0" max="100" step="1" value="100" />
+        </div>
+
+        <h3 data-i18n="options.language">IDIOMA</h3>
+        <div class="opt-chips" id="opt-language" role="group" aria-label="Idioma" data-i18n-aria="options.language">
+          <button type="button" data-language="pt">Português</button>
+          <button type="button" data-language="en">English</button>
+          <button type="button" data-language="es">Español</button>
+        </div>
+
+        <button id="btn-options-back" class="btn-menu" type="button" data-i18n="options.back">VOLTAR</button>
+      </div>
+    </section>
   </div>
 
   <!-- Game Over Screen -->
@@ -199,14 +253,14 @@ Próxima: ESÔFAGO</div>
     <div class="go-content">
       <canvas id="death-corn" width="128" height="128"></canvas>
       <h2 id="death-msg">VOCÊ FOI DIGERIDO!</h2>
-      <div id="go-new-record" class="hidden">NOVO RECORDE!</div>
+      <div id="go-new-record" class="hidden" data-i18n="go.newRecord">NOVO RECORDE!</div>
       <div class="go-stats">
-        <div class="stat-row"><span>Distância</span><span id="go-distance">0m</span></div>
-        <div class="stat-row"><span>Moedas</span><span id="go-coins">0</span></div>
-        <div class="stat-row"><span>Pontuação</span><span id="go-score">0</span></div>
-        <div class="stat-row"><span>Melhor distância</span><span id="go-best-distance">0m</span></div>
-        <div class="stat-row"><span>Melhor pontuação</span><span id="go-best-score">0</span></div>
-        <div class="stat-row"><span>Total de moedas</span><span id="go-total-coins">0</span></div>
+        <div class="stat-row"><span data-i18n="go.distance">Distância</span><span id="go-distance">0m</span></div>
+        <div class="stat-row"><span data-i18n="go.coins">Moedas</span><span id="go-coins">0</span></div>
+        <div class="stat-row"><span data-i18n="go.score">Pontuação</span><span id="go-score">0</span></div>
+        <div class="stat-row"><span data-i18n="go.bestDistance">Melhor distância</span><span id="go-best-distance">0m</span></div>
+        <div class="stat-row"><span data-i18n="go.bestScore">Melhor pontuação</span><span id="go-best-score">0</span></div>
+        <div class="stat-row"><span data-i18n="go.totalCoins">Total de moedas</span><span id="go-total-coins">0</span></div>
       </div>
       <button id="btn-restart" class="btn-primary">TENTAR DE NOVO!</button>
     </div>
@@ -214,7 +268,7 @@ Próxima: ESÔFAGO</div>
 
   <!-- Pause indicator -->
   <div id="pause-overlay" class="hidden">
-    <div class="pause-content">⏸ PAUSADO<br/><small>Toque para continuar</small></div>
+    <div class="pause-content"><span data-i18n="pause.title">⏸ PAUSADO</span><br/><small data-i18n="pause.sub">Toque para continuar</small></div>
   </div>
 
   <script type="module" src="src/main.js"></script>

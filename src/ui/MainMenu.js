@@ -15,6 +15,8 @@ import { drawCorn3DPreview } from '../player/CornPreview.js';
 import { POWERUP_MAPS, drawMapToCanvas } from '../sprites/index.js';
 import { BOCA_SCENE_MAPS } from '../sprites/bocaScene.js';
 import { MainMenuAnimationController } from './MainMenuAnimationController.js';
+import { getSettings, updateSettings, anySoundOn } from '../settings.js';
+import { t, applyStaticTexts, onLanguageChange } from '../i18n.js';
 
 export class MainMenu {
     /**
@@ -35,9 +37,12 @@ export class MainMenu {
         this._skinPreview = document.getElementById('skin-preview');
         this._logoCorn = document.getElementById('logo-corn');
         this._shopMsg = document.getElementById('shop-msg');
-        this._btnSound = document.getElementById('btn-sound');
-        this._soundLabel = document.getElementById('sound-label');
         this._soundHint = document.getElementById('sound-hint');
+        this._btnOptions = document.getElementById('btn-options');
+        this._optionsPanel = document.getElementById('options-panel');
+        this._tapGate = document.getElementById('tap-gate');
+        this._gateCorn = document.getElementById('gate-corn');
+        this._gatePending = false;
         this._btnCharacters = document.getElementById('btn-characters');
         this._btnHowto = document.getElementById('btn-howto');
         this._howtoPanel = document.getElementById('howto-panel');
@@ -65,6 +70,14 @@ export class MainMenu {
         this._reducedMotion = window.matchMedia
             ?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
+        applyStaticTexts();
+        onLanguageChange(() => {
+            applyStaticTexts();
+            this._refreshSoundHint();
+            this._refreshOptions();
+            if (this._shopBuilt) this._buildShop(true);
+        });
+
         const start = () => {
             if (this._starting) return;
             this._starting = true;
@@ -87,17 +100,14 @@ export class MainMenu {
         };
         this._btnStart.addEventListener('click', start);
 
-        // Música do menu ao entrar: tentamos o autoplay; se o
-        // navegador bloquear, o tema NÃO é dado como iniciado e
-        // entra no primeiríssimo gesto qualquer, com a retomada
-        // aguardada e o sequenciador ressincronizado (unlock).
-        // O botão de som fica FORA do desbloqueio genérico: uma
-        // pressão nele nunca liga e desliga ao mesmo tempo (era
-        // o "apertar off e depois on" relatado pelo Gilmar).
-        this._audio?.tryAutoplayMenu();
+        // Som da abertura (2026-12-23): com som ligado, o portão
+        // "toque para começar" libera o áudio ANTES da intro —
+        // ela roda inteira já com som. Depois do portão, o
+        // primeiro gesto qualquer continua servindo de rede de
+        // segurança (ex.: som religado nas opções).
         const onFirstGesture = (event) => {
             if (this._el.style.display === 'none') return;
-            if (event.target?.closest?.('#btn-sound')) return;
+            if (this._gatePending) return; // o portão trata o toque
             const onButton = !!event.target?.closest?.('button');
             const onStart = !!event.target?.closest?.('#btn-start');
             if (this._anim?.introActive && !onButton) {
@@ -124,8 +134,10 @@ export class MainMenu {
         }
         // Voltou para a página já tendo interagido (ex.: toque
         // que só deu foco): tenta de novo sem exigir outro toque.
+        // Com o portão pendente, não: a intro espera o toque nele.
         const onReturn = () => {
             if (document.hidden || this._el.style.display === 'none') return;
+            if (this._gatePending) return;
             if (navigator.userActivation?.hasBeenActive
                 && this._audio?.enabled && !this._audio.unlocked) {
                 this._audio.unlock('menu')
@@ -145,26 +157,8 @@ export class MainMenu {
             }
         }, true);
 
-        this._btnSound?.addEventListener('click', async () => {
-            if (!this._audio) return;
-            if (!this._audio.enabled) {
-                // Estava mudo (salvo ou não): liga e toca o menu.
-                this._audio.setEnabled(true);
-                this._refreshSoundButton();
-                await this._audio.unlock('menu');
-                this._audio.playSFX('click');
-            } else if (!this._audio.unlocked) {
-                // Som ligado mas bloqueado pelo navegador: esta
-                // pressão só libera e toca — não desliga nada.
-                await this._audio.unlock('menu');
-                this._refreshSoundButton();
-                this._audio.playSFX('click');
-            } else {
-                this._audio.toggleEnabled();
-                this._refreshSoundButton();
-            }
-        });
-        this._refreshSoundButton();
+        this._wireOptions();
+        this._wireGate();
 
         this._btnCharacters?.addEventListener('click', () => {
             this._anim?.skipIntro();
@@ -215,8 +209,164 @@ export class MainMenu {
             },
             drawHero: (pose, time) => this._drawHeroFrame(pose, time),
         });
-        this._anim.startIntro();
+        // Portão "toque para começar": o navegador bloqueia som
+        // antes de qualquer gesto, então intro automática ao
+        // abrir nunca teria som na web. Com som ligado, a intro
+        // espera o toque no portão e já nasce com música e sons
+        // sincronizados desde o estágio 1. Som desligado nas
+        // opções: sem portão, intro direta em silêncio.
+        if (anySoundOn() && !this._audio?.unlocked) {
+            this._gatePending = true;
+            this._tapGate?.classList.remove('hidden');
+            const sel = this._idleSelection;
+            if (this._gateCorn && sel) {
+                drawCorn3DPreview(this._gateCorn,
+                    sel.characterId, sel.accessoryId, 'pose', 0.6);
+            }
+        } else {
+            this._anim.startIntro();
+        }
         this._refreshSoundHint();
+    }
+
+    /** Sondas (captura/teste): portão e opções. */
+    get gatePending() { return this._gatePending; }
+    get optionsOpen() {
+        return !!this._optionsPanel
+            && !this._optionsPanel.classList.contains('hidden');
+    }
+
+    /**
+     * Toque no portão: libera o áudio dentro do gesto, aguarda
+     * o relógio andar (teto curto para não travar a abertura)
+     * e só então a intro começa — com som desde o estágio 1.
+     */
+    _wireGate() {
+        const open = async () => {
+            if (!this._gatePending) return;
+            this._gatePending = false;
+            if (this._audio) {
+                await Promise.race([
+                    this._audio.unlock('menu'),
+                    new Promise(r => setTimeout(r, 400)),
+                ]);
+            }
+            this._tapGate?.classList.add('gate-out');
+            setTimeout(() => this._tapGate?.classList.add('hidden'), 280);
+            this._anim?.startIntro();
+            this._refreshSoundHint();
+        };
+        this._tapGate?.addEventListener('click', open);
+        this._tapGate?.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                open();
+            }
+        });
+    }
+
+    /**
+     * Painel de opções: gráficos, sons e idioma, aplicados e
+     * salvos na hora (settings.js). Religar som aqui é gesto do
+     * usuário, então também libera o áudio se ainda faltava.
+     */
+    _wireOptions() {
+        const panel = this._optionsPanel;
+        if (!panel) return;
+        const open = () => {
+            this._anim?.skipIntro();
+            this._bounceButton(this._btnOptions);
+            this._clickSound();
+            this._refreshOptions();
+            panel.classList.remove('hidden');
+            this._btnOptions?.setAttribute('aria-expanded', 'true');
+        };
+        const close = () => {
+            this._clickSound();
+            panel.classList.add('hidden');
+            this._btnOptions?.setAttribute('aria-expanded', 'false');
+        };
+        this._btnOptions?.addEventListener('click', open);
+        panel.querySelector('#btn-options-back')
+            ?.addEventListener('click', close);
+        panel.addEventListener('click', (e) => {
+            if (e.target === panel) close();
+        });
+
+        panel.querySelectorAll('[data-graphics]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                updateSettings({ graphics: btn.dataset.graphics });
+                this._clickSound();
+                this._refreshOptions();
+            });
+        });
+        panel.querySelectorAll('[data-language]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                updateSettings({ language: btn.dataset.language });
+                this._clickSound();
+                this._refreshOptions();
+            });
+        });
+
+        const wireSound = (toggleId, volumeId, onKey, volKey) => {
+            const toggle = panel.querySelector(toggleId);
+            const slider = panel.querySelector(volumeId);
+            toggle?.addEventListener('click', () => {
+                const on = !getSettings()[onKey];
+                updateSettings({ [onKey]: on });
+                if (on && this._audio && !this._audio.unlocked) {
+                    this._audio.unlock('menu')
+                        .then(() => this._refreshSoundHint());
+                }
+                this._clickSound();
+                this._refreshOptions();
+                this._refreshSoundHint();
+            });
+            slider?.addEventListener('input', () => {
+                updateSettings({ [volKey]: Number(slider.value) / 100 });
+            });
+            slider?.addEventListener('change', () => this._clickSound());
+        };
+        wireSound('#opt-music-toggle', '#opt-music-volume',
+            'musicOn', 'musicVolume');
+        wireSound('#opt-sfx-toggle', '#opt-sfx-volume',
+            'sfxOn', 'sfxVolume');
+        this._refreshOptions();
+    }
+
+    /** Reflete as opções salvas no painel (idioma atual). */
+    _refreshOptions() {
+        const panel = this._optionsPanel;
+        if (!panel) return;
+        const s = getSettings();
+        panel.querySelectorAll('[data-graphics]').forEach((btn) => {
+            const selected = btn.dataset.graphics === s.graphics;
+            btn.classList.toggle('selected', selected);
+            btn.setAttribute('aria-pressed', String(selected));
+        });
+        const desc = panel.querySelector('#opt-graphics-desc');
+        if (desc) desc.textContent = t(`gfx.${s.graphics}Desc`);
+        panel.querySelectorAll('[data-language]').forEach((btn) => {
+            const selected = btn.dataset.language === s.language;
+            btn.classList.toggle('selected', selected);
+            btn.setAttribute('aria-pressed', String(selected));
+        });
+        const reflect = (toggleId, volumeId, on, volume) => {
+            const toggle = panel.querySelector(toggleId);
+            if (toggle) {
+                toggle.textContent = t(on ? 'options.on' : 'options.off');
+                toggle.classList.toggle('off', !on);
+                toggle.setAttribute('aria-pressed', String(on));
+            }
+            const slider = panel.querySelector(volumeId);
+            if (slider && document.activeElement !== slider) {
+                slider.value = String(Math.round(volume * 100));
+            }
+        };
+        reflect('#opt-music-toggle', '#opt-music-volume',
+            s.musicOn, s.musicVolume);
+        reflect('#opt-sfx-toggle', '#opt-sfx-volume',
+            s.sfxOn, s.sfxVolume);
     }
 
     /** Sonda da animação do menu (captura/teste). */
@@ -238,7 +388,6 @@ export class MainMenu {
         this._refreshRecords();
         this._syncSelection();
         if (this._shopBuilt) this._buildShop(true);
-        this._refreshSoundButton();
         this._anim?.showReturning();
         this._refreshSoundHint();
         // Voltando ao menu, o tema do menu retoma (o do jogo para
@@ -247,7 +396,7 @@ export class MainMenu {
     }
 
     _clickSound() {
-        if (!this._audio?.enabled) return;
+        if (!this._audio?.sfxOn) return;
         this._audio.unlock('menu')
             .then(() => this._audio?.playSFX('click'));
     }
@@ -265,24 +414,13 @@ export class MainMenu {
         if (!this._soundHint) return;
         const blocked = !!this._audio?.enabled && !this._audio.unlocked;
         const intro = !!this._anim?.introActive;
-        const show = intro || blocked;
+        const show = !this._gatePending && (intro || blocked);
         this._soundHint.textContent = intro && blocked
-            ? '♪ Toque para pular e ouvir a música'
+            ? t('menu.hintSkipSound')
             : intro
-                ? 'Toque para pular'
-                : '♪ Toque em qualquer lugar para ouvir a música';
+                ? t('menu.hintSkip')
+                : t('menu.hintSound');
         this._soundHint.classList.toggle('hidden', !show);
-    }
-
-    _refreshSoundButton() {
-        const on = this._audio ? this._audio.enabled : true;
-        if (this._soundLabel) this._soundLabel.textContent = on ? 'SOM' : 'MUDO';
-        if (this._btnSound) {
-            this._btnSound.classList.toggle('sound-off', !on);
-            this._btnSound.setAttribute('aria-pressed', String(on));
-            this._btnSound.setAttribute('aria-label', on ? 'Desligar som' : 'Ligar som');
-        }
-        this._refreshSoundHint();
     }
 
     /** Boca pixel art da entrada: os mesmos assets do bioma Boca. */
@@ -347,7 +485,7 @@ export class MainMenu {
             for (const ch of GAME_CONFIG.characters) {
                 this._skinGrid.appendChild(this._makeItemButton({
                     preview: { characterId: ch.id, accessoryId: null },
-                    name: ch.name,
+                    name: t(`character.${ch.id}`),
                     color: ch.color,
                     owned: save.ownedSkins.includes(ch.id),
                     selected: save.selectedCharacterId === ch.id,
@@ -362,7 +500,7 @@ export class MainMenu {
             this._accessoryGrid.innerHTML = '';
             this._accessoryGrid.appendChild(this._makeItemButton({
                 preview: { characterId: save.selectedCharacterId, accessoryId: null },
-                name: 'Nenhum',
+                name: t('shop.none'),
                 owned: true,
                 selected: save.selectedAccessoryId === null,
                 cost: 0,
@@ -372,7 +510,7 @@ export class MainMenu {
             for (const acc of GAME_CONFIG.accessories) {
                 this._accessoryGrid.appendChild(this._makeItemButton({
                     preview: { characterId: save.selectedCharacterId, accessoryId: acc.id },
-                    name: acc.name,
+                    name: t(`accessory.${acc.id}`),
                     owned: save.ownedAccessories.includes(acc.id),
                     selected: save.selectedAccessoryId === acc.id,
                     cost: acc.cost,
@@ -400,7 +538,8 @@ export class MainMenu {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'select-item' + (selected ? ' selected' : '') + (owned ? '' : ' locked');
-        const state = selected ? 'EQUIPADO ✓' : owned ? 'EQUIPAR' : `COMPRAR • ${cost}`;
+        const state = selected ? t('shop.equipped')
+            : owned ? t('shop.equip') : t('shop.buy', { cost });
         // Prévia 3D do grão com a skin/acessório (não emoji).
         if (preview) {
             const canvas = document.createElement('canvas');
@@ -443,12 +582,12 @@ export class MainMenu {
         if (res.ok) {
             SaveManager.selectCharacter(ch.id);
             GAME_CONFIG.selectedCharacterId = ch.id;
-            this._showShopMsg(`${ch.name} comprado e equipado!`);
+            this._showShopMsg(t('shop.bought', { name: t(`character.${ch.id}`) }));
             this._refreshRecords();
             this._buildShop(true);
             this._onSelectionChange?.();
         } else if (res.reason === 'not-enough-coins') {
-            this._showShopMsg(`Moedas insuficientes! ${ch.name} custa ${ch.cost} moedas — jogue para ganhar mais.`);
+            this._showShopMsg(t('shop.notEnough', { name: t(`character.${ch.id}`), cost: ch.cost }));
         }
     }
 
@@ -473,12 +612,12 @@ export class MainMenu {
         if (res.ok) {
             SaveManager.selectAccessory(acc.id);
             GAME_CONFIG.selectedAccessoryId = acc.id;
-            this._showShopMsg(`${acc.name} comprado e equipado!`);
+            this._showShopMsg(t('shop.bought', { name: t(`accessory.${acc.id}`) }));
             this._refreshRecords();
             this._buildShop(true);
             this._onSelectionChange?.();
         } else if (res.reason === 'not-enough-coins') {
-            this._showShopMsg(`Moedas insuficientes! ${acc.name} custa ${acc.cost} moedas — jogue para ganhar mais.`);
+            this._showShopMsg(t('shop.notEnough', { name: t(`accessory.${acc.id}`), cost: acc.cost }));
         }
     }
 

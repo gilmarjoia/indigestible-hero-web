@@ -280,6 +280,20 @@ export class Effects {
         }
         this._idx = 0;
         this._stepSide = 1;
+        // Escala de partículas do nível gráfico das opções
+        // (1 = cheio; Alta 1,5; Média 0,6; Baixa 0,3). Só
+        // visual: gameplay e colisões não sabem disso.
+        this.particleScale = 1;
+    }
+
+    /** Quantidade de partículas de um efeito, já escalada. */
+    _n(count) {
+        return Math.max(1, Math.round(count * this.particleScale));
+    }
+
+    /** Sonda: partículas vivas agora. */
+    get activeCount() {
+        return this._pool.reduce((n, sp) => n + (sp.visible ? 1 : 0), 0);
     }
 
     /** Pega o próximo sprite do pool (recicla o mais antigo). */
@@ -342,7 +356,7 @@ export class Effects {
 
     /** Coleta de moeda: estrelas douradas + "+1" subindo. */
     coinCollect(pos, value = 1) {
-        for (let k = 0; k < 6; k++) {
+        for (let k = 0; k < this._n(6); k++) {
             const ang = (k / 6) * Math.PI * 2 + Math.random() * 0.5;
             this._spawn('star', pos, {
                 life: 0.45, size: 0.42, grow: -0.5, spin: 7,
@@ -358,7 +372,7 @@ export class Effects {
 
     /** Respingo: gotas em arco (saliva azul ou rosa da língua). */
     splash(pos, kind = 'drop', count = 8, power = 1) {
-        for (let k = 0; k < count; k++) {
+        for (let k = 0; k < this._n(count); k++) {
             const ang = (k / count) * Math.PI * 2 + Math.random() * 0.7;
             const r = (0.9 + Math.random() * 1.1) * power;
             this._spawn(kind, pos, {
@@ -381,7 +395,7 @@ export class Effects {
 
     /** Poeirinha em leque rente ao chão. */
     dust(pos, count = 4, power = 1) {
-        for (let k = 0; k < count; k++) {
+        for (let k = 0; k < this._n(count); k++) {
             const side = k % 2 === 0 ? -1 : 1;
             this._spawn('puff', pos, {
                 life: 0.42, size: 0.26, grow: 0.9, dy: -0.38, alpha: 0.85,
@@ -405,7 +419,7 @@ export class Effects {
 
     /** Troca de faixa: poeira empurrada para o lado oposto. */
     laneChange(pos, dirSign) {
-        for (let k = 0; k < 4; k++) {
+        for (let k = 0; k < this._n(4); k++) {
             this._spawn('puff', pos, {
                 life: 0.4, size: 0.24, grow: 0.9, dy: -0.4, alpha: 0.85,
                 vx: -dirSign * (1.0 + Math.random() * 0.8),
@@ -421,7 +435,7 @@ export class Effects {
 
     /** Deslize: poeira arrastada para trás. */
     slide(pos) {
-        for (let k = 0; k < 5; k++) {
+        for (let k = 0; k < this._n(5); k++) {
             this._spawn('puff', pos, {
                 life: 0.42, size: 0.25, grow: 0.9, dy: -0.35, alpha: 0.85,
                 dx: (k - 2) * 0.16, vz: -1.6, vy: 0.4, fadePow: 0.8,
@@ -450,7 +464,7 @@ export class Effects {
         this._spawn('burst', pos, {
             life: 0.55, size: 1.1, grow: 0.6, dy: 0.3, fadePow: 0.6,
         });
-        for (let k = 0; k < 10; k++) {
+        for (let k = 0; k < this._n(10); k++) {
             const ang = (k / 10) * Math.PI * 2 + Math.random() * 0.4;
             this._spawn('star', pos, {
                 life: 0.7, size: 0.5, grow: -0.5, spin: 9,
@@ -465,7 +479,7 @@ export class Effects {
 
     /** Ativação genérica: estrelas douradas/claras em volta. */
     powerupBurst(pos, golden = true) {
-        for (let k = 0; k < 10; k++) {
+        for (let k = 0; k < this._n(10); k++) {
             const ang = (k / 10) * Math.PI * 2;
             this._spawn('star', pos, {
                 life: 0.55, size: golden ? 0.5 : 0.44, grow: -0.4,
@@ -478,7 +492,7 @@ export class Effects {
 
     /** Ímã ativando: faíscas azuis convergindo. */
     magnetBurst(pos) {
-        for (let k = 0; k < 10; k++) {
+        for (let k = 0; k < this._n(10); k++) {
             const ang = (k / 10) * Math.PI * 2;
             this._spawn('sparkBlue', pos, {
                 life: 0.5, size: 0.42, grow: -0.5, spin: 6, dy: 0.25,
@@ -517,7 +531,7 @@ export class Effects {
 
     /** Transformação/quebra da armadura: pipoca voando. */
     popcornBurst(pos, count = 14) {
-        for (let k = 0; k < count; k++) {
+        for (let k = 0; k < this._n(count); k++) {
             const ang = (k / count) * Math.PI * 2 + Math.random() * 0.5;
             this._spawn('popcorn', pos, {
                 life: 0.65, size: 0.42, grow: -0.25, spin: 9,
@@ -530,7 +544,7 @@ export class Effects {
 
     /** Segunda Vida: corações subindo (coleta e renascimento). */
     heartBurst(pos, count = 12) {
-        for (let k = 0; k < count; k++) {
+        for (let k = 0; k < this._n(count); k++) {
             const ang = (k / count) * Math.PI * 2 + Math.random() * 0.5;
             this._spawn('heart', pos, {
                 life: 0.85, size: 0.44, grow: 0.25, dy: 0.3,
@@ -543,7 +557,7 @@ export class Effects {
 
     /** Avanço Rápido ativando: linhas de vento para trás. */
     speedBurst(pos) {
-        for (let k = 0; k < 6; k++) {
+        for (let k = 0; k < this._n(6); k++) {
             this._spawn('whoosh', pos, {
                 life: 0.4, size: 0.4, grow: 0.5,
                 dx: (k % 2 === 0 ? -1 : 1) * (0.5 + Math.random() * 0.6),

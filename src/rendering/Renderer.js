@@ -8,6 +8,7 @@
  * NearestFilter e sem mipmaps para preservar os clusters de pixel.
  */
 import * as THREE from 'three';
+import { getSettings, resolveGraphics } from '../settings.js';
 
 export class Renderer {
     constructor(canvas) {
@@ -40,16 +41,19 @@ export class Renderer {
     }
 
     /**
-     * Canvas = viewport inteiro. O backing store acompanha o DPR (com
-     * teto 2 para performance no celular); CSS e HUD usam 100dvw/100dvh
-     * e safe areas. Não há retângulo centralizado nem escala inteira
+     * Canvas = viewport inteiro. O backing store acompanha o DPR com
+     * o teto do nível gráfico das opções (Automática = teto 2, o
+     * comportamento seguro de sempre; Alta libera o DPR do aparelho;
+     * Média 1,5; Baixa 1). CSS e HUD usam 100dvw/100dvh e safe
+     * areas. Não há retângulo centralizado nem escala inteira
      * forçando barras pretas num aparelho estreito e alto.
      */
     resize() {
         const viewport = window.visualViewport;
         const cssW = Math.max(1, Math.round(viewport?.width || window.innerWidth || 360));
         const cssH = Math.max(1, Math.round(viewport?.height || window.innerHeight || 740));
-        const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+        const { dpr } = resolveGraphics(
+            getSettings().graphics, window.devicePixelRatio || 1);
         const backingW = Math.max(1, Math.round(cssW * dpr));
         const backingH = Math.max(1, Math.round(cssH * dpr));
 

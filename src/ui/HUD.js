@@ -12,6 +12,7 @@ import { drawMapToCanvas } from '../sprites/index.js';
 import { drawCorn3DPreview } from '../player/CornPreview.js';
 import { COIN_MAP, OBSTACLE_PALETTE } from '../sprites/obstacles.js';
 import { POWERUP_MAPS, POWERUP_IDS } from '../sprites/powerups.js';
+import { t, biomeName, biomeHint, onLanguageChange } from '../i18n.js';
 
 export class HUD {
     constructor(gm) {
@@ -46,19 +47,39 @@ export class HUD {
         this._buildJourneyDots();
         this._buildPowerUpIndicators();
         this._powerups = null; // PowerUpManager (attachPowerUps)
+        this._biome = GAME_CONFIG.biomeSequence[0];
+        this._biomeIndex = 0;
+        this._phase.textContent = biomeName(this._biome);
+        this._updateJourney(0, GAME_CONFIG.biomeSequence.length);
 
         gm.on('biomeChange', (data) => {
-            const { label, description, index, total, nextLabel } = data;
+            const { biome, index, total } = data;
+            this._biome = biome;
+            this._biomeIndex = index;
+            const label = biomeName(biome);
             this._phase.textContent = label;
             this._phase.style.animation = 'none';
             void this._phase.offsetWidth; // force reflow
             this._phase.style.animation = '';
-            this._updateJourney(index, total, nextLabel);
+            this._updateJourney(index, total);
             this._updateJourneyBar();
             // Um anúncio por vez: primeiro o banner com o nome do
             // bioma; a dica só entra depois que ele sai de cena.
             this._showPhaseBanner(label);
-            this._schedulePhaseDescription(description);
+            this._schedulePhaseDescription(biomeHint(biome));
+        });
+
+        // Troca de idioma no meio da corrida (opções são do
+        // menu, mas a preferência vale na hora): badge, jornada
+        // e títulos das bolinhas no idioma novo, sem repetir
+        // banner nem dica.
+        onLanguageChange(() => {
+            this._phase.textContent = biomeName(this._biome);
+            this._updateJourney(this._biomeIndex,
+                GAME_CONFIG.biomeSequence.length);
+            this._buildJourneyDots();
+            this._updateJourney(this._biomeIndex,
+                GAME_CONFIG.biomeSequence.length);
         });
     }
 
@@ -155,7 +176,7 @@ export class HUD {
         GAME_CONFIG.biomeSequence.forEach((biomeId) => {
             const dot = document.createElement('span');
             dot.className = 'journey-dot';
-            dot.title = GAME_CONFIG.biomes[biomeId]?.label ?? biomeId;
+            dot.title = biomeName(biomeId);
             this._journeyDots.appendChild(dot);
         });
     }
@@ -167,8 +188,10 @@ export class HUD {
         if (this._journeyCorn) this._journeyCorn.style.left = `${(frac * 100).toFixed(1)}%`;
     }
 
-    /** Atualiza bolinhas e o texto "Fase X de 6 • Próxima: ...". */
-    _updateJourney(index = 0, total = GAME_CONFIG.biomeSequence.length, nextLabel = null) {
+    /** Atualiza bolinhas e o texto "Fase X/6 / Próxima: ..." (idioma atual). */
+    _updateJourney(index = 0, total = GAME_CONFIG.biomeSequence.length) {
+        const nextId = GAME_CONFIG.biomeSequence[index + 1];
+        const nextLabel = nextId ? biomeName(nextId) : null;
         if (this._journeyDots) {
             [...this._journeyDots.children].forEach((dot, i) => {
                 dot.classList.toggle('done', i < index);
@@ -177,8 +200,8 @@ export class HUD {
         }
         if (this._journeyLabel) {
             this._journeyLabel.textContent = nextLabel
-                ? `Fase ${index + 1}/${total}\nPróxima: ${nextLabel}`
-                : `Fase ${index + 1}/${total}\nÚltima fase!`;
+                ? `${t('hud.phase', { n: index + 1, total })}\n${t('hud.next', { name: nextLabel })}`
+                : `${t('hud.phase', { n: index + 1, total })}\n${t('hud.lastPhase')}`;
         }
     }
 

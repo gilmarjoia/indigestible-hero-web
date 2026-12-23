@@ -44,9 +44,18 @@
  * Um onstatechange inicia o tema pendente assim que o relógio
  * andar, mesmo se a promessa do resume() resolver antes da
  * troca de estado. Qualquer primeiro gesto basta.
+ *
+ * Opções (2026-12-23): música e efeitos têm liga/desliga e
+ * volume próprios (src/settings.js), aplicados ao vivo nos
+ * barramentos. O botão SOM do topo saiu; o mudo salvo antigo
+ * migra para os dois desligados. Com som ligado, quem libera
+ * o áudio é o portão "toque para começar" antes da intro —
+ * a intro inteira já roda com som sincronizado.
  */
 
-const SOUND_KEY = 'ih_soundEnabled';
+import { getSettings, updateSettings, onSettingsChange, anySoundOn }
+    from '../settings.js';
+
 const mf = (midi) => 440 * Math.pow(2, (midi - 69) / 12);
 
 // Notas nomeadas para os efeitos (MIDI).
@@ -110,7 +119,10 @@ export class AudioManager {
         this._mode = 'game'; // 'menu' | 'game'
         this._intensity = 0.55; // 0..1 — camadas da trilha
         this._paused = false;
-        this._enabled = this._loadEnabled();
+        this._settings = getSettings();
+        // Opções aplicadas ao vivo: ganhos dos barramentos e
+        // liga/desliga da música sem recarregar nem recriar ctx.
+        onSettingsChange((settings) => this._applySettings(settings));
         // 'not-attempted' | 'running' | 'blocked' | 'muted'
         this._autoplayState = 'not-attempted';
         // Tema esperando o contexto liberar ('menu' | 'game' | null).
@@ -120,15 +132,46 @@ export class AudioManager {
         this._unlocking = null; // Promise da retomada em andamento
     }
 
-    _loadEnabled() {
-        try {
-            return window.localStorage.getItem(SOUND_KEY) !== '0';
-        } catch {
-            return true;
-        }
+    /** Algum som ligado (música ou efeitos)? */
+    get enabled() { return anySoundOn(this._settings); }
+    get musicOn() { return !!this._settings.musicOn; }
+    get sfxOn() { return !!this._settings.sfxOn; }
+    /** Sondas: ganho atual dos barramentos (volume das opções). */
+    get musicGain() { return this._musicBus?.gain.value ?? null; }
+    get sfxGain() { return this._sfxBus?.gain.value ?? null; }
+
+    _musicGainTarget() {
+        return this.musicOn ? 0.52 * this._settings.musicVolume : 0;
     }
 
-    get enabled() { return this._enabled; }
+    _sfxGainTarget() {
+        return this.sfxOn ? 0.95 * this._settings.sfxVolume : 0;
+    }
+
+    /**
+     * Opções mudaram: ajusta os barramentos na hora. Desligar a
+     * música para o sequenciador; religar com o contexto já
+     * rodando retoma o tema do modo atual. Criar contexto novo
+     * continua sendo papel do gesto (unlock), nunca daqui.
+     */
+    _applySettings(settings) {
+        this._settings = settings;
+        if (this._ctx && this._musicBus && this._sfxBus) {
+            const t = this._ctx.currentTime;
+            this._musicBus.gain.cancelScheduledValues(t);
+            this._musicBus.gain.setTargetAtTime(this._musicGainTarget(), t, 0.03);
+            this._sfxBus.gain.cancelScheduledValues(t);
+            this._sfxBus.gain.setTargetAtTime(this._sfxGainTarget(), t, 0.03);
+        }
+        if (!this.musicOn) {
+            this._pendingMode = null;
+            this._stopBGM();
+        } else if (this._ctx?.state === 'running' && !this._paused
+            && !this._bgmTimer) {
+            this._pendingMode = this._mode;
+            this._startPending();
+        }
+    }
 
     /** true só com o contexto RODANDO (criado suspenso não conta). */
     get ready() { return this._ctx?.state === 'running'; }
@@ -153,27 +196,13 @@ export class AudioManager {
         };
     }
 
-    /** Liga/desliga todo o som e persiste a preferência. */
+    /** Liga/desliga todo o som (música + efeitos) nas opções. */
     setEnabled(on) {
-        this._enabled = !!on;
-        try {
-            window.localStorage.setItem(SOUND_KEY, this._enabled ? '1' : '0');
-        } catch { /* localStorage indisponível: vale só na sessão */ }
-        if (this._master && this._ctx) {
-            const t = this._ctx.currentTime;
-            this._master.gain.cancelScheduledValues(t);
-            this._master.gain.setTargetAtTime(this._enabled ? 0.85 : 0, t, 0.03);
-        }
-        if (!this._enabled) {
-            // Mudo para o sequenciador também (não só o ganho):
-            // religar passa pelo unlock(), que ressincroniza.
-            this._pendingMode = null;
-            this._stopBGM();
-        }
-        return this._enabled;
+        updateSettings({ musicOn: !!on, sfxOn: !!on });
+        return this.enabled;
     }
 
-    toggleEnabled() { return this.setEnabled(!this._enabled); }
+    toggleEnabled() { return this.setEnabled(!this.enabled); }
 
     /**
      * Tenta ligar o tema do menu assim que a página abre.
@@ -184,11 +213,11 @@ export class AudioManager {
      * Mudo salvo: nem tenta, a preferência manda.
      */
     tryAutoplayMenu() {
-        if (!this._enabled) {
+        if (!this.enabled) {
             this._autoplayState = 'muted';
             return this._autoplayState;
         }
-        this._pendingMode = 'menu';
+        this._pendingMode = this.musicOn ? 'menu' : null;
         this._mode = 'menu';
         this.init();
         if (this._ctx?.state === 'running') {
@@ -216,8 +245,10 @@ export class AudioManager {
      * Retorna true se o som ficou tocando.
      */
     unlock(mode = this._pendingMode || 'menu') {
-        if (!this._enabled) return Promise.resolve(false);
-        this._pendingMode = mode;
+        if (!this.enabled) return Promise.resolve(false);
+        // Sem música ligada o gesto ainda libera os efeitos;
+        // só não há tema pendente para iniciar.
+        this._pendingMode = this.musicOn ? mode : null;
         this._mode = mode;
         // Contexto nasce aqui, dentro do gesto, se ainda não
         // existe (o criado no carregamento e suspenso foi
@@ -245,7 +276,7 @@ export class AudioManager {
         this._unlocking = Promise.resolve(resumePromise)
             .catch(() => {})
             .then(() => {
-                if (this._ctx?.state === 'running' && this._enabled) {
+                if (this._ctx?.state === 'running' && this.enabled) {
                     this._autoplayState = 'running';
                     this._startPending();
                     return true;
@@ -317,7 +348,7 @@ export class AudioManager {
             // navegador móvel), o tema pendente entra aqui, sem
             // esperar outro gesto do usuário.
             this._ctx.onstatechange = () => {
-                if (this._ctx?.state === 'running' && this._enabled
+                if (this._ctx?.state === 'running' && this.enabled
                     && this._pendingMode && !this._paused) {
                     this._autoplayState = 'running';
                     this._startPending();
@@ -335,15 +366,16 @@ export class AudioManager {
             comp.connect(this._ctx.destination);
 
             this._master = this._ctx.createGain();
-            this._master.gain.value = this._enabled ? 0.85 : 0;
+            this._master.gain.value = 0.85;
             this._master.connect(comp);
 
             this._musicBus = this._ctx.createGain();
-            this._musicBus.gain.value = 0.52; // música abaixo dos efeitos
+            // Música abaixo dos efeitos × volume das opções.
+            this._musicBus.gain.value = this._musicGainTarget();
             this._musicBus.connect(this._master);
 
             this._sfxBus = this._ctx.createGain();
-            this._sfxBus.gain.value = 0.95;
+            this._sfxBus.gain.value = this._sfxGainTarget();
             this._sfxBus.connect(this._master);
 
             // Eco curto e discreto para a melodia ganhar espaço épico.
@@ -379,7 +411,7 @@ export class AudioManager {
      * um instante, então menu e gameplay nunca tocam sobrepostos.
      */
     playMenuBGM() {
-        if (!this._enabled) return;
+        if (!this.musicOn) return;
         if (this._mode === 'menu' && this.bgmPlaying) return;
         const switching = this.bgmPlaying;
         this._pendingMode = 'menu';
@@ -393,7 +425,7 @@ export class AudioManager {
 
     /** Tema de gameplay: loop épico em Ré menor, do início. */
     playBGM() {
-        if (!this._enabled) return;
+        if (!this.musicOn) return;
         const switching = this.bgmPlaying && this._mode !== 'game';
         this._pendingMode = 'game';
         this._mode = 'game';
@@ -409,7 +441,7 @@ export class AudioManager {
         const g = this._musicBus.gain;
         g.cancelScheduledValues(t);
         g.setTargetAtTime(0.06, t, 0.03);
-        g.setTargetAtTime(0.52, t + 0.22, 0.09);
+        g.setTargetAtTime(this._musicGainTarget(), t + 0.22, 0.09);
     }
 
     /** Pausa música e efeitos congelando o relógio de áudio. */
@@ -422,7 +454,7 @@ export class AudioManager {
     /** Retoma do passo em que pausou, sem reiniciar a música. */
     resumeBGM() {
         this._paused = false;
-        if (!this._ctx || !this._enabled) return;
+        if (!this._ctx || !this.musicOn) return;
         const restart = () => {
             if (this._ctx?.state === 'running' && !this._bgmTimer) {
                 // Ressincroniza o próximo passo com o relógio
@@ -741,7 +773,7 @@ export class AudioManager {
 
     /** Efeitos sonoros nomeados, curtos e arcade. */
     playSFX(id) {
-        if (!this._ctx || !this._enabled || this._paused) return;
+        if (!this._ctx || !this.sfxOn || this._paused) return;
         if (this._ctx.state !== 'running') return;
         const now = this._ctx.currentTime;
         switch (id) {
