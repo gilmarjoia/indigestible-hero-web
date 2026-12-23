@@ -22,10 +22,13 @@
  *
  * Autoplay: tentamos ligar o tema do menu assim que a página abre
  * (tryAutoplayMenu). Navegadores bloqueiam som antes de qualquer
- * interação — regra da plataforma, não escolha nossa. Se bloquear,
- * o sequenciador fica armado com o relógio congelado e a música
- * começa no primeiríssimo gesto qualquer (toque, clique ou tecla),
- * sem exigir o botão de som. Mudo salvo é respeitado: nem tentamos.
+ * interação — regra da plataforma, não escolha nossa. Correção
+ * 2026-12-22 (relato do Gilmar: precisava apertar off e depois on
+ * para ouvir): música NÃO é considerada iniciada com o contexto
+ * suspenso — o sequenciador nem começa. No primeiro gesto
+ * qualquer, aguardamos o resume() resolver, ressincronizamos o
+ * sequenciador do passo zero e só então o tema entra, sem exigir
+ * o botão de som. Mudo salvo é respeitado: nem tentamos.
  */
 
 const SOUND_KEY = 'ih_soundEnabled';
@@ -95,6 +98,11 @@ export class AudioManager {
         this._enabled = this._loadEnabled();
         // 'not-attempted' | 'running' | 'blocked' | 'muted'
         this._autoplayState = 'not-attempted';
+        // Tema esperando o contexto liberar ('menu' | 'game' | null).
+        // Enquanto suspenso, NADA é agendado: o sequenciador só
+        // nasce com o relógio andando, ressincronizado do zero.
+        this._pendingMode = null;
+        this._unlocking = null; // Promise da retomada em andamento
     }
 
     _loadEnabled() {
@@ -107,12 +115,17 @@ export class AudioManager {
 
     get enabled() { return this._enabled; }
 
-    /** true depois que um gesto do usuário liberou o áudio. */
-    get ready() { return !!this._ctx; }
+    /** true só com o contexto RODANDO (criado suspenso não conta). */
+    get ready() { return this._ctx?.state === 'running'; }
+    get unlocked() { return this.ready; }
 
     /** Sondas (captura/teste): tema atual e estado do sequenciador. */
     get mode() { return this._mode; }
-    get bgmPlaying() { return !!this._bgmTimer; }
+    get pendingMode() { return this._pendingMode; }
+    /** Tocando de verdade: sequenciador ativo E relógio andando. */
+    get bgmPlaying() {
+        return !!this._bgmTimer && this._ctx?.state === 'running';
+    }
     get ctxState() { return this._ctx ? this._ctx.state : 'none'; }
     get autoplayState() { return this._autoplayState; }
 
@@ -136,6 +149,12 @@ export class AudioManager {
             this._master.gain.cancelScheduledValues(t);
             this._master.gain.setTargetAtTime(this._enabled ? 0.85 : 0, t, 0.03);
         }
+        if (!this._enabled) {
+            // Mudo para o sequenciador também (não só o ganho):
+            // religar passa pelo unlock(), que ressincroniza.
+            this._pendingMode = null;
+            this._stopBGM();
+        }
         return this._enabled;
     }
 
@@ -154,16 +173,72 @@ export class AudioManager {
             this._autoplayState = 'muted';
             return this._autoplayState;
         }
-        this.playMenuBGM();
-        const settle = () => {
-            this._autoplayState = this._ctx?.state === 'running'
-                ? 'running' : 'blocked';
-            return this._autoplayState;
-        };
-        settle();
-        // O resume() é assíncrono: confirma o estado quando resolver.
-        this._ctx?.resume?.().then(settle).catch(settle);
+        this._pendingMode = 'menu';
+        this._mode = 'menu';
+        this.init();
+        if (this._ctx?.state === 'running') {
+            this._autoplayState = 'running';
+            this._startPending();
+        } else {
+            // Bloqueado: NÃO inicia sequenciador nenhum. O tema
+            // fica pendente e entra no primeiro gesto (unlock).
+            this._autoplayState = 'blocked';
+            this._ctx?.resume?.().then(() => {
+                if (this._ctx?.state === 'running' && this._enabled) {
+                    this._autoplayState = 'running';
+                    this._startPending();
+                }
+            }).catch(() => {});
+        }
         return this._autoplayState;
+    }
+
+    /**
+     * Primeiro gesto do usuário: aguarda a retomada do contexto
+     * e só então inicia o tema pedido, ressincronizado do passo
+     * zero. Chamadas repetidas compartilham a mesma retomada.
+     * Retorna true se o som ficou tocando.
+     */
+    unlock(mode = this._pendingMode || 'menu') {
+        if (!this._enabled) return Promise.resolve(false);
+        this._pendingMode = mode;
+        this._mode = mode;
+        this.init();
+        if (!this._ctx) return Promise.resolve(false);
+        if (this._ctx.state === 'running') {
+            this._autoplayState = 'running';
+            this._startPending();
+            return Promise.resolve(true);
+        }
+        // resume() é chamado sincronamente dentro de CADA gesto
+        // (é isso que o navegador exige) e AGUARDADO aqui. Sem
+        // guardar promessa pendente: se um gesto não liberou
+        // (resume nunca resolve), o próximo gesto tenta de novo
+        // em vez de esperar uma promessa morta para sempre.
+        const resumePromise = this._ctx.resume();
+        this._unlocking = Promise.resolve(resumePromise)
+            .catch(() => {})
+            .then(() => {
+                if (this._ctx?.state === 'running' && this._enabled) {
+                    this._autoplayState = 'running';
+                    this._startPending();
+                    return true;
+                }
+                this._autoplayState = 'blocked';
+                return false;
+            });
+        return this._unlocking;
+    }
+
+    /** Inicia o tema pendente do zero, com o relógio andando. */
+    _startPending() {
+        if (!this._pendingMode || this._ctx?.state !== 'running') return;
+        const mode = this._pendingMode;
+        this._pendingMode = null;
+        this._mode = mode;
+        this._bgmStep = 0;
+        this._paused = false;
+        this._startBGM();
     }
 
     /**
@@ -215,9 +290,9 @@ export class AudioManager {
             delayFilter.connect(delayOut);
             delayOut.connect(this._musicBus);
         }
-        if (this._ctx.state === 'suspended' && !this._paused) {
-            this._ctx.resume().catch(() => {});
-        }
+        // Sem resume() aqui: retomar é papel do unlock(), que
+        // aguarda e ressincroniza. Resume solto era o que deixava
+        // o sequenciador "iniciado" sobre um relógio congelado.
     }
 
     /** Intensidade da trilha (0..1): mais camadas conforme avança. */
@@ -232,26 +307,27 @@ export class AudioManager {
      * um instante, então menu e gameplay nunca tocam sobrepostos.
      */
     playMenuBGM() {
-        this.init();
-        if (this._mode === 'menu' && this._bgmTimer) return;
-        const switching = !!this._bgmTimer;
+        if (!this._enabled) return;
+        if (this._mode === 'menu' && this.bgmPlaying) return;
+        const switching = this.bgmPlaying;
+        this._pendingMode = 'menu';
         this._mode = 'menu';
-        this._bgmStep = 0;
         this._paused = false;
         if (switching) this._duckMusic();
-        this._startBGM();
+        // Se o contexto ainda está suspenso, unlock() aguarda a
+        // retomada e inicia ressincronizado; se já roda, entra já.
+        this.unlock('menu');
     }
 
     /** Tema de gameplay: loop épico em Ré menor, do início. */
     playBGM() {
-        this.init();
-        const switching = !!this._bgmTimer && this._mode !== 'game';
+        if (!this._enabled) return;
+        const switching = this.bgmPlaying && this._mode !== 'game';
+        this._pendingMode = 'game';
         this._mode = 'game';
-        this._bgmStep = 0;
         this._paused = false;
-        if (this._ctx?.state === 'suspended') this._ctx.resume().catch(() => {});
         if (switching) this._duckMusic();
-        this._startBGM();
+        this.unlock('game');
     }
 
     /** Mergulho rápido do barramento na troca de tema (sem sobrepor). */
@@ -274,14 +350,25 @@ export class AudioManager {
     /** Retoma do passo em que pausou, sem reiniciar a música. */
     resumeBGM() {
         this._paused = false;
-        if (!this._ctx) return;
-        if (this._ctx.state === 'suspended') this._ctx.resume().catch(() => {});
-        if (!this._bgmTimer) this._startBGM();
+        if (!this._ctx || !this._enabled) return;
+        const restart = () => {
+            if (this._ctx?.state === 'running' && !this._bgmTimer) {
+                // Ressincroniza o próximo passo com o relógio
+                // retomado (o passo em si é o de onde pausou).
+                this._startBGM();
+            }
+        };
+        if (this._ctx.state === 'suspended') {
+            this._ctx.resume().then(restart).catch(() => {});
+        } else {
+            restart();
+        }
     }
 
     _startBGM() {
         this._stopBGM();
-        if (!this._ctx) return;
+        // Nunca agenda sobre relógio congelado.
+        if (!this._ctx || this._ctx.state !== 'running') return;
         this._bgmNextTime = this._ctx.currentTime + 0.06;
         this._bgmTimer = setInterval(() => {
             if (!this._ctx || this._paused) return;
@@ -302,6 +389,7 @@ export class AudioManager {
     }
 
     stopAll() {
+        this._pendingMode = null;
         this._stopBGM();
     }
 
@@ -582,6 +670,7 @@ export class AudioManager {
     /** Efeitos sonoros nomeados, curtos e arcade. */
     playSFX(id) {
         if (!this._ctx || !this._enabled || this._paused) return;
+        if (this._ctx.state !== 'running') return;
         const now = this._ctx.currentTime;
         switch (id) {
             case 'click':

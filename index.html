@@ -45,6 +45,52 @@ Próxima: ESÔFAGO</div>
 
   <!-- Tela de entrada: grão 3D em destaque sobre a boca pixel art -->
   <div id="main-menu">
+    <!-- Intro curta (~2,8 s, pedido do Gilmar): o grão cai em
+         direção à boca, é engolido, o título surge e a cena
+         transiciona para a tela inicial, onde ele pousa de
+         frente em pose. Toque em qualquer lugar pula (e esse
+         toque também libera o som do menu). Movimento reduzido
+         vai direto ao menu. -->
+    <div id="intro" class="hidden" aria-hidden="true">
+      <div class="intro-scene">
+        <canvas class="intro-throat" data-boca="throat" width="256" height="512"></canvas>
+        <canvas class="intro-cheek intro-cheek-left" data-boca="cheekLeft" width="144" height="384"></canvas>
+        <canvas class="intro-cheek intro-cheek-right" data-boca="cheekRight" width="144" height="384"></canvas>
+        <canvas class="intro-palate" data-boca="palate" width="256" height="160"></canvas>
+        <div class="intro-teeth intro-teeth-top">
+          <canvas data-boca="upperTooth0" width="64" height="96"></canvas>
+          <canvas data-boca="upperTooth1" width="64" height="96"></canvas>
+          <canvas data-boca="upperTooth2" width="64" height="96"></canvas>
+          <canvas data-boca="upperTooth1" width="64" height="96"></canvas>
+          <canvas data-boca="upperTooth0" width="64" height="96"></canvas>
+          <canvas data-boca="upperTooth2" width="64" height="96"></canvas>
+        </div>
+        <canvas class="intro-tongue" data-boca="tongue" width="256" height="512"></canvas>
+        <div class="intro-teeth intro-teeth-bottom">
+          <canvas data-boca="lowerTooth0" width="72" height="80"></canvas>
+          <canvas data-boca="lowerTooth1" width="72" height="80"></canvas>
+          <canvas data-boca="lowerTooth2" width="72" height="80"></canvas>
+          <canvas data-boca="lowerTooth3" width="72" height="80"></canvas>
+          <canvas data-boca="lowerTooth1" width="72" height="80"></canvas>
+          <canvas data-boca="lowerTooth0" width="72" height="80"></canvas>
+        </div>
+        <span class="intro-coin intro-coin-a"></span>
+        <span class="intro-coin intro-coin-b"></span>
+        <span class="intro-coin intro-coin-c"></span>
+      </div>
+      <div class="intro-corn-wrap">
+        <canvas id="intro-corn" width="256" height="256"></canvas>
+      </div>
+      <div class="intro-gulp" aria-hidden="true"></div>
+      <div class="intro-title">
+        <p class="intro-the">THE</p>
+        <p class="intro-main">INDIGESTIBLE</p>
+        <p class="intro-hero">HERO</p>
+        <p class="intro-tagline">Um pequeno grão. Uma grande aventura!</p>
+      </div>
+      <p class="intro-skip">Toque para pular</p>
+    </div>
+
     <div class="menu-scene" aria-hidden="true">
       <canvas class="menu-throat" data-boca="throat" width="256" height="512"></canvas>
       <canvas class="menu-cheek menu-cheek-left" data-boca="cheekLeft" width="144" height="384"></canvas>

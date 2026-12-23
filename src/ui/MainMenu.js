@@ -44,14 +44,30 @@ export class MainMenu {
         this._menuJourney = document.getElementById('menu-journey');
         this._btnBackTop = document.getElementById('btn-back-top');
         this._msgTimer = null;
-        this._idleTimer = null; // idle animado (6 frames, 7 FPS)
-        this._idleFrame = 0;
+        this._idleTimer = null;
         this._idleSelection = null;
-        // Abertura da entrada (2026-12-22): o grão cai do alto,
-        // pousa na língua e fica de frente em pose heroica.
-        // Repete a cada volta ao menu; é curta (~1 s) e o botão
-        // ME ENGULA! fica clicável desde o primeiro frame.
+        // Performance da abertura (2026-12-22): a loja (19
+        // prévias 3D) só é construída quando acessada, e só o
+        // grão visível é renderizado, a 15 FPS. Antes eram duas
+        // prévias a 30 FPS + a cena do jogo atrás do menu.
+        this._shopBuilt = false;
+        this._shopVisible = false;
+        this._previewQueue = [];
+        this._previewToken = 0;
+        // Intro curta + queda na tela inicial (2026-12-22): a
+        // intro (~2,8 s) mostra o grão caindo em direção à boca,
+        // sendo engolido e o título surgindo; depois transiciona
+        // para o menu, onde ele pousa de frente em pose. Toque
+        // em qualquer lugar pula a intro (e libera o som); o
+        // ME ENGULA! funciona sem esperar. Movimento reduzido
+        // vai direto ao menu, já na pose.
         this._heroStage = this._el.querySelector('.hero-stage');
+        this._introEl = document.getElementById('intro');
+        this._introCorn = document.getElementById('intro-corn');
+        this._introActive = false;
+        this._introTimer = null;
+        this._introToken = 0;
+        this._introStart = 0;
         this._entryStart = performance.now();
         this._reducedMotion = window.matchMedia
             ?.('(prefers-reduced-motion: reduce)').matches ?? false;
@@ -59,42 +75,78 @@ export class MainMenu {
         const start = () => {
             if (this._starting) return;
             this._starting = true;
-            this._audio?.init();
-            this._audio?.playSFX('start');
+            this._finishIntro();
+            // O clique é o gesto que libera o áudio: aguarda a
+            // retomada e já pede o tema do jogo (sem sobrepor o
+            // do menu — um sequenciador só).
+            this._audio?.unlock('game')
+                .then(() => this._audio?.playSFX('start'));
             this._hide(() => gm.startGame());
         };
         this._btnStart.addEventListener('click', start);
 
-        // Música do menu tocando ao entrar (pedido do Gilmar):
-        // tentamos o autoplay já na abertura da página. Se o
-        // navegador bloquear (regra da plataforma: sem som antes
-        // de qualquer interação), o tema começa no primeiríssimo
-        // gesto qualquer — toque em qualquer lugar, clique ou
-        // tecla — sem exigir o botão de som. Mudo salvo manda.
+        // Música do menu ao entrar: tentamos o autoplay; se o
+        // navegador bloquear, o tema NÃO é dado como iniciado e
+        // entra no primeiríssimo gesto qualquer, com a retomada
+        // aguardada e o sequenciador ressincronizado (unlock).
+        // O botão de som fica FORA do desbloqueio genérico: uma
+        // pressão nele nunca liga e desliga ao mesmo tempo (era
+        // o "apertar off e depois on" relatado pelo Gilmar).
         this._audio?.tryAutoplayMenu();
-        const unlockAudio = () => {
+        const onFirstGesture = (event) => {
             if (this._el.style.display === 'none') return;
-            if (!this._audio?.enabled) return;
-            this._audio.init();
-            this._audio.playMenuBGM();
+            if (event.target?.closest?.('#btn-sound')) return;
+            const onStart = !!event.target?.closest?.('#btn-start');
+            if (this._introActive && !onStart) {
+                // Toque pula a intro e não aciona o botão debaixo.
+                this._finishIntro();
+                this._suppressNextClick = true;
+            }
+            if (this._audio?.enabled && !this._audio.unlocked) {
+                this._audio.unlock(onStart ? 'game' : 'menu');
+            }
         };
-        window.addEventListener('pointerdown', unlockAudio);
-        window.addEventListener('touchstart', unlockAudio, { passive: true });
-        window.addEventListener('keydown', unlockAudio);
+        window.addEventListener('pointerdown', onFirstGesture, true);
+        window.addEventListener('touchstart', onFirstGesture,
+            { passive: true, capture: true });
+        // touchend/click também: em alguns aparelhos é só neles
+        // que o navegador reconhece a ativação para o áudio.
+        window.addEventListener('touchend', onFirstGesture,
+            { passive: true, capture: true });
+        window.addEventListener('click', onFirstGesture, true);
+        window.addEventListener('keydown', onFirstGesture, true);
+        window.addEventListener('click', (event) => {
+            if (this._suppressNextClick) {
+                this._suppressNextClick = false;
+                event.preventDefault();
+                event.stopPropagation();
+            }
+        }, true);
 
-        this._btnSound?.addEventListener('click', () => {
-            this._audio?.init();
-            const on = this._audio ? this._audio.toggleEnabled() : true;
-            this._refreshSoundButton();
-            if (on) {
-                this._audio?.playMenuBGM();
-                this._audio?.playSFX('click');
+        this._btnSound?.addEventListener('click', async () => {
+            if (!this._audio) return;
+            if (!this._audio.enabled) {
+                // Estava mudo (salvo ou não): liga e toca o menu.
+                this._audio.setEnabled(true);
+                this._refreshSoundButton();
+                await this._audio.unlock('menu');
+                this._audio.playSFX('click');
+            } else if (!this._audio.unlocked) {
+                // Som ligado mas bloqueado pelo navegador: esta
+                // pressão só libera e toca — não desliga nada.
+                await this._audio.unlock('menu');
+                this._refreshSoundButton();
+                this._audio.playSFX('click');
+            } else {
+                this._audio.toggleEnabled();
+                this._refreshSoundButton();
             }
         });
         this._refreshSoundButton();
 
         this._btnCharacters?.addEventListener('click', () => {
             this._clickSound();
+            this._buildShop();
             this._customize?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         });
         this._btnBackTop?.addEventListener('click', () => {
@@ -113,29 +165,77 @@ export class MainMenu {
         this._drawPowerUpIcons();
 
         this._refreshRecords();
-        this._buildSelection();
+        this._syncSelection();
+        // Loja preguiçosa: constrói (19 prévias) só quando a
+        // seção entra na tela ou PERSONAGENS é tocado.
+        if (this._customize && 'IntersectionObserver' in window) {
+            this._shopObserver = new IntersectionObserver((entries) => {
+                this._shopVisible = entries.some(e => e.isIntersecting);
+                if (this._shopVisible) this._buildShop();
+            }, { threshold: 0.04 });
+            this._shopObserver.observe(this._customize);
+        }
+        this._startIntro();
+        this._startIdle();
     }
 
     show() {
         this._starting = false;
-        // Voltou ao menu: a queda da abertura repete (curta e
-        // sem travar o botão de jogar).
+        // Voltou ao menu: sem repetir a intro; só a queda curta
+        // até a pose (e o botão de jogar nunca espera).
         this._entryStart = performance.now();
         this._el.classList.remove('fade-out');
         this._el.style.display = '';
         this._refreshRecords();
-        this._buildSelection();
+        this._syncSelection();
+        if (this._shopBuilt) this._buildShop(true);
         this._refreshSoundButton();
+        this._startIdle();
         // Voltando ao menu, o tema do menu retoma (o do jogo para
         // na troca: um sequenciador só, sem sobreposição).
         if (this._audio?.enabled) this._audio.playMenuBGM();
     }
 
+    /** Intro de ~2,8 s; movimento reduzido pula direto ao menu. */
+    _startIntro() {
+        if (this._reducedMotion || !this._introEl) {
+            this._entryStart = performance.now() - 2000; // já na pose
+            return;
+        }
+        this._introActive = true;
+        this._introStart = performance.now();
+        // A queda no menu começa quando o overlay começa a sair.
+        this._entryStart = this._introStart + 2350;
+        this._introEl.classList.remove('hidden', 'intro-out');
+        this._introEl.dataset.introPhase = 'fall';
+        this._introTimer = setTimeout(() => this._finishIntro(), 2800);
+    }
+
+    _finishIntro() {
+        if (!this._introActive) return;
+        this._introActive = false;
+        clearTimeout(this._introTimer);
+        this._introTimer = null;
+        if (this._introEl) {
+            this._introEl.dataset.introPhase = 'done';
+            this._introEl.classList.add('intro-out');
+            const token = ++this._introToken;
+            setTimeout(() => {
+                if (token === this._introToken && !this._introActive) {
+                    this._introEl?.classList.add('hidden');
+                }
+            }, 240);
+        }
+        // Se pulou no meio, a queda até a pose começa agora.
+        if (performance.now() < this._entryStart) {
+            this._entryStart = performance.now();
+        }
+    }
+
     _clickSound() {
         if (!this._audio?.enabled) return;
-        this._audio.init();
-        this._audio.playMenuBGM();
-        this._audio.playSFX('click');
+        this._audio.unlock('menu')
+            .then(() => this._audio?.playSFX('click'));
     }
 
     _refreshSoundButton() {
@@ -178,22 +278,32 @@ export class MainMenu {
         if (this._menuCoins) this._menuCoins.textContent = `${save.totalCoins}`;
     }
 
-    /** (Re)constrói as grades de skins e acessórios com o estado salvo. */
-    _buildSelection() {
+    /** Sincroniza a seleção salva (barato; não constrói a loja). */
+    _syncSelection() {
         const save = SaveManager.load();
         // Sincroniza a seleção salva com o GameConfig (o PlayerController
         // lê daqui ao montar/aplicar a skin).
         GAME_CONFIG.selectedCharacterId = save.selectedCharacterId;
         GAME_CONFIG.selectedAccessoryId = save.selectedAccessoryId;
-
-        // Prévia 3D do personagem selecionado (frente, idle animado) +
-        // logo do menu (o mesmo modelo).
         this._idleSelection = {
             characterId: save.selectedCharacterId,
             accessoryId: save.selectedAccessoryId,
         };
-        this._drawIdle();
-        this._startIdle();
+        return save;
+    }
+
+    /**
+     * (Re)constrói as grades de skins e acessórios. Preguiçoso:
+     * só quando a loja é acessada — as 19 prévias 3D não pesam
+     * mais na abertura. Prévias entram em lotes por frame para
+     * não engasgar a rolagem ao abrir a loja.
+     */
+    _buildShop(force = false) {
+        if (this._shopBuilt && !force) return;
+        this._shopBuilt = true;
+        const save = this._syncSelection();
+        this._previewQueue = [];
+        this._previewToken++;
 
         if (this._skinGrid) {
             this._skinGrid.innerHTML = '';
@@ -234,6 +344,19 @@ export class MainMenu {
                 }));
             }
         }
+        this._flushPreviewQueue(this._previewToken);
+    }
+
+    /** Desenha as prévias da loja em lotes de 4 por frame. */
+    _flushPreviewQueue(token) {
+        const batch = this._previewQueue.splice(0, 4);
+        for (const job of batch) {
+            drawCorn3DPreview(job.canvas, job.characterId,
+                job.accessoryId, 'idle', 0.6);
+        }
+        if (this._previewQueue.length && token === this._previewToken) {
+            requestAnimationFrame(() => this._flushPreviewQueue(token));
+        }
     }
 
     _makeItemButton({ preview, name, color, owned, selected, cost, canAfford, onClick }) {
@@ -247,7 +370,7 @@ export class MainMenu {
             canvas.width = 64;
             canvas.height = 64;
             canvas.className = 'select-preview';
-            drawCorn3DPreview(canvas, preview.characterId, preview.accessoryId, 'idle', 0.6);
+            this._previewQueue.push({ canvas, ...preview });
             btn.appendChild(canvas);
         }
         const nameEl = document.createElement('span');
@@ -275,7 +398,7 @@ export class MainMenu {
         if (save.ownedSkins.includes(ch.id)) {
             SaveManager.selectCharacter(ch.id);
             GAME_CONFIG.selectedCharacterId = ch.id;
-            this._buildSelection();
+            this._buildShop(true);
             this._onSelectionChange?.();
             return;
         }
@@ -285,7 +408,7 @@ export class MainMenu {
             GAME_CONFIG.selectedCharacterId = ch.id;
             this._showShopMsg(`${ch.name} comprado e equipado!`);
             this._refreshRecords();
-            this._buildSelection();
+            this._buildShop(true);
             this._onSelectionChange?.();
         } else if (res.reason === 'not-enough-coins') {
             this._showShopMsg(`Moedas insuficientes! ${ch.name} custa ${ch.cost} moedas — jogue para ganhar mais.`);
@@ -297,7 +420,7 @@ export class MainMenu {
         if (acc === null) {
             SaveManager.selectAccessory(null);
             GAME_CONFIG.selectedAccessoryId = null;
-            this._buildSelection();
+            this._buildShop(true);
             this._onSelectionChange?.();
             return;
         }
@@ -305,7 +428,7 @@ export class MainMenu {
         if (save.ownedAccessories.includes(acc.id)) {
             SaveManager.selectAccessory(acc.id);
             GAME_CONFIG.selectedAccessoryId = acc.id;
-            this._buildSelection();
+            this._buildShop(true);
             this._onSelectionChange?.();
             return;
         }
@@ -315,7 +438,7 @@ export class MainMenu {
             GAME_CONFIG.selectedAccessoryId = acc.id;
             this._showShopMsg(`${acc.name} comprado e equipado!`);
             this._refreshRecords();
-            this._buildSelection();
+            this._buildShop(true);
             this._onSelectionChange?.();
         } else if (res.reason === 'not-enough-coins') {
             this._showShopMsg(`Moedas insuficientes! ${acc.name} custa ${acc.cost} moedas — jogue para ganhar mais.`);
@@ -330,15 +453,29 @@ export class MainMenu {
         this._msgTimer = setTimeout(() => this._shopMsg.classList.add('hidden'), 4000);
     }
 
-    /** Idle do menu: o modelo 3D respirando/piscando, contínuo. */
+    /**
+     * Idle do menu a 15 FPS, SÓ o grão visível: o da intro
+     * durante a intro, o da loja com a loja na tela, senão o
+     * herói da entrada. Antes eram dois a 30 FPS sempre.
+     */
     _drawIdle() {
         const sel = this._idleSelection;
-        if (!sel) return;
+        if (!sel || document.hidden) return;
         const t = performance.now() / 1000;
-        if (this._skinPreview) {
-            drawCorn3DPreview(this._skinPreview, sel.characterId, sel.accessoryId, 'idle', t);
+        if (this._introActive && this._introCorn) {
+            const elapsed = (performance.now() - this._introStart) / 1000;
+            if (this._introEl) {
+                this._introEl.dataset.introPhase = elapsed < 0.9
+                    ? 'fall' : elapsed < 1.55 ? 'swallow' : 'title';
+            }
+            drawCorn3DPreview(this._introCorn,
+                sel.characterId, sel.accessoryId, 'fall', elapsed);
+        } else if (this._shopVisible && this._skinPreview) {
+            drawCorn3DPreview(this._skinPreview,
+                sel.characterId, sel.accessoryId, 'idle', t);
+        } else if (this._logoCorn) {
+            this._drawEntryHero(sel, t);
         }
-        if (this._logoCorn) this._drawEntryHero(sel, t);
     }
 
     /**
@@ -380,13 +517,15 @@ export class MainMenu {
 
     _startIdle() {
         if (this._idleTimer) return;
+        this._drawIdle();
         this._idleTimer = setInterval(() => {
             if (this._el.style.display === 'none') return;
             this._drawIdle();
-        }, 1000 / 30);
+        }, 1000 / 15);
     }
 
     _hide(cb) {
+        this._finishIntro();
         if (this._idleTimer) { clearInterval(this._idleTimer); this._idleTimer = null; }
         this._el.classList.add('fade-out');
         setTimeout(() => {

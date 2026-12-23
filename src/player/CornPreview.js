@@ -18,10 +18,12 @@ const _cache = new WeakMap(); // canvas -> { key, model }
 
 function _ensureRenderer() {
     if (_renderer) return;
+    // Sem antialias e 224px (o herói exibe a ~202px): a prévia
+    // é redesenhada a 15 FPS no menu e não pode pesar.
     _renderer = new THREE.WebGLRenderer({
-        antialias: true, alpha: true, preserveDrawingBuffer: true,
+        antialias: false, alpha: true, preserveDrawingBuffer: true,
     });
-    _renderer.setSize(256, 256);
+    _renderer.setSize(224, 224);
     _renderer.setClearColor(0x000000, 0);
     _scene = new THREE.Scene();
     _scene.add(new THREE.HemisphereLight(0xffffff, 0x8a5a7a, 1.15));

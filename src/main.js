@@ -344,9 +344,22 @@ async function init() {
     const obstacleContext = { dt: 0, time: 0, biome: 'boca', chew: null, playerZ: 0, squeeze: null, estomago: scn.estomagoModule, delgado: scn.delgadoModule };
 
     // 6. Registration with Loop
+    // Performance da abertura (2026-12-22, relato do Gilmar:
+    // tela inicial travada): com o menu aberto a cena 3D do jogo
+    // NÃO atualiza nem renderiza atrás dele — era uma cena
+    // inteira a cada frame para ninguém ver. Só renderiza
+    // durante o fade de saída do menu (500 ms), para a
+    // transição não revelar um canvas preto, e um frame inicial
+    // abaixo. Na pausa também não renderiza: o canvas guarda o
+    // último frame sob o overlay.
+    const menuEl = document.getElementById('main-menu');
+    window.addEventListener('resize', () => {
+        if (gm.state === GameState.PAUSED) rend.render();
+    });
     loop.register({
         update: (dt) => {
             if (gm.state === GameState.PAUSED) return;
+            if (gm.state === GameState.MENU) return;
 
             // Prepara a transição ANTES da fronteira: estima o z
             // dela (velocidade atual + rampa do DDA) e pré-ativa o
@@ -410,10 +423,15 @@ async function init() {
             effects.update(dt, player.position.z);
         },
         render: () => {
+            if (gm.state === GameState.PAUSED) return;
+            if (gm.state === GameState.MENU
+                && !menuEl?.classList.contains('fade-out')) return;
             rend.render();
         }
     });
 
+    // Um frame da cena atrás do menu (canvas nunca preto).
+    rend.render();
     loop.start();
 
     // Debug access
