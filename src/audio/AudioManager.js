@@ -29,6 +29,21 @@
  * qualquer, aguardamos o resume() resolver, ressincronizamos o
  * sequenciador do passo zero e só então o tema entra, sem exigir
  * o botão de som. Mudo salvo é respeitado: nem tentamos.
+ *
+ * Correção 2026-12-23 (relato do Gilmar: no aparelho dele o som
+ * ainda só aparecia ao apertar o botão, apesar das sondas
+ * headless passarem): o contexto era CRIADO e tinha resume()
+ * chamado fora de qualquer gesto, no carregamento — em
+ * navegadores móveis isso pode deixar o contexto num estado
+ * ('suspended'/'interrupted') que os gestos seguintes nem
+ * sempre recuperam, e nenhum som era iniciado dentro do gesto.
+ * Agora: contexto criado fora de gesto que nasce suspenso é
+ * DESCARTADO (fechado) e recriado dentro do primeiro gesto,
+ * onde também iniciamos um buffer silencioso sincronamente
+ * (o desbloqueio clássico do WebAudio móvel) junto do resume().
+ * Um onstatechange inicia o tema pendente assim que o relógio
+ * andar, mesmo se a promessa do resume() resolver antes da
+ * troca de estado. Qualquer primeiro gesto basta.
  */
 
 const SOUND_KEY = 'ih_soundEnabled';
@@ -180,15 +195,16 @@ export class AudioManager {
             this._autoplayState = 'running';
             this._startPending();
         } else {
-            // Bloqueado: NÃO inicia sequenciador nenhum. O tema
-            // fica pendente e entra no primeiro gesto (unlock).
+            // Bloqueado: NÃO inicia sequenciador nenhum e NÃO
+            // chama resume() fora de gesto. Contexto criado fora
+            // de gesto que nasce suspenso/interrompido é
+            // descartado: em navegador móvel ele pode nunca
+            // recuperar nos gestos seguintes (era o "só no
+            // botão" do aparelho do Gilmar). O contexto de
+            // verdade nasce dentro do primeiro gesto (unlock),
+            // com buffer silencioso iniciado no próprio gesto.
             this._autoplayState = 'blocked';
-            this._ctx?.resume?.().then(() => {
-                if (this._ctx?.state === 'running' && this._enabled) {
-                    this._autoplayState = 'running';
-                    this._startPending();
-                }
-            }).catch(() => {});
+            this._discardSuspendedContext();
         }
         return this._autoplayState;
     }
@@ -203,6 +219,9 @@ export class AudioManager {
         if (!this._enabled) return Promise.resolve(false);
         this._pendingMode = mode;
         this._mode = mode;
+        // Contexto nasce aqui, dentro do gesto, se ainda não
+        // existe (o criado no carregamento e suspenso foi
+        // descartado no tryAutoplayMenu).
         this.init();
         if (!this._ctx) return Promise.resolve(false);
         if (this._ctx.state === 'running') {
@@ -210,11 +229,18 @@ export class AudioManager {
             this._startPending();
             return Promise.resolve(true);
         }
+        // Desbloqueio clássico do WebAudio móvel, tudo
+        // sincronamente dentro do gesto: iniciar uma fonte
+        // (buffer silencioso de 1 amostra) e chamar resume().
+        // Só resume() fora/antes disso não bastava no aparelho.
+        this._playSilentBuffer();
         // resume() é chamado sincronamente dentro de CADA gesto
         // (é isso que o navegador exige) e AGUARDADO aqui. Sem
         // guardar promessa pendente: se um gesto não liberou
         // (resume nunca resolve), o próximo gesto tenta de novo
-        // em vez de esperar uma promessa morta para sempre.
+        // em vez de esperar uma promessa morta para sempre. Se o
+        // estado virar 'running' depois da promessa, o
+        // onstatechange (init) inicia o tema pendente.
         const resumePromise = this._ctx.resume();
         this._unlocking = Promise.resolve(resumePromise)
             .catch(() => {})
@@ -230,6 +256,37 @@ export class AudioManager {
         return this._unlocking;
     }
 
+    /**
+     * Fecha e esquece um contexto que nasceu fora de gesto e
+     * ficou suspenso/interrompido. O próximo unlock() cria um
+     * contexto novo dentro do gesto — caminho que os
+     * navegadores móveis sempre aceitam.
+     */
+    _discardSuspendedContext() {
+        if (!this._ctx || this._ctx.state === 'running') return;
+        const ctx = this._ctx;
+        this._ctx = null;
+        this._master = null;
+        this._musicBus = null;
+        this._sfxBus = null;
+        this._delay = null;
+        this._stopBGM();
+        try { ctx.onstatechange = null; } catch { /* sem suporte */ }
+        try { ctx.close?.().catch(() => {}); } catch { /* já fechado */ }
+    }
+
+    /** Fonte silenciosa iniciada dentro do gesto (desbloqueio móvel). */
+    _playSilentBuffer() {
+        if (!this._ctx) return;
+        try {
+            const buffer = this._ctx.createBuffer(1, 1, this._ctx.sampleRate);
+            const src = this._ctx.createBufferSource();
+            src.buffer = buffer;
+            src.connect(this._ctx.destination);
+            src.start(0);
+        } catch { /* contexto fechando: próximo gesto tenta de novo */ }
+    }
+
     /** Inicia o tema pendente do zero, com o relógio andando. */
     _startPending() {
         if (!this._pendingMode || this._ctx?.state !== 'running') return;
@@ -239,6 +296,10 @@ export class AudioManager {
         this._bgmStep = 0;
         this._paused = false;
         this._startBGM();
+        // Avisa a interface (ex.: esconder o "toque para ouvir")
+        // mesmo quando quem liberou foi o onstatechange tardio.
+        try { window.dispatchEvent(new Event('ih-audio-running')); }
+        catch { /* ambiente sem window (testes) */ }
     }
 
     /**
@@ -251,6 +312,17 @@ export class AudioManager {
             const AC = window.AudioContext || window.webkitAudioContext;
             if (!AC) return;
             this._ctx = new AC();
+            // Se o relógio só começar a andar depois de a
+            // promessa do resume() resolver (acontece em
+            // navegador móvel), o tema pendente entra aqui, sem
+            // esperar outro gesto do usuário.
+            this._ctx.onstatechange = () => {
+                if (this._ctx?.state === 'running' && this._enabled
+                    && this._pendingMode && !this._paused) {
+                    this._autoplayState = 'running';
+                    this._startPending();
+                }
+            };
 
             // Compressor no master: segura picos de bateria+efeitos
             // simultâneos sem achatar a música.

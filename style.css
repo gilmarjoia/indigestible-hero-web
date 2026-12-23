@@ -2929,3 +2929,78 @@ html, body {
 #main-menu.cine-done .menu-actions .btn-menu {
   animation: none !important;
 }
+
+/* ============================================================
+   SOM NO PRIMEIRO TOQUE + LÍNGUA CONTÍNUA (2026-12-23):
+   relato do Gilmar no aparelho — som só ao apertar o botão e
+   língua onde o grão cai desconectada da parte de baixo.
+   ============================================================ */
+
+/* Aviso enquanto o navegador segura o som: qualquer toque
+   liga a música. Some ao liberar ou se estiver mudo (JS). */
+#sound-hint {
+  position: absolute;
+  z-index: 37;
+  top: max(14px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  max-width: 58vw;
+  margin: 0;
+  padding: 7px 12px;
+  border: 3px solid #2b0714;
+  border-radius: 999px;
+  background: linear-gradient(#fffdf4, #ffe9f0);
+  color: #7b1030;
+  font-size: 0.78rem;
+  font-weight: 900;
+  line-height: 1.15;
+  box-shadow: inset 0 3px 0 #fff, 0 4px 0 rgba(43, 7, 20, 0.5);
+  pointer-events: none;
+}
+
+/* Língua do chão sobe e encontra o palco: mesma textura da
+   língua do herói, elipse larga o bastante para o topo dela
+   ficar atrás da parte baixa do palco nos dois tamanhos de
+   tela, sem vão escuro entre as duas peças. */
+.menu-tongue-floor {
+  left: -24%;
+  bottom: -25dvh;
+  width: 148%;
+  height: 76dvh;
+  opacity: 1;
+  clip-path: ellipse(62% 60% at 50% 74%);
+}
+
+/* Palco da língua continua para baixo, atrás da rota, dos
+   recordes e dos botões, até mergulhar na língua do chão.
+   O fade na parte baixa dissolve a borda na textura de baixo
+   em vez de terminar num corte reto de trapézio solto. */
+.hero-tongue {
+  z-index: 0;
+  bottom: calc(-34dvh);
+  width: min(430px, 124vw);
+  max-width: 124vw;
+  height: calc(112px + 34dvh);
+  clip-path: polygon(40% 0, 60% 0, 68% 18%, 82% 42%, 96% 72%,
+    100% 100%, 0 100%, 4% 72%, 18% 42%, 32% 18%);
+  -webkit-mask-image: linear-gradient(#000 0 58%,
+    rgba(0, 0, 0, 0.72) 78%, transparent 98%);
+  mask-image: linear-gradient(#000 0 58%,
+    rgba(0, 0, 0, 0.72) 78%, transparent 98%);
+  transform-origin: 50% 69%;
+}
+/* Ondulação com amplitude proporcional à peça mais alta:
+   o movimento nos pés continua o mesmo de antes. */
+@keyframes heroTongueWave {
+  0% { transform: translateX(-50%) translateY(0) skewX(-0.5deg) scaleY(1); }
+  55% { transform: translateX(-50%) translateY(-3px) skewX(0.35deg) scaleY(1.01); }
+  100% { transform: translateX(-50%) translateY(1px) skewX(0.6deg) scaleY(0.997); }
+}
+/* Interface sempre acima da língua contínua. */
+#menu-journey, #menu-records, #btn-start, .menu-actions,
+.howto-panel {
+  position: relative;
+  z-index: 2;
+}
+@media (max-height: 700px) {
+  .hero-tongue { height: calc(92px + 34dvh); }
+}

@@ -37,6 +37,7 @@ export class MainMenu {
         this._shopMsg = document.getElementById('shop-msg');
         this._btnSound = document.getElementById('btn-sound');
         this._soundLabel = document.getElementById('sound-label');
+        this._soundHint = document.getElementById('sound-hint');
         this._btnCharacters = document.getElementById('btn-characters');
         this._btnHowto = document.getElementById('btn-howto');
         this._howtoPanel = document.getElementById('howto-panel');
@@ -106,18 +107,35 @@ export class MainMenu {
                 this._suppressNextClick = true;
             }
             if (this._audio?.enabled && !this._audio.unlocked) {
-                this._audio.unlock(onStart ? 'game' : 'menu');
+                this._audio.unlock(onStart ? 'game' : 'menu')
+                    .then(() => this._refreshSoundHint());
             }
         };
-        window.addEventListener('pointerdown', onFirstGesture, true);
-        window.addEventListener('touchstart', onFirstGesture,
-            { passive: true, capture: true });
-        // touchend/click também: em alguns aparelhos é só neles
-        // que o navegador reconhece a ativação para o áudio.
-        window.addEventListener('touchend', onFirstGesture,
-            { passive: true, capture: true });
-        window.addEventListener('click', onFirstGesture, true);
-        window.addEventListener('keydown', onFirstGesture, true);
+        // Todos os gestos que navegadores móveis aceitam como
+        // ativação para áudio, em captura na janela: nenhum
+        // overlay/intro bloqueia, e se um tipo de evento não
+        // liberar no aparelho, o seguinte do mesmo toque tenta
+        // de novo (pointerdown → touchend → pointerup → click).
+        for (const type of ['pointerdown', 'pointerup', 'mousedown',
+            'mouseup', 'touchstart', 'touchend', 'click', 'keydown']) {
+            window.addEventListener(type, onFirstGesture,
+                { passive: true, capture: true });
+        }
+        // Voltou para a página já tendo interagido (ex.: toque
+        // que só deu foco): tenta de novo sem exigir outro toque.
+        const onReturn = () => {
+            if (document.hidden || this._el.style.display === 'none') return;
+            if (navigator.userActivation?.hasBeenActive
+                && this._audio?.enabled && !this._audio.unlocked) {
+                this._audio.unlock('menu')
+                    .then(() => this._refreshSoundHint());
+            }
+        };
+        window.addEventListener('pageshow', onReturn);
+        window.addEventListener('focus', onReturn);
+        document.addEventListener('visibilitychange', onReturn);
+        window.addEventListener('ih-audio-running',
+            () => this._refreshSoundHint());
         window.addEventListener('click', (event) => {
             if (this._suppressNextClick) {
                 this._suppressNextClick = false;
@@ -230,6 +248,17 @@ export class MainMenu {
             .then(() => this._audio?.playSFX('click'));
     }
 
+    /**
+     * Aviso honesto enquanto o navegador segura o som: qualquer
+     * toque liga a música, não precisa apertar botão nenhum.
+     * Some assim que o áudio libera ou se estiver mudo.
+     */
+    _refreshSoundHint() {
+        if (!this._soundHint) return;
+        const show = !!this._audio?.enabled && !this._audio.unlocked;
+        this._soundHint.classList.toggle('hidden', !show);
+    }
+
     _refreshSoundButton() {
         const on = this._audio ? this._audio.enabled : true;
         if (this._soundLabel) this._soundLabel.textContent = on ? 'SOM' : 'MUDO';
@@ -238,6 +267,7 @@ export class MainMenu {
             this._btnSound.setAttribute('aria-pressed', String(on));
             this._btnSound.setAttribute('aria-label', on ? 'Desligar som' : 'Ligar som');
         }
+        this._refreshSoundHint();
     }
 
     /** Boca pixel art da entrada: os mesmos assets do bioma Boca. */
