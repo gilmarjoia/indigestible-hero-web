@@ -3206,3 +3206,315 @@ html, body {
 #main-menu.cine-boot:has(#tap-gate:not(.hidden)) .cine-darkness {
   opacity: 0.45;
 }
+
+/* ============================================================
+   PORTÃO + OPÇÕES, AUDITORIA (2026-12-23): 3 pontos com prova
+   antes de publicar.
+   1) Portão: grão pousado na língua contínua com sombra de
+      contato, boca legível atrás, título com presença.
+   2) Opções: camada de verdade — cortina forte e menu
+      escondido atrás, nada vazando cortado.
+   3) Painel no estilo do jogo: contornos, paleta e tipografia
+      dos painéis/botões do menu, controles alinhados e valor
+      de volume visível.
+   ============================================================ */
+
+/* --- 1. Portão: ele esperando na boca, não adesivo no vazio --- */
+/* Boca da cena mais presente atrás do portão (escurecida, mas
+   legível como boca: dentes, bochechas e língua do chão). */
+#main-menu.cine-boot:has(#tap-gate:not(.hidden)) .cine-darkness {
+  opacity: 0.22;
+}
+#tap-gate {
+  justify-content: center;
+  gap: 8px;
+  padding: max(20px, env(safe-area-inset-top)) 16px
+    max(20px, env(safe-area-inset-bottom));
+  background:
+    radial-gradient(92% 54% at 50% 30%, rgba(43, 7, 20, 0) 0%,
+      rgba(10, 1, 6, 0.34) 88%);
+}
+/* Título-cartaz igual ao do menu, em vez da linha pixel
+   pequena e perdida no alto. */
+.gate-title {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 0.92;
+  filter: drop-shadow(0 4px 0 rgba(74, 6, 22, 0.9))
+    drop-shadow(0 8px 16px rgba(0, 0, 0, 0.4));
+}
+.gate-title-the {
+  font-family: var(--font-pixel);
+  font-size: 0.72rem;
+  letter-spacing: 0.55em;
+  text-indent: 0.55em;
+  color: #ffffff;
+  text-shadow: 2px 2px 0 rgba(74, 6, 22, 0.85);
+}
+.gate-title-main,
+.gate-title-hero {
+  font-family: var(--font-main);
+  font-style: italic;
+  font-weight: 900;
+  text-transform: uppercase;
+  background: linear-gradient(#fffde7 0%, #fff3b0 30%,
+    #ffe45e 58%, #ffb703 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  -webkit-text-stroke: 1.5px rgba(74, 6, 22, 0.9);
+}
+.gate-title-main {
+  font-size: clamp(1.85rem, 10vw, 2.6rem);
+  letter-spacing: -0.035em;
+}
+.gate-title-hero {
+  font-size: clamp(2.5rem, 14vw, 3.6rem);
+  letter-spacing: 0.08em;
+}
+/* Palco: língua contínua sob os pés, descendo e se
+   dissolvendo na língua do chão da cena, com sombra de
+   contato — mesma peça e mesma lógica do palco do menu. */
+.gate-stage {
+  position: relative;
+  width: min(92vw, 350px);
+  height: 238px;
+  margin-top: 2px;
+}
+.gate-tongue {
+  position: absolute;
+  left: 50%;
+  bottom: -72px;
+  width: 430px;
+  max-width: 128vw;
+  height: 252px;
+  transform: translateX(-50%);
+  clip-path: polygon(50% 0, 56% 1%, 62% 4%, 68% 10%, 76% 20%,
+    85% 36%, 93% 56%, 98% 78%, 100% 100%, 0 100%, 2% 78%,
+    7% 56%, 15% 36%, 24% 20%, 32% 10%, 38% 4%, 44% 1%);
+  -webkit-mask-image: linear-gradient(#000 0 62%,
+    rgba(0, 0, 0, 0.72) 82%, transparent 99%);
+  mask-image: linear-gradient(#000 0 62%,
+    rgba(0, 0, 0, 0.72) 82%, transparent 99%);
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  filter: brightness(1.1) saturate(1.08);
+}
+.gate-shadow {
+  position: absolute;
+  left: 50%;
+  bottom: 30px;
+  width: 132px;
+  height: 18px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: rgba(74, 6, 22, 0.55);
+  filter: blur(1px);
+  animation: gateShadow 1.6s ease-in-out infinite alternate;
+}
+@keyframes gateShadow {
+  from { transform: translateX(-50%) scaleX(1); opacity: 0.95; }
+  to { transform: translateX(-50%) scaleX(0.9); opacity: 0.75; }
+}
+/* Pés sobre a sombra: a prévia desenha os pés a ~93% da
+   altura do canvas; bottom compensa os 7% restantes. */
+#gate-corn {
+  position: absolute;
+  left: 50%;
+  bottom: 19px;
+  width: 196px;
+  height: 196px;
+  transform: translateX(-50%);
+  animation: gateBob 1.6s ease-in-out infinite alternate;
+}
+@keyframes gateBob {
+  from { transform: translateX(-50%) translateY(0); }
+  to { transform: translateX(-50%) translateY(-3px); }
+}
+/* Convite como botão do jogo: pílula dourada, letra escura,
+   impossível de não ver — sobre a língua, não no vazio. */
+.gate-tap {
+  position: relative;
+  z-index: 2;
+  margin-top: 12px;
+  padding: 13px 22px;
+  border: 4px solid #2b0714;
+  border-radius: 999px;
+  background: linear-gradient(#fff3b0 55%, #ffd94d 55%);
+  box-shadow: inset 0 3px 0 #fff, 0 5px 0 rgba(43, 7, 20, 0.55);
+  color: #4a2a05;
+  font-size: clamp(0.92rem, 5vw, 1.18rem);
+  text-shadow: none;
+  white-space: nowrap;
+}
+.gate-sub {
+  position: relative;
+  z-index: 2;
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(43, 7, 20, 0.62);
+  color: #ffe9f0;
+  text-shadow: none;
+}
+@media (max-height: 700px) {
+  .gate-stage { height: 196px; }
+  #gate-corn { width: 162px; height: 162px; bottom: 16px; }
+  .gate-shadow { bottom: 26px; width: 112px; }
+  .gate-tongue { height: 212px; bottom: -60px; }
+  .gate-title-main { font-size: clamp(1.6rem, 9.4vw, 2.2rem); }
+  .gate-title-hero { font-size: clamp(2.15rem, 13vw, 3rem); }
+  .gate-tap { margin-top: 8px; padding: 11px 18px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #gate-corn, .gate-shadow { animation: none; }
+}
+
+/* --- 2. Opções como camada de verdade sobre o menu --- */
+/* Cortina forte: a boca vira só um vulto atrás; nenhum texto
+   do menu lê através dela. Sem backdrop-filter (custo). */
+#options-panel {
+  background:
+    radial-gradient(120% 90% at 50% 42%, rgba(43, 7, 20, 0.8) 0%,
+      rgba(10, 1, 6, 0.94) 80%);
+}
+/* E o menu nem é pintado atrás: THE e botões não vazam
+   cortados em tela baixa, e a prévia 3D para de desenhar. */
+#main-menu.options-open .menu-content,
+#main-menu.options-open #sound-hint {
+  visibility: hidden;
+}
+
+/* --- 3. Painel no estilo do jogo, não formulário --- */
+.options-card {
+  border-radius: 20px;
+  background:
+    radial-gradient(rgba(164, 19, 60, 0.10) 1.5px,
+      transparent 1.7px) 0 0 / 14px 14px,
+    linear-gradient(#fff8ee, #ffe3ec);
+  box-shadow: inset 0 4px 0 #fff,
+    inset 0 0 0 3px rgba(255, 255, 255, 0.5),
+    0 8px 0 rgba(0, 0, 0, 0.55);
+}
+/* Cabeçalho em faixa dourada, como o botão de jogar. */
+.options-card h2 {
+  margin: 0 0 6px;
+  padding: 10px 8px 9px;
+  border: 3px solid #2b0714;
+  border-radius: 14px;
+  background: linear-gradient(#fff3b0 55%, #ffd94d 55%);
+  box-shadow: inset 0 3px 0 #fff, 0 3px 0 rgba(43, 7, 20, 0.4);
+  font-size: 0.95rem;
+  color: #7b1030;
+}
+/* Seções com marcador pixel e régua tracejada. */
+.options-card h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.66rem;
+  letter-spacing: 0.06em;
+}
+.options-card h3::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border: 2px solid #2b0714;
+  background: #e8385a;
+  box-shadow: 2px 2px 0 rgba(43, 7, 20, 0.35);
+}
+.options-card h3::after {
+  content: "";
+  flex: 1;
+  border-top: 3px dashed rgba(109, 40, 168, 0.35);
+}
+/* Chips e liga/desliga: cantos de cartão do jogo, texto
+   centrado e alinhado, seleção marcada. */
+.opt-chips button {
+  border-radius: 14px;
+  box-shadow: inset 0 3px 0 #fff, 0 3px 0 rgba(43, 7, 20, 0.35);
+  font-size: 0.6rem;
+  text-align: center;
+}
+.opt-chips button.selected {
+  box-shadow: inset 0 3px 0 #fff, 0 3px 0 rgba(43, 7, 20, 0.45);
+}
+.opt-chips button.selected::before { content: "▶ "; }
+.opt-label {
+  font-family: var(--font-main);
+  color: #5e0f24;
+}
+.opt-toggle {
+  border-radius: 14px;
+  font-size: 0.6rem;
+  text-align: center;
+}
+.opt-toggle::before { content: "● "; color: #1e7a3c; }
+.opt-toggle.off::before { content: "○ "; color: #a4133c; }
+/* Volume: trilho listrado de língua, botão quadrado pixel e
+   valor visível em selo, acompanhando o dedo. */
+.opt-volume label { flex: 0 0 auto; }
+.opt-volume input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  -webkit-appearance: none;
+  appearance: none;
+  background: transparent;
+}
+.opt-volume input[type="range"]::-webkit-slider-runnable-track {
+  height: 12px;
+  border: 3px solid #2b0714;
+  border-radius: 999px;
+  background: repeating-linear-gradient(90deg,
+    #ff7aa2 0 10px, #e8385a 10px 20px);
+}
+.opt-volume input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 26px;
+  height: 26px;
+  margin-top: -10px;
+  border: 3px solid #2b0714;
+  border-radius: 8px;
+  background: linear-gradient(#fff3b0 55%, #ffd94d 55%);
+  box-shadow: 0 3px 0 rgba(43, 7, 20, 0.4);
+}
+.opt-volume input[type="range"]::-moz-range-track {
+  height: 12px;
+  border: 3px solid #2b0714;
+  border-radius: 999px;
+  background: repeating-linear-gradient(90deg,
+    #ff7aa2 0 10px, #e8385a 10px 20px);
+}
+.opt-volume input[type="range"]::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border: 3px solid #2b0714;
+  border-radius: 8px;
+  background: linear-gradient(#fff3b0 55%, #ffd94d 55%);
+  box-shadow: 0 3px 0 rgba(43, 7, 20, 0.4);
+}
+.opt-volume-value {
+  flex: 0 0 auto;
+  min-width: 54px;
+  padding: 7px 4px 6px;
+  border: 3px solid #2b0714;
+  border-radius: 10px;
+  background: #ffffff;
+  box-shadow: inset 0 3px 0 #fff, 0 3px 0 rgba(43, 7, 20, 0.3);
+  font-family: var(--font-pixel);
+  font-size: 0.58rem;
+  color: #7b1030;
+  text-align: center;
+}
+/* VOLTAR roxo como os botões secundários originais do menu:
+   fecha o painel com a cor da casa, não um botão de formulário. */
+#btn-options-back {
+  min-height: 50px;
+  background: linear-gradient(#7b2d8b 55%, #5e1f6e 55%);
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.35),
+    0 4px 0 rgba(0, 0, 0, 0.5);
+  color: #ffffff;
+  font-size: 0.66rem;
+}

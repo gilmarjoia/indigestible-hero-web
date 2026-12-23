@@ -279,11 +279,15 @@ export class MainMenu {
             this._clickSound();
             this._refreshOptions();
             panel.classList.remove('hidden');
+            // Camada de verdade: o menu some atrás da cortina
+            // (nada de THE cortado nem botões vazando embaixo).
+            this._el.classList.add('options-open');
             this._btnOptions?.setAttribute('aria-expanded', 'true');
         };
         const close = () => {
             this._clickSound();
             panel.classList.add('hidden');
+            this._el.classList.remove('options-open');
             this._btnOptions?.setAttribute('aria-expanded', 'false');
         };
         this._btnOptions?.addEventListener('click', open);
@@ -308,9 +312,10 @@ export class MainMenu {
             });
         });
 
-        const wireSound = (toggleId, volumeId, onKey, volKey) => {
+        const wireSound = (toggleId, volumeId, valueId, onKey, volKey) => {
             const toggle = panel.querySelector(toggleId);
             const slider = panel.querySelector(volumeId);
+            const value = panel.querySelector(valueId);
             toggle?.addEventListener('click', () => {
                 const on = !getSettings()[onKey];
                 updateSettings({ [onKey]: on });
@@ -324,13 +329,15 @@ export class MainMenu {
             });
             slider?.addEventListener('input', () => {
                 updateSettings({ [volKey]: Number(slider.value) / 100 });
+                // Valor visível acompanha o dedo, na hora.
+                if (value) value.textContent = `${slider.value}%`;
             });
             slider?.addEventListener('change', () => this._clickSound());
         };
         wireSound('#opt-music-toggle', '#opt-music-volume',
-            'musicOn', 'musicVolume');
+            '#opt-music-volume-value', 'musicOn', 'musicVolume');
         wireSound('#opt-sfx-toggle', '#opt-sfx-volume',
-            'sfxOn', 'sfxVolume');
+            '#opt-sfx-volume-value', 'sfxOn', 'sfxVolume');
         this._refreshOptions();
     }
 
@@ -351,7 +358,7 @@ export class MainMenu {
             btn.classList.toggle('selected', selected);
             btn.setAttribute('aria-pressed', String(selected));
         });
-        const reflect = (toggleId, volumeId, on, volume) => {
+        const reflect = (toggleId, volumeId, valueId, on, volume) => {
             const toggle = panel.querySelector(toggleId);
             if (toggle) {
                 toggle.textContent = t(on ? 'options.on' : 'options.off');
@@ -362,11 +369,15 @@ export class MainMenu {
             if (slider && document.activeElement !== slider) {
                 slider.value = String(Math.round(volume * 100));
             }
+            const value = panel.querySelector(valueId);
+            if (value) {
+                value.textContent = `${Math.round(volume * 100)}%`;
+            }
         };
         reflect('#opt-music-toggle', '#opt-music-volume',
-            s.musicOn, s.musicVolume);
+            '#opt-music-volume-value', s.musicOn, s.musicVolume);
         reflect('#opt-sfx-toggle', '#opt-sfx-volume',
-            s.sfxOn, s.sfxVolume);
+            '#opt-sfx-volume-value', s.sfxOn, s.sfxVolume);
     }
 
     /** Sonda da animação do menu (captura/teste). */
@@ -637,7 +648,9 @@ export class MainMenu {
      */
     _drawHeroFrame(pose, time) {
         const sel = this._idleSelection;
-        if (!sel || document.hidden) return;
+        // Opções abertas: menu escondido atrás da cortina, sem
+        // desenhar prévia que ninguém vê.
+        if (!sel || document.hidden || this.optionsOpen) return;
         if (pose === 'pose' && this._shopVisible && this._skinPreview
             && !this._anim?.introActive && !this._anim?.transitioning) {
             drawCorn3DPreview(this._skinPreview,

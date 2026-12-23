@@ -198,8 +198,18 @@ Próxima: ESÔFAGO</div>
          Com som desligado nas opções o portão nem aparece. -->
     <div id="tap-gate" class="hidden" role="button" tabindex="0"
          aria-label="Toque para começar" data-i18n-aria="gate.tap">
-      <p class="gate-title">THE INDIGESTIBLE HERO</p>
-      <canvas id="gate-corn" width="256" height="256" aria-hidden="true"></canvas>
+      <div class="gate-title" aria-hidden="true">
+        <span class="gate-title-the">THE</span>
+        <span class="gate-title-main">INDIGESTIBLE</span>
+        <span class="gate-title-hero">HERO</span>
+      </div>
+      <!-- Palco do portão: o grão esperando POUSADO na língua
+           contínua, com sombra de contato — não flutuando. -->
+      <div class="gate-stage" aria-hidden="true">
+        <canvas class="gate-tongue" data-boca="tongue" width="256" height="512"></canvas>
+        <div class="gate-shadow"></div>
+        <canvas id="gate-corn" width="256" height="256"></canvas>
+      </div>
       <p class="gate-tap" data-i18n="gate.tap">TOQUE PARA COMEÇAR</p>
       <p class="gate-sub" data-i18n="gate.sub">♪ com som desde a abertura</p>
     </div>
@@ -226,6 +236,7 @@ Próxima: ESÔFAGO</div>
         <div class="opt-row opt-volume">
           <label for="opt-music-volume" data-i18n="options.volume">Volume</label>
           <input id="opt-music-volume" type="range" min="0" max="100" step="1" value="100" />
+          <output id="opt-music-volume-value" class="opt-volume-value" for="opt-music-volume">100%</output>
         </div>
         <div class="opt-row">
           <span class="opt-label" data-i18n="options.sfx">Efeitos</span>
@@ -234,6 +245,7 @@ Próxima: ESÔFAGO</div>
         <div class="opt-row opt-volume">
           <label for="opt-sfx-volume" data-i18n="options.volume">Volume</label>
           <input id="opt-sfx-volume" type="range" min="0" max="100" step="1" value="100" />
+          <output id="opt-sfx-volume-value" class="opt-volume-value" for="opt-sfx-volume">100%</output>
         </div>
 
         <h3 data-i18n="options.language">IDIOMA</h3>
