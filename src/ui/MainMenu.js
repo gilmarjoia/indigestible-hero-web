@@ -14,7 +14,17 @@ import { GAME_CONFIG } from '../config/GameConfig.js';
 import { drawCorn3DPreview } from '../player/CornPreview.js';
 import { POWERUP_MAPS, drawMapToCanvas } from '../sprites/index.js';
 import { BOCA_SCENE_MAPS } from '../sprites/bocaScene.js';
-import { MainMenuAnimationController } from './MainMenuAnimationController.js';
+import {
+    MainMenuAnimationController, FIELD_BOCA_TIME_SCALE,
+    FIELD_BOCA_START_AT,
+} from './MainMenuAnimationController.js';
+import { drawCornfieldBackground } from '../sprites/cornfieldScene.js';
+// Espiga, mão e boca da intro em 3D cartoon no estilo do herói
+// (exceção do Gilmar, 2026-12-24); o milharal de fundo segue
+// pixel art.
+import {
+    drawHeroEar3D, drawFieldHand3D, drawFieldMouth3D,
+} from '../player/FieldProps3D.js';
 import { getSettings, updateSettings, anySoundOn } from '../settings.js';
 import { t, applyStaticTexts, onLanguageChange } from '../i18n.js';
 
@@ -110,7 +120,11 @@ export class MainMenu {
             if (this._gatePending) return; // o portão trata o toque
             const onButton = !!event.target?.closest?.('button');
             const onStart = !!event.target?.closest?.('#btn-start');
-            if (this._anim?.introActive && !onButton) {
+            if (this._anim?.fieldActive && !onButton) {
+                // Toque durante a cena do milharal pula ao menu.
+                this._anim.skipField();
+                this._suppressNextClick = true;
+            } else if (this._anim?.introActive && !onButton) {
                 // Toque fora dos botões pula a intro e não
                 // aciona o que estiver debaixo.
                 this._anim.skipIntro();
@@ -184,6 +198,7 @@ export class MainMenu {
             }
         });
         this._drawMenuScene();
+        this._drawFieldScene();
         this._drawPowerUpIcons();
 
         this._refreshRecords();
@@ -205,6 +220,22 @@ export class MainMenu {
             reducedMotion: this._reducedMotion,
             onEvent: (id) => {
                 if (id === 'introDone') { this._refreshSoundHint(); return; }
+                if (id === 'fieldDone') {
+                    // Queda desemboca na intro da boca encurtada:
+                    // milharal + boca ≈ 6,1 s no total.
+                    this._tapGate?.classList.add('hidden');
+                    this._anim.startIntro({
+                        timeScale: FIELD_BOCA_TIME_SCALE,
+                        startAt: FIELD_BOCA_START_AT,
+                    });
+                    this._refreshSoundHint();
+                    return;
+                }
+                if (id === 'fieldSkipped') {
+                    this._tapGate?.classList.add('hidden');
+                    this._refreshSoundHint();
+                    return;
+                }
                 if (this._audio?.unlocked) this._audio.playSFX(id);
             },
             drawHero: (pose, time) => this._drawHeroFrame(pose, time),
@@ -215,16 +246,21 @@ export class MainMenu {
         // espera o toque no portão e já nasce com música e sons
         // sincronizados desde o estágio 1. Som desligado nas
         // opções: sem portão, intro direta em silêncio.
-        if (anySoundOn() && !this._audio?.unlocked) {
-            this._gatePending = true;
-            this._tapGate?.classList.remove('hidden');
-            const sel = this._idleSelection;
-            if (this._gateCorn && sel) {
-                drawCorn3DPreview(this._gateCorn,
-                    sel.characterId, sel.accessoryId, 'pose', 0.6);
-            }
-        } else {
+        if (this._reducedMotion) {
+            this._tapGate?.classList.add('hidden');
             this._anim.startIntro();
+        } else if (anySoundOn() && !this._audio?.unlocked) {
+            // Milharal vivo esperando: o toque libera o som e
+            // dispara mão → mordida → queda já com som.
+            this._gatePending = true;
+            this._tapGate?.classList.remove('hidden', 'field-silent');
+            this._anim.startFieldGate();
+        } else {
+            // Som desligado (ou já liberado): sem portão, a cena
+            // do milharal roda direto, sem convite de toque.
+            this._tapGate?.classList.remove('hidden');
+            this._tapGate?.classList.add('field-silent');
+            this._anim.startFieldSequence();
         }
         this._refreshSoundHint();
     }
@@ -251,9 +287,9 @@ export class MainMenu {
                     new Promise(r => setTimeout(r, 400)),
                 ]);
             }
-            this._tapGate?.classList.add('gate-out');
-            setTimeout(() => this._tapGate?.classList.add('hidden'), 280);
-            this._anim?.startIntro();
+            // A cena assume: convite sai, mão entra, mordida e
+            // queda com som; o portão só some no fim da queda.
+            this._anim?.startFieldSequence();
             this._refreshSoundHint();
         };
         this._tapGate?.addEventListener('click', open);
@@ -396,6 +432,8 @@ export class MainMenu {
         // duplicar loops — o controlador só retoma o idle.
         this._el.classList.remove('fade-out');
         this._el.style.display = '';
+        this._gatePending = false;
+        this._tapGate?.classList.add('hidden');
         this._refreshRecords();
         this._syncSelection();
         if (this._shopBuilt) this._buildShop(true);
@@ -425,7 +463,9 @@ export class MainMenu {
         if (!this._soundHint) return;
         const blocked = !!this._audio?.enabled && !this._audio.unlocked;
         const intro = !!this._anim?.introActive;
-        const show = !this._gatePending && (intro || blocked);
+        const field = !!this._anim?.fieldActive
+            || !!this._anim?.fieldWaiting;
+        const show = !this._gatePending && !field && (intro || blocked);
         this._soundHint.textContent = intro && blocked
             ? t('menu.hintSkipSound')
             : intro
@@ -440,6 +480,23 @@ export class MainMenu {
             const map = BOCA_SCENE_MAPS[canvas.dataset.boca];
             if (map) drawMapToCanvas(canvas, map);
         });
+    }
+
+    /** Milharal da abertura: fundo liso, espiga, mão (aberta
+     *  e fechada) e rosto (boca aberta e mordendo) cartoon. */
+    _drawFieldScene() {
+        const bg = this._el.querySelector('.field-bg');
+        if (bg) drawCornfieldBackground(bg);
+        const ear = this._el.querySelector('.field-ear');
+        if (ear) drawHeroEar3D(ear, false);
+        const handOpen = this._el.querySelector('.field-hand-open');
+        if (handOpen) drawFieldHand3D(handOpen, 'open');
+        const hand = this._el.querySelector('.field-hand');
+        if (hand) drawFieldHand3D(hand, 'closed');
+        const mouth = this._el.querySelector('.field-mouth');
+        if (mouth) drawFieldMouth3D(mouth, false);
+        const mouthClosed = this._el.querySelector('.field-mouth-closed');
+        if (mouthClosed) drawFieldMouth3D(mouthClosed, true);
     }
 
     /** Ícones reais dos power-ups: painel "como jogar" e cena da entrada. */
@@ -651,6 +708,16 @@ export class MainMenu {
         // Opções abertas: menu escondido atrás da cortina, sem
         // desenhar prévia que ninguém vê.
         if (!sel || document.hidden || this.optionsOpen) return;
+        // Milharal: só o grão protagonista é redesenhado (15 FPS),
+        // sobre a espiga; na mordida/queda vira pose de queda.
+        if (pose === 'field-pose' || pose === 'field-fall') {
+            if (this._gateCorn) {
+                drawCorn3DPreview(this._gateCorn,
+                    sel.characterId, sel.accessoryId,
+                    pose === 'field-fall' ? 'fall' : 'pose', time);
+            }
+            return;
+        }
         if (pose === 'pose' && this._shopVisible && this._skinPreview
             && !this._anim?.introActive && !this._anim?.transitioning) {
             drawCorn3DPreview(this._skinPreview,

@@ -923,6 +923,43 @@ export class AudioManager {
                     type: 'triangle', gain: 0.08,
                 });
                 break;
+            // ─── Abertura do milharal ───
+            case 'fieldRustle': // mão entrando nas folhas
+                this._noise(now, 0.42, {
+                    gain: 0.085, filterType: 'bandpass', freq: 2600, q: 0.55,
+                });
+                this._noise(now + 0.16, 0.3, {
+                    gain: 0.055, filterType: 'highpass', freq: 4200,
+                });
+                break;
+            case 'fieldGrab': // pegada na espiga: pop + rangido curto
+                this._tone(240, now, 0.16, {
+                    type: 'sine', gain: 0.2, slideTo: 130, filterFreq: 900,
+                });
+                this._noise(now, 0.12, {
+                    gain: 0.07, filterType: 'bandpass', freq: 1500, q: 1.1,
+                });
+                break;
+            case 'fieldBite': // mordida crocante na espiga
+                this._noise(now, 0.1, {
+                    gain: 0.24, filterType: 'bandpass', freq: 1900, q: 0.8,
+                });
+                this._noise(now + 0.07, 0.16, {
+                    gain: 0.17, filterType: 'bandpass', freq: 1200, q: 0.7,
+                });
+                this._tone(150, now, 0.14, {
+                    type: 'sine', gain: 0.18, slideTo: 75, filterFreq: 700,
+                });
+                this._jingle([N.G5, N.E5], 0.06, 'triangle', 0.08);
+                break;
+            case 'fieldFall': // grão solto caindo para a boca
+                this._tone(880, now, 0.42, {
+                    type: 'sine', gain: 0.13, slideTo: 300, filterFreq: 2400,
+                });
+                this._noise(now, 0.4, {
+                    gain: 0.06, filterType: 'bandpass', freq: 1400, q: 0.8,
+                });
+                break;
             case 'transition': // whoosh + gulp entrando na boca
                 this._noise(now, 0.55, {
                     gain: 0.13, filterType: 'bandpass', freq: 900, q: 0.8,

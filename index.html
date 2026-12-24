@@ -191,27 +191,41 @@ Próxima: ESÔFAGO</div>
       </section>
     </div>
 
-    <!-- Portão "toque para começar" (2026-12-23): o navegador
-         bloqueia som antes de qualquer gesto, então a intro
-         cinematográfica só começa depois deste toque — aí ela
-         roda inteira já com som sincronizado desde o estágio 1.
-         Com som desligado nas opções o portão nem aparece. -->
+    <!-- Abertura do milharal (2026-12-24, ideia do Gilmar):
+         campo de milho vivo, câmera aproximando da espiga com
+         o grão protagonista; o toque para começar libera o som
+         no gesto e dispara a cena — mão pega a espiga, a boca
+         morde, o grão se solta e cai para a intro da boca/menu.
+         Com som desligado nas opções não há portão: a cena roda
+         direto em silêncio. Toque durante a cena pula ao menu. -->
     <div id="tap-gate" class="hidden" role="button" tabindex="0"
          aria-label="Toque para começar" data-i18n-aria="gate.tap">
+      <div class="field-world" aria-hidden="true">
+        <canvas class="field-bg" width="720" height="1440"></canvas>
+        <div class="field-ear-wrap">
+          <canvas class="field-ear" width="288" height="480"></canvas>
+          <span class="field-sparkle sparkle-a"></span>
+          <span class="field-sparkle sparkle-b"></span>
+        </div>
+      </div>
+      <canvas class="field-mouth" width="640" height="560" aria-hidden="true"></canvas>
+      <canvas class="field-mouth-closed" width="640" height="560" aria-hidden="true"></canvas>
+      <canvas class="field-hand-open" width="384" height="320" aria-hidden="true"></canvas>
+      <canvas class="field-hand" width="384" height="320" aria-hidden="true"></canvas>
+      <span class="field-bit bit-a" aria-hidden="true"></span>
+      <span class="field-bit bit-b" aria-hidden="true"></span>
+      <span class="field-bit bit-c" aria-hidden="true"></span>
+      <span class="field-bit bit-d" aria-hidden="true"></span>
+      <canvas id="gate-corn" width="256" height="256" aria-hidden="true"></canvas>
       <div class="gate-title" aria-hidden="true">
         <span class="gate-title-the">THE</span>
         <span class="gate-title-main">INDIGESTIBLE</span>
         <span class="gate-title-hero">HERO</span>
       </div>
-      <!-- Palco do portão: o grão esperando POUSADO na língua
-           contínua, com sombra de contato — não flutuando. -->
-      <div class="gate-stage" aria-hidden="true">
-        <canvas class="gate-tongue" data-boca="tongue" width="256" height="512"></canvas>
-        <div class="gate-shadow"></div>
-        <canvas id="gate-corn" width="256" height="256"></canvas>
+      <div class="gate-invite">
+        <p class="gate-tap" data-i18n="gate.tap">TOQUE PARA COMEÇAR</p>
+        <p class="gate-sub" data-i18n="gate.sub">♪ com som desde a abertura</p>
       </div>
-      <p class="gate-tap" data-i18n="gate.tap">TOQUE PARA COMEÇAR</p>
-      <p class="gate-sub" data-i18n="gate.sub">♪ com som desde a abertura</p>
     </div>
 
     <!-- Opções: gráficos, sons e idioma (salvos, na hora). -->

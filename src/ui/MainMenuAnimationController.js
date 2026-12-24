@@ -41,7 +41,15 @@ const easeOutBack = (p) => {
 // Progresso normalizado de uma janela [start, end] da timeline.
 const win = (t, start, end) => clamp01((t - start) / (end - start));
 
+import { drawHeroEar3D } from '../player/FieldProps3D.js';
+
 export const INTRO_DURATION = 6.0;
+// Abertura do milharal (2026-12-24): ~2,6 s de campo até a
+// queda, e a intro da boca encurta (escala de tempo) para o
+// total ficar em ~6,1 s — história sem virar filme longo.
+export const FIELD_DURATION = 2.6;
+export const FIELD_BOCA_TIME_SCALE = 1.55;
+export const FIELD_BOCA_START_AT = 0.55;
 export const TRANSITION_DURATION = 0.95;
 
 // Partículas douradas do impacto do título: posições fixas e
@@ -85,8 +93,25 @@ export class MainMenuAnimationController {
         this._actions = qa('.menu-actions .btn-menu');
         this._particles = qa('.cine-particle');
         this._wipe = q('.mouth-wipe');
+        // Abertura do milharal: mundo, espiga, mão, boca e o
+        // grão protagonista sobreposto à espiga.
+        this._gate = q('#tap-gate');
+        this._fieldWorld = q('.field-world');
+        this._fieldEarWrap = q('.field-ear-wrap');
+        this._fieldEar = q('.field-ear');
+        this._fieldHand = q('.field-hand');
+        this._fieldHandOpen = q('.field-hand-open');
+        this._fieldMouth = q('.field-mouth');
+        this._fieldMouthClosed = q('.field-mouth-closed');
+        this._fieldBits = qa('.field-bit');
+        this._gateCorn = q('#gate-corn');
+        this._gateTitle = q('.gate-title');
+        this._gateInvite = q('.gate-invite');
+        this._fieldBitten = false;
+        this._introTimeScale = 1;
+        this._introStartAt = 0;
 
-        this._mode = 'idle'; // 'intro' | 'idle' | 'transition' | 'hidden'
+        this._mode = 'idle'; // 'field-wait' | 'field' | 'intro' | 'idle' | 'transition' | 'hidden'
         this._t = 0;
         this._last = 0;
         this._raf = 0;
@@ -108,14 +133,83 @@ export class MainMenuAnimationController {
             loops: this._raf ? 1 : 0,
             introCount: this._introCount,
             introActive: this._mode === 'intro',
+            fieldActive: this._mode === 'field',
+            fieldWaiting: this._mode === 'field-wait',
+            fieldT: this._mode.startsWith('field')
+                ? Number(this._t.toFixed(3)) : 0,
+            introT: this._mode === 'intro'
+                ? Number((this._introStartAt
+                    + this._t * this._introTimeScale).toFixed(3)) : 0,
         };
     }
 
     get introActive() { return this._mode === 'intro'; }
+    get fieldActive() { return this._mode === 'field'; }
+    get fieldWaiting() { return this._mode === 'field-wait'; }
     get transitioning() { return this._mode === 'transition'; }
 
-    /** Começa a intro de ~6 s (movimento reduzido: menu direto). */
-    startIntro() {
+    /**
+     * Milharal esperando o toque: campo vivo, grão acenando na
+     * espiga, convite visível. O toque libera o som e chama
+     * startFieldSequence — a história só anda com som.
+     */
+    startFieldGate() {
+        if (this._reduced) { this._showSettled(); this._ensureLoop(); return; }
+        this._mode = 'field-wait';
+        this._t = 0;
+        this._fired.clear();
+        this._resetField();
+        this._root.dataset.cineStage = 'field-wait';
+        this._applyFieldWait(0);
+        this._ensureLoop();
+    }
+
+    /** Toque dado (ou som desligado): a cena do milharal roda. */
+    startFieldSequence() {
+        if (this._reduced) {
+            this._onEvent?.('fieldDone');
+            return;
+        }
+        this._mode = 'field';
+        this._t = 0;
+        this._fired.clear();
+        this._introCount++;
+        this._resetField();
+        this._root.dataset.cineStage = 'field-zoom';
+        this._applyField(0);
+        this._ensureLoop();
+    }
+
+    /** Toque durante a cena: pula direto ao menu completo. */
+    skipField() {
+        if (this._mode !== 'field') return false;
+        this._finishIntro();
+        this._onEvent?.('fieldSkipped');
+        return true;
+    }
+
+    _resetField() {
+        // Só redesenha a espiga 3D se ela estava mordida: no
+        // caminho normal ela já foi renderizada uma vez e a
+        // timeline só move o canvas (custo zero por frame).
+        if (this._fieldBitten && this._fieldEar) {
+            drawHeroEar3D(this._fieldEar, false);
+        }
+        this._fieldBitten = false;
+        if (this._gate) {
+            this._gate.style.opacity = '';
+            this._gate.classList.remove('gate-out');
+        }
+    }
+
+    /**
+     * Começa a intro da boca. Depois do milharal ela entra
+     * encurtada (timeScale/startAt) para o total não passar
+     * de ~6 s; sozinha, continua a spec de ~6 s.
+     */
+    startIntro({ timeScale = 1, startAt = 0 } = {}) {
+        this._introTimeScale = timeScale;
+        this._introStartAt = startAt;
         if (this._reduced) {
             this._showSettled();
             this._ensureLoop();
@@ -128,7 +222,7 @@ export class MainMenuAnimationController {
         this._root.classList.remove('cine-boot', 'cine-done');
         this._root.classList.add('cine-intro');
         this._root.dataset.cineStage = 'mouth';
-        this._applyIntro(0);
+        this._applyIntro(startAt);
         this._ensureLoop();
     }
 
@@ -193,9 +287,19 @@ export class MainMenuAnimationController {
         this._last = now;
         if (!document.hidden) {
             this._t += dt;
-            if (this._mode === 'intro') {
-                this._applyIntro(this._t);
-                if (this._t >= INTRO_DURATION) this._finishIntro();
+            if (this._mode === 'field-wait') {
+                this._applyFieldWait(this._t);
+            } else if (this._mode === 'field') {
+                this._applyField(this._t);
+                if (this._t >= FIELD_DURATION) {
+                    this._mode = 'idle';
+                    this._onEvent?.('fieldDone');
+                }
+            } else if (this._mode === 'intro') {
+                const introT = this._introStartAt
+                    + this._t * this._introTimeScale;
+                this._applyIntro(introT);
+                if (introT >= INTRO_DURATION) this._finishIntro();
             } else if (this._mode === 'transition') {
                 this._applyTransition(this._t);
             } else {
@@ -215,8 +319,15 @@ export class MainMenuAnimationController {
     }
 
     _drawPreview() {
-        if (this._mode === 'intro') {
+        if (this._mode === 'field-wait') {
+            // Na espiga, de frente e vivo: acena/olha (pose).
+            this._drawHero('field-pose', performance.now() / 1000);
+        } else if (this._mode === 'field') {
             const t = this._t;
+            if (t < 1.85) this._drawHero('field-pose', performance.now() / 1000);
+            else this._drawHero('field-fall', Math.max(0, t - 1.85));
+        } else if (this._mode === 'intro') {
+            const t = this._introStartAt + this._t * this._introTimeScale;
             if (t < 1.0) return; // herói ainda não chegou
             if (t < 1.62) this._drawHero('fall', t - 1.0);
             else if (t < 2.05) this._drawHero('land', (t - 1.62) / 0.43);
@@ -235,6 +346,200 @@ export class MainMenuAnimationController {
     }
 
     // ─── Timeline da intro ──────────────────────────────────
+
+    // ─── Timeline do milharal ───────────────────────────────
+    // Antes do toque: campo vivo com respiro de câmera, espiga
+    // balançando de leve e o grão protagonista se destacando
+    // nela (sparkles + modelo 3D de frente). Nada anda na
+    // história até o toque liberar o som.
+    _applyFieldWait(t) {
+        const sway = Math.sin(t * 0.55);
+        if (this._fieldWorld) {
+            this._fieldWorld.style.transform =
+                `scale(${(1.03 + sway * 0.012).toFixed(4)})`
+                + ` translateX(${(sway * 4).toFixed(1)}px)`;
+        }
+        if (this._fieldEarWrap) {
+            this._fieldEarWrap.style.transform =
+                'translate(-50%, -50%)'
+                + ` rotate(${(Math.sin(t * 0.9) * 1.6).toFixed(2)}deg)`;
+        }
+        this._applyFieldHero(0, Math.sin(t * 2.1) * 3, 1, Math.sin(t * 1.3) * 3);
+        [this._fieldHand, this._fieldHandOpen].forEach((el) => {
+            if (!el) return;
+            el.style.transform = 'translate(135%, -50%) rotate(8deg)';
+            el.style.opacity = '0';
+        });
+        [this._fieldMouth, this._fieldMouthClosed].forEach((el) => {
+            if (!el) return;
+            el.style.transform = 'translate(24%, -72%) rotate(4deg)';
+            el.style.opacity = '0';
+        });
+        this._fieldBits.forEach((el) => { el.style.opacity = '0'; });
+        if (this._gateTitle) this._gateTitle.style.opacity = '1';
+        if (this._gateInvite) this._gateInvite.style.opacity = '1';
+        if (this._gate) this._gate.style.opacity = '1';
+    }
+
+    _applyFieldHero(x, y, scale, rotate) {
+        if (!this._gateCorn) return;
+        this._gateCorn.style.transform =
+            'translate(-50%, -50%)'
+            + ` translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`
+            + ` scale(${scale.toFixed(3)}) rotate(${rotate.toFixed(2)}deg)`;
+        this._gateCorn.style.opacity = '1';
+    }
+
+    /**
+     * Cena depois do toque (~2,6 s), história sem texto:
+     *   0,00–0,75  câmera aproxima da espiga (zoom no grão)
+     *   0,75–1,30  mão entra e pega a espiga (farfalhar)
+     *   1,30–1,85  espiga sobe até a boca cartoon que entra
+     *   1,85–2,15  mordida: dentes fecham, topo comido, bits
+     *   2,15–2,60  grão se solta e cai para a boca/menu
+     */
+    _applyField(t) {
+        const stage = t < 0.75 ? 'field-zoom' : t < 1.3 ? 'field-grab'
+            : t < 1.85 ? 'field-mouth' : t < 2.15 ? 'field-bite'
+            : 'field-fall';
+        if (this._root.dataset.cineStage !== stage) {
+            this._root.dataset.cineStage = stage;
+        }
+        if (t >= 0.82) this._fire('fieldRustle');
+        if (t >= 1.24) this._fire('fieldGrab');
+        if (t >= 1.94) this._fire('fieldBite');
+        if (t >= 2.18) this._fire('fieldFall');
+
+        const zoom = easeInOut(win(t, 0, 0.75));
+        const grab = easeInOut(win(t, 0.75, 1.3));
+        const toMouth = easeInOut(win(t, 1.3, 1.85));
+        const bite = win(t, 1.85, 2.15);
+        const fall = win(t, 2.15, 2.6);
+
+        // Título e convite saem logo: a cena assume a tela.
+        const chrome = 1 - easeOut(win(t, 0.05, 0.4));
+        if (this._gateTitle) this._gateTitle.style.opacity = String(chrome);
+        if (this._gateInvite) this._gateInvite.style.opacity = String(chrome);
+
+        // Câmera: push-in até a espiga e um resto de avanço
+        // enquanto a mão trabalha; na queda o campo fica para
+        // trás (fade do portão inteiro no fim).
+        const worldScale = lerp(1.03, 1.52, zoom) + toMouth * 0.06;
+        if (this._fieldWorld) {
+            this._fieldWorld.style.transform =
+                `scale(${worldScale.toFixed(4)})`
+                + ` translateY(${lerp(0, 26, zoom).toFixed(1)}px)`;
+        }
+
+        // Espiga: balança, é agarrada (inclina), sobe à boca,
+        // treme na mordida e sai de cena com a mão.
+        const earX = grab * 14 + toMouth * 62 + fall * 150;
+        const earY = -toMouth * 98 - fall * 90;
+        const earRot = grab * -7 + toMouth * -16
+            + (bite > 0 && bite < 1 ? Math.sin(bite * Math.PI * 6) * 2.4 : 0);
+        if (this._fieldEarWrap) {
+            this._fieldEarWrap.style.transform =
+                'translate(-50%, -50%)'
+                + ` translate(${earX.toFixed(1)}px, ${earY.toFixed(1)}px)`
+                + ` rotate(${earRot.toFixed(2)}deg)`
+                + ` scale(${lerp(1, 1.14, zoom).toFixed(3)})`;
+        }
+        if (t >= 1.96 && !this._fieldBitten) {
+            this._fieldBitten = true;
+            if (this._fieldEar) drawHeroEar3D(this._fieldEar, true);
+        }
+
+        // Mão: entra aberta pela direita, FECHA na espiga
+        // (crossfade aberta→fechada com leve aperto) e
+        // acompanha o mesmo caminho dela até sair de cena.
+        const handIn = easeOut(win(t, 0.75, 1.22));
+        const grip = easeInOut(win(t, 1.13, 1.27));
+        const handX = lerp(135, 4, handIn) + toMouth * 18 + fall * 46;
+        const handY = -toMouth * 58 - fall * 26;
+        const handRot = lerp(10, -6, grab);
+        const handScale = 1 - Math.sin(grip * Math.PI) * 0.03;
+        const handTransform =
+            `translate(${handX.toFixed(1)}%, calc(-50% + ${handY.toFixed(1)}px))`
+            + ` rotate(${handRot.toFixed(2)}deg) scale(${handScale.toFixed(3)})`;
+        if (this._fieldHandOpen) {
+            this._fieldHandOpen.style.opacity =
+                String(clamp01(handIn * 1.6) * (1 - grip));
+            this._fieldHandOpen.style.transform = handTransform;
+        }
+        if (this._fieldHand) {
+            this._fieldHand.style.opacity =
+                String(clamp01(handIn * 1.6) * grip);
+            this._fieldHand.style.transform = handTransform;
+        }
+
+        // Rosto cartoon: desce pelo topo da tela, cortado pela
+        // borda, inclinado sobre a espiga; boca aberta espera,
+        // fecha mordendo (crossfade para a pose fechada com
+        // mergulho do rosto) e reabre quando o grão se solta.
+        const faceIn = easeOut(win(t, 1.3, 1.80));
+        const biteClose = bite < 0.45
+            ? easeInOut(bite / 0.45)
+            : 1 - easeOut((bite - 0.45) / 0.55) * 0.8;
+        const faceDip = Math.sin(Math.min(1, bite) * Math.PI) * 10;
+        const faceTransform =
+            `translate(${lerp(26, 0, faceIn).toFixed(1)}%,`
+            + ` calc(${lerp(-74, 0, faceIn).toFixed(1)}% + ${faceDip.toFixed(1)}px))`
+            + ` rotate(${lerp(5, -3, faceIn).toFixed(2)}deg)`;
+        // Troca de pose rápida no fechamento (crossfade longo
+        // do rosto inteiro fantasmava dentes e pele).
+        const poseMix = clamp01((biteClose - 0.42) / 0.16);
+        if (this._fieldMouth) {
+            this._fieldMouth.style.opacity =
+                String(clamp01(faceIn * 1.5) * (1 - poseMix));
+            this._fieldMouth.style.transform = faceTransform;
+        }
+        if (this._fieldMouthClosed) {
+            this._fieldMouthClosed.style.opacity =
+                String(clamp01(faceIn * 1.5) * poseMix);
+            this._fieldMouthClosed.style.transform = faceTransform;
+        }
+
+        // Grão protagonista: cresce com o zoom, acompanha a
+        // espiga até a mordida, pula solto e cai para a boca.
+        let hx = earX * 0.92;
+        let hy = earY * 0.92 + Math.sin(Math.min(t, 1.85) * 2.1) * 2;
+        let hScale = lerp(1, 1.34, zoom);
+        let hRot = Math.sin(Math.min(t, 1.85) * 1.3) * 3 + earRot * 0.55;
+        if (bite > 0) {
+            const pop = Math.sin(Math.min(1, bite) * Math.PI);
+            hx -= pop * 16;
+            hy -= pop * 22;
+            hScale += pop * 0.12;
+            hRot -= pop * 14;
+        }
+        if (fall > 0) {
+            const f = fall * fall;
+            hx = lerp(hx, -6, easeInOut(fall));
+            hy = lerp(hy, 300, f);
+            hScale = lerp(hScale, 1.72, fall);
+            hRot = lerp(hRot, 16, fall);
+        }
+        this._applyFieldHero(hx, hy, hScale, hRot);
+
+        // Grãozinhos voando na mordida.
+        this._fieldBits.forEach((el, i) => {
+            if (bite <= 0 || bite >= 1) { el.style.opacity = '0'; return; }
+            const dir = [-1, -0.4, 0.45, 1][i % 4];
+            const x = 76 + dir * bite * 54;
+            const y = -188 - Math.sin(bite * Math.PI) * 20 + bite * bite * 84;
+            el.style.opacity = String(Math.sin(bite * Math.PI));
+            el.style.transform =
+                `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`
+                + ` rotate(${(bite * 220 * (i % 2 ? 1 : -1)).toFixed(0)}deg)`;
+        });
+
+        // Portão dissolve no fim da queda, revelando a boca.
+        if (this._gate) {
+            this._gate.style.opacity =
+                String(1 - easeInOut(win(t, 2.34, 2.6)));
+        }
+    }
+
 
     _applyIntro(t) {
         const stage = t < 1 ? 'mouth' : t < 2 ? 'hero'
@@ -433,6 +738,7 @@ export class MainMenuAnimationController {
             this._stage.style.setProperty('--cine-hero-scale', '1');
         }
         if (this._heroCanvas) this._heroCanvas.style.opacity = '';
+        if (this._gate) this._gate.style.opacity = '';
         this._previewAcc = 1;
     }
 

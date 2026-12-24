@@ -3518,3 +3518,163 @@ html, body {
   color: #ffffff;
   font-size: 0.66rem;
 }
+
+/* ============================================================
+   ABERTURA DO MILHARAL (2026-12-24): ideia do Gilmar — campo
+   de milho, câmera aproximando da espiga com o grão, toque
+   dispara mão que pega, mordida e queda para a boca. O portão
+   vira a própria cena; fundo liso harmonizado com as peças
+   3D (segunda rodada, 2026-12-24), só transform/opacity na
+   timeline.
+   ============================================================ */
+#tap-gate {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+  background: #7ed6f2;
+  transition: none;
+}
+#tap-gate.hidden { display: none; }
+.field-world {
+  position: absolute;
+  inset: 0;
+  transform-origin: 50% 44%;
+  will-change: transform;
+}
+.field-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+/* Espiga protagonista no centro, sobre as fileiras. Espiga,
+   mão e rosto são 3D cartoon no estilo do herói (exceção do
+   Gilmar, 2026-12-24) e o fundo foi harmonizado em formas
+   lisas na mesma família — sem pixel duro nesta cena. */
+.field-ear-wrap {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  width: 168px;
+  height: 280px;
+  transform: translate(-50%, -50%);
+  will-change: transform;
+}
+.field-ear {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 12px 10px rgba(20, 60, 25, 0.35));
+}
+/* Brilhos pixel marcando o grão protagonista na espiga. */
+.field-sparkle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  background: #fff7ae;
+  box-shadow: 0 0 0 3px rgba(255, 217, 77, 0.55);
+  clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%,
+    50% 100%, 38% 62%, 0 50%, 38% 38%);
+  animation: fieldSparkle 1.15s ease-in-out infinite alternate;
+}
+.sparkle-a { left: 12%; top: 30%; }
+.sparkle-b { right: 10%; top: 46%; animation-delay: 0.45s; }
+@keyframes fieldSparkle {
+  from { transform: scale(0.65) rotate(0deg); opacity: 0.55; }
+  to { transform: scale(1.2) rotate(24deg); opacity: 1; }
+}
+/* Grão protagonista sobre o berço da espiga: um só, de frente,
+   maior que os grãos vizinhos e com rosto — se destaca sem a
+   espiga virar personagem. */
+#gate-corn {
+  position: absolute;
+  left: 50%;
+  top: 41%;
+  width: 110px;
+  height: 110px;
+  transform: translate(-50%, -50%);
+  animation: none;
+  will-change: transform;
+  filter: drop-shadow(0 0 3px rgba(90, 45, 5, 0.85)) drop-shadow(0 5px 0 rgba(90, 45, 5, 0.45));
+}
+/* Mão cartoon entra pela direita em duas poses (aberta e
+   fechada, crossfade na pegada). O rosto cartoon entra pelo
+   topo, cortado pela borda da tela — a boca pertence a uma
+   pessoa inclinada sobre a espiga, não flutua no canto. */
+.field-hand, .field-hand-open {
+  position: absolute;
+  right: -10px;
+  top: 47%;
+  width: 228px;
+  height: 190px;
+  opacity: 0;
+  will-change: transform, opacity;
+  filter: drop-shadow(0 10px 8px rgba(60, 30, 10, 0.35));
+}
+.field-mouth, .field-mouth-closed {
+  position: absolute;
+  right: -64px;
+  top: -72px;
+  width: 336px;
+  height: 294px;
+  opacity: 0;
+  transform-origin: 50% 38%;
+  will-change: transform, opacity;
+  filter: drop-shadow(0 14px 12px rgba(60, 20, 10, 0.35));
+}
+/* Grãozinhos voando na mordida. */
+.field-bit {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  z-index: 4;
+  background: radial-gradient(circle at 35% 30%, #ffe98a, #ffb703 70%);
+  border: 2px solid #8a5a05;
+  border-radius: 60% 60% 60% 60% / 75% 75% 55% 55%;
+  opacity: 0;
+  pointer-events: none;
+}
+/* Título-cartaz menor no topo do céu, sem competir com a cena. */
+#tap-gate .gate-title {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  text-align: center;
+  z-index: 3;
+  pointer-events: none;
+}
+#tap-gate .gate-title-main { font-size: clamp(1.45rem, 8vw, 2.05rem); }
+#tap-gate .gate-title-hero { font-size: clamp(1.95rem, 11vw, 2.8rem); }
+/* Convite embaixo, sobre o milharal, legível nos 3 idiomas. */
+.gate-invite {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: max(26px, env(safe-area-inset-bottom));
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 9px;
+  pointer-events: none;
+}
+#tap-gate .gate-tap { margin-top: 0; }
+#tap-gate.field-silent .gate-invite { display: none; }
+@media (max-height: 700px) {
+  .field-ear-wrap { width: 148px; height: 247px; top: 43%; }
+  #gate-corn { width: 98px; height: 98px; top: 40%; }
+  .field-hand, .field-hand-open { width: 202px; height: 168px; }
+  .field-mouth, .field-mouth-closed {
+    width: 300px; height: 262px; right: -58px; top: -66px;
+  }
+  #tap-gate .gate-title-main { font-size: clamp(1.3rem, 7.4vw, 1.8rem); }
+  #tap-gate .gate-title-hero { font-size: clamp(1.75rem, 10vw, 2.4rem); }
+  .gate-invite { bottom: max(18px, env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .field-sparkle { animation: none; }
+}
