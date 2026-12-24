@@ -43,6 +43,7 @@ function neutralPose() {
         armSwingL: 0, armSwingR: 0, armOutL: 0.12, armOutR: 0.12,
         elbowL: -0.25, elbowR: -0.25,
         legSwingL: 0, legSwingR: 0, kneeL: 0.08, kneeR: 0.08,
+        legOutL: 0, legOutR: 0,
         shoeL: 0, shoeR: 0,
         brow: 0, browY: 0, mouthOpen: 0, smile: 1, eyeOpen: 1,
         pupilX: 0, pupilY: 0,
@@ -56,8 +57,103 @@ function blendPose(a, b, t, out) {
 }
 
 /**
+ * Tobogã do Esôfago (2026-12-24): o mesmo estado real de
+ * movimento ganha leitura sentada — corrida vira descida sentado
+ * com pernas para frente e braços equilibrando, pulo vira
+ * pulinho de rampa, deslize vira deitar. É só pose: física,
+ * hitbox e tempos não leem nada daqui. O fator ctx.toboggan
+ * (0 fora do Esôfago, 1 dentro) mistura as poses na entrada e
+ * na saída, e a fase do balanço é a DISTÂNCIA percorrida
+ * (ctx.tobogganPhase = z), nunca o relógio/frame.
+ */
+function applyTobogganPose(p, state, ctx) {
+    const k = clamp(ctx.toboggan ?? 0, 0, 1);
+    if (k <= 0 || state === AnimState.IDLE
+        || state === AnimState.DAMAGED || state === AnimState.DEAD) return p;
+    const z = ctx.tobogganPhase ?? 0;
+    const sway = Math.sin(z * 0.55);
+    const bounce = Math.sin(z * 1.7) * 0.018;
+    const seated = { ...p };
+    if (state === AnimState.SLIDING) {
+        // Deitar: corpo reclinado, pernas esticadas, braços
+        // abertos atrás — o vão sob a ponta continua o mesmo
+        // (centro e hitbox do deslize intactos).
+        seated.rigY = -0.03;
+        seated.rigPitch = -0.98;
+        seated.squashY = 0.92;
+        seated.squashXZ = 1.05;
+        seated.legSwingL = -1.48;
+        seated.legSwingR = -1.34;
+        seated.kneeL = 0.06;
+        seated.kneeR = 0.16;
+        seated.legOutL = seated.legOutR = 0.42;
+        seated.shoeL = seated.shoeR = -0.55;
+        seated.armSwingL = seated.armSwingR = 0.95;
+        seated.armOutL = seated.armOutR = 0.72;
+        seated.elbowL = seated.elbowR = -0.10;
+        seated.brow = 0.65;
+        seated.mouthOpen = 0.40;
+        seated.pupilY = 0.55;
+    } else if (state === AnimState.JUMPING || state === AnimState.FALLING) {
+        // Pulinho de rampa: sai sentado, pernas para frente,
+        // braços para cima equilibrando, pronto para pousar
+        // sentado de novo.
+        const vy = ctx.vy ?? 0;
+        seated.rigPitch = -0.30 - clamp(vy / 8, -1, 1) * 0.08;
+        seated.legSwingL = -1.18;
+        seated.legSwingR = -0.98;
+        seated.kneeL = 0.28;
+        seated.kneeR = 0.42;
+        seated.legOutL = seated.legOutR = 0.45;
+        seated.shoeL = seated.shoeR = -0.35;
+        seated.armSwingL = -2.35 + sway * 0.18;
+        seated.armSwingR = -2.35 - sway * 0.18;
+        seated.armOutL = seated.armOutR = 0.58;
+        seated.elbowL = seated.elbowR = -0.20;
+        seated.brow = 0.55;
+        seated.mouthOpen = 0.55;
+        seated.pupilY = clamp(vy * 0.08, -0.6, 0.8);
+    } else {
+        // Descida sentado: base no chão (centro desce 0,22 e o
+        // topo fica ~1,07 m, junto ao topo da hitbox de 1,10 m),
+        // pernas para frente, braços abertos balançando com a
+        // distância, tronco reclinado de tobogã.
+        seated.rigY = -0.22 + bounce;
+        seated.rigPitch = -0.34;
+        seated.rigRoll = sway * 0.045;
+        seated.squashY = 0.97 + Math.sin(z * 1.7 + 1.2) * 0.015;
+        seated.squashXZ = 1.02;
+        seated.bodyYaw = sway * 0.05;
+        seated.legSwingL = -1.08 + Math.sin(z * 1.7) * 0.05;
+        seated.legSwingR = -0.94 - Math.sin(z * 1.7) * 0.05;
+        seated.kneeL = 0.42;
+        seated.kneeR = 0.55;
+        seated.legOutL = seated.legOutR = 0.52;
+        seated.shoeL = seated.shoeR = -0.38;
+        seated.armSwingL = -0.55 + sway * 0.38;
+        seated.armSwingR = -0.55 - sway * 0.38;
+        seated.armOutL = seated.armOutR = 0.88;
+        seated.elbowL = -0.28 + sway * 0.12;
+        seated.elbowR = -0.28 - sway * 0.12;
+        seated.brow = 0.70;
+        seated.mouthOpen = 0.42;
+        seated.smile = 1.0;
+        seated.pupilY = 0.25;
+        if (ctx.landTimer > 0) {
+            const land = smooth(ctx.landTimer / 0.14);
+            seated.rigY -= 0.05 * land;
+            seated.squashY = lerp(seated.squashY, 0.84, land);
+            seated.squashXZ = lerp(seated.squashXZ, 1.12, land);
+            seated.armOutL = seated.armOutR = lerp(0.88, 1.05, land);
+        }
+    }
+    return blendPose(p, seated, smooth(k), p);
+}
+
+/**
  * Calcula a pose de um estado no instante t.
- * ctx: { speed, vy, airTime, landTimer, lean, slideP, runPhase }
+ * ctx: { speed, vy, airTime, landTimer, lean, slideP, runPhase,
+ *        toboggan, tobogganPhase }
  */
 export function computePose(state, t, ctx, out) {
     const p = Object.assign(out, neutralPose());
@@ -236,6 +332,9 @@ export function computePose(state, t, ctx, out) {
         default:
             break;
     }
+    // Tobogã do Esôfago mistura a leitura sentada por cima do
+    // estado real; a inclinação de faixa entra depois, inteira.
+    applyTobogganPose(p, state, ctx);
     // Inclinação lateral da troca de faixa (todos os estados de jogo).
     if (ctx.lean) p.rigRoll += ctx.lean;
     return p;
@@ -256,6 +355,9 @@ export function applyPose(model, p) {
     const [legL, legR] = model.legs;
     legL.hip.rotation.x = p.legSwingL;
     legR.hip.rotation.x = p.legSwingR;
+    // Abertura lateral (pernas em V do tobogã, tênis visíveis).
+    legL.hip.rotation.z = legL.side * (p.legOutL || 0);
+    legR.hip.rotation.z = legR.side * (p.legOutR || 0);
     legL.knee.rotation.x = p.kneeL;
     legR.knee.rotation.x = p.kneeR;
     legL.shoe.rotation.x = p.shoeL;

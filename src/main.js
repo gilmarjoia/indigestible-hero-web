@@ -363,6 +363,7 @@ async function init() {
         if (gm.state === GameState.PLAYING) audio.playSFX('land');
     });
     player.on('step', () => effects.step(player.position));
+    player.on('tobogganSpray', () => effects.tobogganSpray(player.position));
     player.on('slide', () => {
         effects.slide(player.position);
         if (gm.state === GameState.PLAYING) audio.playSFX('slide');

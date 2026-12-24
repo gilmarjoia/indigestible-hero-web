@@ -819,7 +819,10 @@ trackElevationY(pz) + 2.05 + camLift
             // Estômago: câmera alta p/ ver plataformas/ácido.
             // Delgado: câmera um pouco baixa p/ o jogador seguir
             // no quadro nas descidas/vales do perfil da fase.
+            // Esôfago tobogã: leve lift p/ ler a descida sentado
+            // e o vão sob a ponta (interpola na transição).
             camLift: biome === 'estomago' ? 0.95
+                : biome === 'esofago' ? 0.18
                 : (biome === 'intestino_delgado' ? -0.55 : 0),
         };
     }

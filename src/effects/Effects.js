@@ -389,7 +389,9 @@ export class Effects {
         this._spawn('ring', pos, {
             life: 0.36, size: 0.45, grow: 1.3, dy: -0.42, fadePow: 0.7, alpha: 0.85,
         });
-        if (biome === 'boca') this.splash(pos, 'dropPink', 5, 0.7);
+        if (biome === 'boca' || biome === 'esofago') {
+            this.splash(pos, 'dropPink', 5, 0.7);
+        }
         else this.dust(pos, 5, 0.9);
     }
 
@@ -431,6 +433,19 @@ export class Effects {
     /** Pulo: poeirinha para baixo. */
     jump(pos) {
         this.dust(pos, 4, 0.8);
+    }
+
+    /** Tobogã do Esôfago: spray de muco rosa para trás/lados. */
+    tobogganSpray(pos) {
+        for (let k = 0; k < this._n(5); k++) {
+            const side = k % 2 === 0 ? -1 : 1;
+            this._spawn('dropPink', pos, {
+                life: 0.42, size: 0.20 + (k % 3) * 0.04, grow: -0.2,
+                dx: side * (0.28 + (k % 3) * 0.10), dy: -0.42,
+                vx: side * (0.7 + (k % 3) * 0.35), vz: -2.0,
+                vy: 0.55, grav: 5, fadePow: 0.8,
+            });
+        }
     }
 
     /** Deslize: poeira arrastada para trás. */

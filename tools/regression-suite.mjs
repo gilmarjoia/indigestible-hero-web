@@ -70,6 +70,8 @@ globalThis.requestAnimationFrame = cb => { _rafQueue.push(cb); return _rafQueue.
 const THREE = await import('three');
 const { GameManager, GameState } = await import('../src/core/GameManager.js');
 const { PlayerController } = await import('../src/player/PlayerController.js');
+const { AnimState, computePose } =
+    await import('../src/player/CharacterAnimator.js');
 const { createObstacle } = await import('../src/entities/Biomes.js');
 const { EstomagoModule, generateEstomagoLayout, estomagoLayoutStats } =
     await import('../src/biomes/EstomagoModule.js');
@@ -156,10 +158,14 @@ function encounter({ type, biome, obsZ, speed, fps, action, jumpFactor = 0.42 })
         { biome },
     );
     gm.startGame();
+    // Bioma do encontro vale para o jogador também (tobogã do
+    // Esôfago já assentado, como no meio da fase).
+    gm.biome = biome;
     player.groundProvider = null;
     player.mesh.position.z = obsZ - 24;
+    player._toboggan = biome === 'esofago' ? 1 : 0;
     const dt = 1 / fps;
-    let t = 0, hit = false, acted = false;
+    let t = 0, hit = false, acted = false, minToboggan = Infinity;
     let margin = Infinity, bottomAt5 = null;
     const chew = biome === 'boca' ? { amount: 1, warning: 0 } : null;
     while (player.position.z < obsZ + 3 && t < 30) {
@@ -175,6 +181,7 @@ function encounter({ type, biome, obsZ, speed, fps, action, jumpFactor = 0.42 })
         }
         player.update(dt);
         t += dt;
+        minToboggan = Math.min(minToboggan, player.tobogganAmount);
         obs.update({ biome, playerZ: player.position.z, time: t, dt, chew });
         const aabbBottom = (obs.aabb.y - trackElevationY(obs.aabb.z)) - obs.aabb.hh;
         const aabbTop = (obs.aabb.y - trackElevationY(obs.aabb.z)) + obs.aabb.hh;
@@ -190,12 +197,13 @@ function encounter({ type, biome, obsZ, speed, fps, action, jumpFactor = 0.42 })
         if (player.collidesAABB(obs.aabb)) hit = true;
     }
     obs.deactivate();
-    return { hit, margin, bottomAt5 };
+    return { hit, margin, bottomAt5, minToboggan };
 }
 
 /** Bateria padrão de um obstáculo: ação certa × errada. */
 function obstacleBattery({ type, biome, correct, wrong, jumpFactors = [0.42] }) {
     let correctRuns = 0, correctDeaths = 0, minMargin = Infinity;
+    let minToboggan = Infinity;
     let wrongRuns = 0, wrongSurvivals = 0;
     const bottomsByFps = new Map();
     for (const terrain of TERRAIN) {
@@ -209,6 +217,7 @@ function obstacleBattery({ type, biome, correct, wrong, jumpFactors = [0.42] }) 
                     correctRuns++;
                     if (r.hit) correctDeaths++;
                     minMargin = Math.min(minMargin, r.margin);
+                    minToboggan = Math.min(minToboggan, r.minToboggan);
                     if (!bottomsByFps.has(fps)) bottomsByFps.set(fps, []);
                     bottomsByFps.get(fps).push(r.bottomAt5);
                 }
@@ -230,7 +239,7 @@ function obstacleBattery({ type, biome, correct, wrong, jumpFactors = [0.42] }) 
     const decisionMargin = Math.min(...[...bottomsByFps.values()].flat()) - 0.55;
     return {
         correctRuns, correctDeaths, minMargin,
-        wrongRuns, wrongSurvivals, bottomSpread, decisionMargin,
+        wrongRuns, wrongSurvivals, bottomSpread, decisionMargin, minToboggan,
     };
 }
 
@@ -1194,6 +1203,155 @@ function checkIncomingFood() {
     return { pass, details };
 }
 
+// ─── 12. Esôfago tobogã ────────────────────────────────────────
+// Ideia do Gilmar (2026-12-24): descer sentado escorregando.
+// A suíte confere a pose (sentado/deitado/pulinho), a transição
+// sentar/levantar em cada estado, a ação certa e errada nos três
+// obstáculos do bioma já sentado e o alimento por trás desviando
+// sentado — reta/curva/subida/descida, velocidades da fase e
+// 20–120 FPS. Física/hitbox são as de sempre: se a postura
+// mudasse a justiça, os números aqui acusavam.
+function checkToboggan() {
+    const details = [];
+    let pass = true;
+
+    // Pose: sentado, deitado e pulinho de rampa.
+    const pose = {};
+    const seated = computePose(AnimState.RUNNING, 1,
+        { speed: 12, runPhase: 2, toboggan: 1, tobogganPhase: 500 }, { ...pose });
+    const lying = computePose(AnimState.SLIDING, 0.3,
+        { slideP: 0.5, toboggan: 1, tobogganPhase: 500 }, { ...pose });
+    const hop = computePose(AnimState.JUMPING, 0.2,
+        { vy: 4, airTime: 0.2, toboggan: 1, tobogganPhase: 500 }, { ...pose });
+    const poseOk = seated.rigY < -0.18 && seated.rigPitch < -0.25
+        && seated.legSwingL < -0.9 && seated.legSwingR < -0.85
+        && seated.armOutL > 0.8 && lying.rigPitch < -0.9
+        && lying.legSwingL < -1.35 && hop.legSwingL < -1.0
+        && hop.armSwingL < -2.0;
+    pass &&= poseOk;
+    details.push(`pose: sentado rigY ${fmt(seated.rigY)} m, pernas `
+        + `${fmt(seated.legSwingL)}/${fmt(seated.legSwingR)} rad p/ frente, `
+        + `braços abertos ${fmt(seated.armOutL)}; deitado pitch `
+        + `${fmt(lying.rigPitch)}; pulinho pernas ${fmt(hop.legSwingL)}, `
+        + `braços ${fmt(hop.armSwingL)}`);
+
+    // Transição sentar/levantar em cada estado de cruzamento.
+    let transitionsOk = 0;
+    const transitionRuns = [];
+    for (const mode of ['grounded', 'airborne', 'sliding', 'lane']) {
+        for (const entering of [true, false]) {
+            gm.startGame();
+            player.groundProvider = null;
+            player.mesh.position.z = 500;
+            gm.biome = entering ? 'boca' : 'esofago';
+            player._toboggan = entering ? 0 : 1;
+            if (mode === 'airborne') player._jump();
+            else if (mode === 'sliding') player._startSlide();
+            else if (mode === 'lane') player._shiftLane(1);
+            gm.biome = entering ? 'esofago' : 'estomago';
+            let settleT = null;
+            for (let i = 0; i < 60 * 1.5; i++) {
+                gm.vars.peristaticSpeed = 13.83;
+                gm.vars.speedMultiplier = 1;
+                if (mode === 'sliding') player._startSlide();
+                player.update(1 / 60);
+                const done = entering
+                    ? player.tobogganAmount >= 1
+                    : player.tobogganAmount <= 0;
+                if (done && settleT === null) settleT = (i + 1) / 60;
+            }
+            const ok = settleT !== null && settleT <= 0.5
+                && Number.isFinite(player.heightY)
+                && player.heightY >= 0.3;
+            if (ok) transitionsOk++;
+            transitionRuns.push(`${mode}/${entering ? 'entra' : 'sai'} `
+                + `${settleT === null ? 'não assentou' : fmt(settleT) + ' s'}`);
+        }
+    }
+    pass &&= transitionsOk === 8;
+    details.push(`transições: ${transitionsOk}/8 assentam em até 0,50 s `
+        + `(${transitionRuns.join(', ')})`);
+
+    // Ação certa/errada já sentado nos três obstáculos.
+    for (const [label, type, correct, wrong, jumpFactors] of [
+        ['deitar sob a ponta', 'tooth', 'slide', ['stand', 'jump'], [0.42]],
+        ['pulinho sobre a crista', 'muscleWave', 'jump', ['stand'],
+            [0.34, 0.42, 0.50]],
+        ['desviar sentado da parede', 'wall', 'dodge',
+            ['stand', 'jump', 'slide'], [0.42]],
+    ]) {
+        const b = obstacleBattery({
+            type, biome: 'esofago', correct, wrong, jumpFactors,
+        });
+        const ok = b.correctDeaths === 0 && b.wrongSurvivals === 0
+            && b.minToboggan >= 0.99
+            && (correct !== 'slide' || b.decisionMargin >= 0.235)
+            && (correct !== 'jump' || b.minMargin > 0);
+        pass &&= ok;
+        details.push(`${label}: ${b.correctRuns - b.correctDeaths}/`
+            + `${b.correctRuns} passaram sentado (tobogã mínimo `
+            + `${fmt(b.minToboggan)}${correct === 'dodge' ? '' : `, folga mínima ${fmt(b.minMargin)} m`}), `
+            + `ação errada ${b.wrongRuns - b.wrongSurvivals}/${b.wrongRuns} `
+            + `morreram`);
+    }
+
+    // Alimento por trás desviando/pulando sentado.
+    const incoming = new IncomingFood(scene, gm, null);
+    incoming.obstacleProvider = () => ({ obstacles: [], knownUntilZ: Infinity });
+    let foodRuns = 0, foodDeaths = 0, foodMinToboggan = Infinity;
+    for (const [kind, lanes, variant, action] of [
+        ['solid', [1], 'meat', 'dodge'],
+        ['liquid', [1], 'juice', 'jump'],
+    ]) {
+        for (const terrain of TERRAIN) {
+            for (const speed of [10.33, 13.83, 18.67]) {
+                for (const fps of FPS_LIST) {
+                    gm.startGame();
+                    gm.biome = 'esofago';
+                    player.groundProvider = null;
+                    player.mesh.position.z = terrain.z;
+                    player._toboggan = 1;
+                    let hit = false, warned = false, acted = false, t = 0;
+                    incoming.onWarning = () => { warned = true; };
+                    incoming.onHit = () => { hit = true; return false; };
+                    incoming.onPass = () => {};
+                    incoming.startRun();
+                    incoming.forceNext({ kind, lanes, variant }, terrain.z);
+                    while (t < 6 && !hit) {
+                        gm.vars.peristaticSpeed = speed;
+                        gm.vars.speedMultiplier = 1;
+                        const snap = incoming.snapshot;
+                        if (action === 'dodge' && !acted && t >= 0.3) {
+                            player._shiftLane(1);
+                            acted = true;
+                        } else if (action === 'jump' && !acted
+                            && snap.phase === 'approach') {
+                            player._jump();
+                            acted = true;
+                        }
+                        player.update(1 / fps);
+                        incoming.update(1 / fps, player);
+                        t += 1 / fps;
+                        foodMinToboggan = Math.min(
+                            foodMinToboggan, player.tobogganAmount);
+                        if (incoming.snapshot.phase === 'idle' && warned) break;
+                    }
+                    foodRuns++;
+                    if (hit || !warned) foodDeaths++;
+                }
+            }
+        }
+    }
+    incoming.cancel();
+    const foodOk = foodDeaths === 0 && foodMinToboggan >= 0.99;
+    pass &&= foodOk;
+    details.push(`alimento por trás sentado: ${foodRuns - foodDeaths}/`
+        + `${foodRuns} passaram (sólido desviando, líquido pulando; `
+        + `reta/curva/subida/descida, 10,33–18,67 m/s, 20–120 FPS, `
+        + `tobogã mínimo ${fmt(foodMinToboggan)})`);
+    return { pass, details };
+}
+
 // ─── Registro e execução ───────────────────────────────────────
 // Para adicionar uma checagem: função check<Nome>() acima +
 // uma linha aqui. Bug novo achado jogando entra nesta lista.
@@ -1209,6 +1367,7 @@ const CHECKS = [
     ['Power-ups básicos', checkPowerUps],
     ['Opções (gráficos, sons, idioma)', checkOptions],
     ['Alimentos por trás (aviso, desvio, pulo, justiça)', checkIncomingFood],
+    ['Esôfago tobogã (sentado, deitado, pulinho, transições)', checkToboggan],
 ];
 
 console.log('Suíte de regressão — Indigestible Hero');

@@ -111,6 +111,13 @@ export class PlayerController {
         this._squashKind = null;  // 'land' | 'jump'
         this._faceFront = false;  // modelo girado para a câmera (menu/fim)
         this._airTime = 0;        // tempo no ar (fases do salto)
+        // Tobogã do Esôfago (2026-12-24): 0 = correndo em pé,
+        // 1 = descendo sentado. Só leitura visual (pose + spray
+        // de muco); física, hitbox, controles e tempos intactos.
+        // A transição senta/levanta em ~0,45 s na passagem, em
+        // qualquer estado (chão, ar, deslizando, trocando faixa).
+        this._toboggan = 0;
+        this._tobogganSprayZ = 0;
         this._jumped = false;     // saiu do chão pulando (vs queda)
         this._landTimer = 0;      // recuperação de pouso (jump7)
         this.animator = new CharacterAnimator(this.model);
@@ -132,6 +139,8 @@ export class PlayerController {
     get position() { return this.mesh.position; }
     get isGrounded() { return this._onGround; }
     get isSliding() { return this._sliding; }
+    /** 0 = em pé, 1 = sentado no tobogã do Esôfago (só visual). */
+    get tobogganAmount() { return this._toboggan; }
     get isFastFalling() { return this._fastFalling; }
     /** Velocidade vertical lógica (m/s; negativa = caindo). */
     get vy() { return this._vy; }
@@ -457,6 +466,14 @@ export class PlayerController {
             animState = (this._jumped && !this._fastFalling)
                 ? AnimState.JUMPING : AnimState.FALLING;
         }
+        // Tobogã: senta ao entrar no Esôfago e levanta ao sair,
+        // em ~0,45 s, cruzando no ar/deslizando/trocando de faixa
+        // sem tocar em física nem hitbox.
+        const tobogganTarget = this.gm.biome === 'esofago' ? 1 : 0;
+        const tobogganStep = dt / 0.45;
+        this._toboggan = tobogganTarget > this._toboggan
+            ? Math.min(tobogganTarget, this._toboggan + tobogganStep)
+            : Math.max(tobogganTarget, this._toboggan - tobogganStep);
         // Inclinação do corpo ao trocar de faixa (contínua).
         const lean = THREE.MathUtils.clamp((this._targetX - this._laneX) * 0.16, -0.34, 0.34);
         this.animator.setState(animState, { slideTotal: SLIDE_TIME });
@@ -464,15 +481,25 @@ export class PlayerController {
             vy: this._vy, airTime: this._airTime,
             landTimer: this._landTimer, speed, lean,
             slideP: this._sliding ? 1 - this._slideTimer / SLIDE_TIME : 0,
+            toboggan: this._toboggan, tobogganPhase: z,
         });
 
         // Poeirinha de passo: evento a cada ~1/6 do ciclo de
-        // corrida, só com o pé no chão (efeito visual).
+        // corrida, só com o pé no chão (efeito visual). Sentado
+        // no tobogã não há passo: vira spray de muco por
+        // distância percorrida (a cada ~2,2 m no chão).
         this._stepPhase += speed * dt * 1.6;
         const stepIdx = Math.floor(this._stepPhase / 1.2);
         if (stepIdx !== this._lastStepIdx) {
             this._lastStepIdx = stepIdx;
-            if (this._onGround && !this._sliding) this._emit('step', null);
+            if (this._onGround && !this._sliding && this._toboggan < 0.5) {
+                this._emit('step', null);
+            }
+        }
+        if (this._toboggan > 0.5 && this._onGround
+            && z - this._tobogganSprayZ >= 2.2) {
+            this._tobogganSprayZ = z;
+            this._emit('tobogganSpray', null);
         }
         // Squash & stretch é do animador procedural (pose contínua);
         // o timer antigo só marca a janela, sem escalar o grupo.
@@ -497,7 +524,9 @@ export class PlayerController {
             const sc = Math.max(0.45, 1 - h * 0.28);
             this._shadow.position.set(
                 this.mesh.position.x, groundY + shadowBase, z);
-            this._shadow.scale.set(sc, sc * 0.55, 1);
+            // Sentado no tobogã a base é mais larga: sombra idem.
+            this._shadow.scale.set(
+                sc * (1 + this._toboggan * 0.35), sc * 0.55, 1);
             this._shadow.material.opacity = Math.max(0.12, 0.35 - h * 0.13);
         }
 
@@ -547,6 +576,8 @@ export class PlayerController {
         this._sliding = false;
         this._slideTimer = 0;
         this._fastFalling = false;
+        this._toboggan = 0;
+        this._tobogganSprayZ = 0;
         this._stepPhase = 0;
         this._groundHeight = 0.6;
         this._supportId = -1;
@@ -599,6 +630,9 @@ export class PlayerController {
         this._sliding = false;
         this._slideTimer = 0;
         this._fastFalling = false;
+        // Renascendo no Esôfago já volta sentado no tobogã.
+        this._toboggan = this.gm.biome === 'esofago' ? 1 : 0;
+        this._tobogganSprayZ = z;
         this._jumped = false;
         this._airTime = 0;
         this._squashTimer = 0.18;

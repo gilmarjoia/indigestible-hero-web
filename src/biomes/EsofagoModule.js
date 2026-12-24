@@ -39,6 +39,7 @@ const DROP_COUNT = 16;
 const FOOD_COUNT = 22;
 const WALL_FOLD_COUNT = 26;
 const STREAK_COUNT = 36;
+const SLIDE_STREAK_COUNT = 30; // filetes de muco no chão (tobogã)
 const TAU = Math.PI * 2;
 
 const clamp01 = v => Math.min(1, Math.max(0, v));
@@ -80,6 +81,7 @@ export class EsofagoModule {
         this._buildFood();
         this._buildWallFolds();
         this._buildStreaks();
+        this._buildSlideStreaks();
     }
 
     // ─── Túnel muscular: geometria do mundo ao longo do traçado ──
@@ -581,6 +583,58 @@ export class EsofagoModule {
         this.streaks.instanceMatrix.needsUpdate = true;
     }
 
+    // ─── Filetes de muco no chão (tobogã) ──────────────────────
+    // Brilhos alongados de muco sobre a pista, geometria do
+    // mundo reciclada em espaçamento irregular: passam pelo
+    // jogador reforçando a descida escorregando. Rosa pálido e
+    // translúcido, sem cor de aviso (laranja/azul são dos
+    // alimentos por trás) e sem fechar faixa nenhuma — decoração
+    // rente ao chão, nunca obstáculo.
+    _buildSlideStreaks() {
+        this.slideStreaks = new THREE.InstancedMesh(
+            new THREE.CircleGeometry(0.5, 14),
+            new THREE.MeshBasicMaterial({
+                color: 0xF6C6DA, transparent: true, opacity: 0.30,
+                depthWrite: false, fog: false,
+            }),
+            SLIDE_STREAK_COUNT,
+        );
+        this.slideStreaks.name = 'esofago-toboggan-mucus-streaks';
+        this.slideStreaks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.slideStreaks.frustumCulled = false;
+        this._slideStreakData = [];
+        let acc = 0;
+        for (let i = 0; i < SLIDE_STREAK_COUNT; i++) {
+            this._slideStreakData.push({
+                offset: acc,
+                x: (hash(i * 14.3) - 0.5) * 5.6,
+                len: 2.2 + hash(i * 6.1) * 3.4,
+                wid: 0.16 + hash(i * 8.7) * 0.22,
+            });
+            acc += 3.8 + hash(i * 10.9) * 4.6;
+        }
+        this._slideStreakSpan = acc;
+        this.group.add(this.slideStreaks);
+    }
+
+    _updateSlideStreaks(playerZ) {
+        const dummy = this._dummy;
+        for (let i = 0; i < this._slideStreakData.length; i++) {
+            const d = this._slideStreakData[i];
+            const z = playerZ - 6 + wrap(d.offset - playerZ, this._slideStreakSpan);
+            dummy.position.set(
+                trackCenterX(z) + d.x,
+                trackElevationY(z) + trackProfileY(d.x) + 0.07,
+                z,
+            );
+            dummy.rotation.set(-Math.PI / 2, 0, trackHeading(z));
+            dummy.scale.set(d.wid, d.len, 1);
+            dummy.updateMatrix();
+            this.slideStreaks.setMatrixAt(i, dummy.matrix);
+        }
+        this.slideStreaks.instanceMatrix.needsUpdate = true;
+    }
+
     // ─── Ciclo de contração ────────────────────────────────────
     // Fase ancorada na distância percorrida: a cada ~64 m o túnel
     // aperta e solta; warning sobe na aproximação do pico.
@@ -623,6 +677,7 @@ export class EsofagoModule {
         this._updateFood(playerZ);
         this._updateWallFolds(playerZ);
         this._updateStreaks(playerZ);
+        this._updateSlideStreaks(playerZ);
     }
 
     getStats() {
@@ -631,7 +686,8 @@ export class EsofagoModule {
         return {
             meshes,
             layers: ['muscularTunnel', 'muscularTrack', 'deepOpening',
-                'mucusDrops', 'foodParticles', 'wallFolds', 'mucusStreaks'],
+                'mucusDrops', 'foodParticles', 'wallFolds', 'mucusStreaks',
+                'tobogganMucusStreaks'],
             tunnelTexOffset: [this._tunnelTex.offset.x, this._tunnelTex.offset.y],
             trackTexOffset: [this._trackTex.offset.x, this._trackTex.offset.y],
             drops: this._dropData.length,
