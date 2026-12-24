@@ -563,6 +563,33 @@ export class ChunkManager {
         return list;
     }
 
+    /**
+     * Obstáculos fixos ativos em coordenadas de pista — leitura
+     * para o planejamento justo dos alimentos por trás
+     * (IncomingFood): o evento só nasce se houver faixa segura
+     * livre de obstáculo fixo ao redor do cruzamento. Obstáculos
+     * removidos pela janela de segurança não contam (não colidem).
+     * knownUntilZ é até onde os chunks já nasceram: além disso o
+     * futuro ainda não é conhecido e nada é planejado lá.
+     */
+    obstacleSnapshot() {
+        const obstacles = [];
+        this._obstaclePools.forEach(pool => {
+            pool.forEachActive(obs => {
+                if (obs._safeCleared) return;
+                const z = obs.aabb.z;
+                const laneX = obs.aabb.x - trackCenterX(z);
+                const laneIdx = Math.min(2, Math.max(0,
+                    Math.round((laneX + 2) / 2)));
+                obstacles.push({
+                    type: obs._chunkType, variant: obs.variant,
+                    laneIdx, laneX, z,
+                });
+            });
+        });
+        return { obstacles, knownUntilZ: this._tailZ };
+    }
+
     _laneX(lane) {
         const LANES = [-2, 0, 2];
         return LANES[Math.min(2, Math.max(0, lane))] ?? 0;

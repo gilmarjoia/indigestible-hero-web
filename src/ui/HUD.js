@@ -297,6 +297,22 @@ export class HUD {
         }, 1400);
     }
 
+    /**
+     * Dica curta de mecânica (ex.: primeira vez que um alimento
+     * vem por trás): reusa a faixa de dica da fase, um anúncio
+     * por vez, congelando na pausa como os outros timers.
+     */
+    showHint(text, ms = 3200) {
+        if (!this._phaseDesc || !text) return;
+        this._cancel('desc');
+        this._cancel('descDelay');
+        this._phaseDesc.textContent = text;
+        this._phaseDesc.classList.remove('hidden');
+        this._schedule('desc', () => {
+            this._phaseDesc.classList.add('hidden');
+        }, ms);
+    }
+
     show() {
         this._hud.classList.remove('hidden');
         this._lastCoins = this.gm.vars.coinsCollected;

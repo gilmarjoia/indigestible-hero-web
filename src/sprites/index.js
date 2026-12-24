@@ -21,6 +21,7 @@ import { ESOFAGO_SCENE_MAPS, ESOFAGO_SCENE_REPEAT } from './esofagoScene.js';
 import { ESTOMAGO_SCENE_MAPS, ESTOMAGO_SCENE_REPEAT } from './estomagoScene.js';
 import { DELGADO_SCENE_MAPS, DELGADO_SCENE_REPEAT } from './delgadoScene.js';
 import { POWERUP_MAPS } from './powerups.js';
+import { INCOMING_FOOD_MAPS } from './incomingFood.js';
 
 // O personagem não é mais sprite pixel: virou modelo 3D procedural
 // (src/player/CornModel3D.js, pedido do usuário 2026-12-19). Os
@@ -188,6 +189,18 @@ export function getPowerUpTexture(name) {
 }
 
 export { POWERUP_MAPS };
+
+// ─── Alimentos que vêm por trás (2026-12-24) ────────────────
+const _incomingFoodTexCache = new Map();
+
+/** Textura de um alimento vindo por trás (cache por variante). */
+export function getIncomingFoodTexture(name) {
+    if (!_incomingFoodTexCache.has(name)) {
+        _incomingFoodTexCache.set(
+            name, _textureFromMap(INCOMING_FOOD_MAPS[name]));
+    }
+    return _incomingFoodTexCache.get(name);
+}
 
 // ─── Sprites THREE ──────────────────────────────────────────
 

@@ -16,6 +16,7 @@ import { AudioManager } from './audio/AudioManager.js';
 import { Effects } from './effects/Effects.js';
 import { PowerUpManager } from './powerups/PowerUpManager.js';
 import { PowerUpVisuals } from './powerups/PowerUpVisuals.js';
+import { IncomingFood } from './events/IncomingFood.js';
 import { GAME_CONFIG } from './config/GameConfig.js';
 import { getSettings, updateSettings, onSettingsChange, resolveGraphics }
     from './settings.js';
@@ -211,6 +212,26 @@ async function init() {
     const go = new GameOverScreen(gm);
     const pauseOverlay = document.getElementById('pause-overlay');
 
+    // Alimentos que vêm por trás (2026-12-24): evento da Boca e
+    // do Esôfago com aviso de faixa; golpe pelo mesmo caminho
+    // dos obstáculos fixos (invencibilidade/pipoca absorvem,
+    // Segunda Vida salva). Dica ensinando na primeira vez.
+    const incomingFood = new IncomingFood(scn.scene, gm, effects);
+    incomingFood.obstacleProvider = () => chunks.obstacleSnapshot();
+    incomingFood.onWarning = (kind, first) => {
+        audio.playSFX(kind === 'solid'
+            ? 'incomingWarnSolid' : 'incomingWarnLiquid');
+        if (first) {
+            hud.showHint(t(kind === 'solid'
+                ? 'event.incomingSolid' : 'event.incomingLiquid'));
+        }
+    };
+    incomingFood.onPass = (kind) => {
+        audio.playSFX(kind === 'solid'
+            ? 'incomingPassSolid' : 'incomingPassLiquid');
+    };
+    incomingFood.onHit = () => handleFatalHit('obstacle');
+
     // 5. Wiring Logic
     gm.on('stateChange', (state, prevState) => {
         if (state === GameState.PLAYING && prevState === GameState.PAUSED) {
@@ -237,6 +258,7 @@ async function init() {
             // aqui (o mesh é montado no init, antes da escolha no menu).
             player.reset();
             player.applySkin();
+            incomingFood.startRun();
             powerups.reset();
             puVisuals.reset();
             chunks.start(player.position.z);
@@ -252,12 +274,14 @@ async function init() {
             hud.setPaused(true);
             audio.pauseBGM();
         } else if (state === GameState.DEAD) {
+            incomingFood.cancel();
             pauseOverlay.classList.add('hidden');
             audio.playSFX('death');
             audio.stopAll();
             player.playDeathAnimation('squish');
         } else if (state === GameState.WON) {
             // Vitória: sem animação de morte — o milho escapou.
+            incomingFood.cancel();
             pauseOverlay.classList.add('hidden');
             audio.stopAll();
             audio.playSFX('win');
@@ -310,6 +334,7 @@ async function init() {
 
     gm.on('biomeChange', ({ biome, prevBiome }) => {
         scn.setBiome(biome, player.position.z);
+        incomingFood.onBiomeChange(biome, player.position.z);
         preparedForBiome = null;
         if (prevBiome) {
             // Janela de segurança a partir da fronteira real e
@@ -428,6 +453,9 @@ async function init() {
             obstacleContext.playerZ = player.position.z;
             obstacleContext.squeeze = scn.esofagoModule.squeezeState;
             chunks.update(player.position.z, player, obstacleContext);
+            if (gm.state === GameState.PLAYING) {
+                incomingFood.update(dt, player);
+            }
             hud.tick();
             // Efeitos atualizam também fora do PLAYING (a explosão
             // de estrelas da morte precisa terminar de tocar); no
@@ -447,7 +475,7 @@ async function init() {
     loop.start();
 
     // Debug access
-    window.game = { gm, player, chunks, rend, scn, effects, powerups, puVisuals, audio, menu,
+    window.game = { gm, player, chunks, rend, scn, effects, powerups, puVisuals, audio, menu, incomingFood,
         hud, options: { getSettings, updateSettings, t } };
 }
 

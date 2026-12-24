@@ -286,6 +286,25 @@ export const GAME_CONFIG = {
         },
     },
 
+    // ALIMENTOS POR TRÁS (2026-12-24, ideia do Gilmar): a pessoa
+    // continua comendo e, de vez em quando, um sólido ou um gole
+    // vem por trás do grão na Boca e no Esôfago, com aviso de
+    // faixa antes. Frequência contida: primeiro aviso aos ~78 m,
+    // depois um evento a cada ~100–175 m conforme o DDA (tier
+    // maior = intervalo menor, nunca spam). Ver
+    // src/events/IncomingFood.js para justiça e números.
+    incomingFood: {
+        biomes: ['boca', 'esofago'],
+        firstWarningZ: 78,
+        baseGapMeters: 150,
+        gapPerTierMeters: 10,
+        gapJitterMeters: 35,
+        warningSeconds: 1.8,
+        relativeSpeed: 6, // m/s mais rápido que o grão
+        startBehindMeters: 3.4,
+        solidChance: 0.6,
+    },
+
     monetization: {
         // Tudo desligado de propósito: a monetização será ligada na
         // próxima etapa (anúncios recompensados, remover anúncios, loja).

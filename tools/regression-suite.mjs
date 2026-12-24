@@ -82,6 +82,10 @@ const { OBSTACLES, OBSTACLE_PALETTE } = await import('../src/sprites/obstacles.j
 const { BOCA_SCENE_MAPS } = await import('../src/sprites/bocaScene.js');
 const { ESOFAGO_SCENE_MAPS } = await import('../src/sprites/esofagoScene.js');
 const { ESTOMAGO_SCENE_MAPS } = await import('../src/sprites/estomagoScene.js');
+const { IncomingFood, INCOMING, isCrossingFair, incomingReaction } =
+    await import('../src/events/IncomingFood.js');
+const { INCOMING_FOOD_MAPS } =
+    await import('../src/sprites/incomingFood.js');
 
 // ─── Infraestrutura da suíte ───────────────────────────────────
 const fmt = (n, d = 2) => Number(n).toFixed(d).replace('.', ',');
@@ -952,6 +956,244 @@ async function checkOptions() {
     };
 }
 
+// ─── 11. Alimentos que vêm por trás ────────────────────────────
+// Ideia do Gilmar (2026-12-24): sólido/líquido vindo por trás na
+// Boca e no Esôfago, com aviso de faixa. A suíte executa a ação
+// certa e a errada em reta/curva/morro, velocidades das fases
+// (incl. Avanço Rápido no Esôfago) e 20/30/60/120 FPS, enumera
+// o planejamento justo contra os chunks reais e confere que o
+// desenho é a colisão. Som ouvido e sensação são do aparelho.
+function checkIncomingFood() {
+    const details = [];
+    let pass = true;
+    const incoming = new IncomingFood(scene, gm, null);
+    incoming.obstacleProvider = () => ({ obstacles: [], knownUntilZ: Infinity });
+
+    function runEvent({ kind, lanes, variant, speed, fps, action, startZ }) {
+        gm.startGame();
+        player.groundProvider = null;
+        player.mesh.position.z = startZ;
+        let hit = false, warned = false, clearAt = null, minJumpMargin = Infinity;
+        incoming.onWarning = () => { warned = true; };
+        incoming.onHit = () => { hit = true; return false; };
+        incoming.onPass = () => {};
+        incoming.startRun();
+        incoming.forceNext({ kind, lanes, variant }, startZ);
+        const safeLane = [0, 1, 2].find(l => !lanes.includes(l));
+        const dt = 1 / fps;
+        let t = 0, acted = false;
+        while (t < 6) {
+            gm.vars.peristaticSpeed = speed;
+            gm.vars.speedMultiplier = 1;
+            const snap = incoming.snapshot;
+            if (action === 'dodge' && !acted && t >= 0.3) {
+                while (player.laneIdx !== safeLane) {
+                    player._shiftLane(safeLane > player.laneIdx ? -1 : 1);
+                }
+                acted = true;
+            } else if (action === 'jump' && !acted
+                && snap.phase === 'approach') {
+                player._jump();
+                acted = true;
+            } else if (action === 'slide' && snap.phase === 'approach') {
+                player._startSlide();
+            }
+            player.update(dt);
+            incoming.update(dt, player);
+            t += dt;
+            const after = incoming.snapshot;
+            if (clearAt === null && warned
+                && lanes.every(l => Math.abs(player.laneX - [-2, 0, 2][l])
+                    > INCOMING.laneHalfWidth + 0.4)) {
+                clearAt = t;
+            }
+            if (kind === 'liquid' && after.phase === 'approach'
+                && Math.abs(after.rel) < 0.4 + INCOMING.depthHalf) {
+                minJumpMargin = Math.min(minJumpMargin,
+                    (player.heightY - 0.5) - INCOMING.liquidTop);
+            }
+            if (hit) break;
+            if (after.phase === 'idle' && warned) break;
+        }
+        return { hit, warned, clearAt, minJumpMargin };
+    }
+
+    const correctCases = [
+        ['sólido 1 faixa desviando', 'solid', [1], 'meat', 'dodge'],
+        ['sólido 2 faixas desviando', 'solid', [0, 1], 'broccoli', 'dodge'],
+        ['líquido 1 faixa pulando', 'liquid', [1], 'juice', 'jump'],
+        ['líquido 1 faixa desviando', 'liquid', [1], 'water', 'dodge'],
+        ['líquido 2 faixas pulando', 'liquid', [1, 2], 'soda', 'jump'],
+    ];
+    // Boca 8–10,33; Esôfago 10,33–13,83; boost no Esôfago 18,67.
+    const speeds = [8, 10.33, 13.83, 18.67];
+    for (const [label, kind, lanes, variant, action] of correctCases) {
+        let runs = 0, deaths = 0, maxClear = 0, minMargin = Infinity;
+        for (const terrain of TERRAIN) {
+            for (const speed of speeds) {
+                for (const fps of FPS_LIST) {
+                    const r = runEvent({
+                        kind, lanes, variant, speed, fps, action,
+                        startZ: terrain.z,
+                    });
+                    runs++;
+                    if (r.hit || !r.warned) deaths++;
+                    if (r.clearAt !== null) maxClear = Math.max(maxClear, r.clearAt);
+                    minMargin = Math.min(minMargin, r.minJumpMargin);
+                }
+            }
+        }
+        const ok = deaths === 0;
+        pass &&= ok;
+        details.push(`${label}: ${runs - deaths}/${runs} passaram `
+            + `(reta/curva/subida/descida, 8–18,67 m/s, 20–120 FPS`
+            + `${action === 'dodge' ? `, faixa livre em até ${fmt(maxClear)} s do aviso` : ''}`
+            + `${kind === 'liquid' && action === 'jump' ? `, folga do pulo ${fmt(minMargin)} m` : ''})`);
+    }
+
+    const wrongCases = [
+        ['sólido em pé', 'solid', [1], 'meat', 'stand'],
+        ['sólido pulando', 'solid', [1], 'bolus', 'jump'],
+        ['sólido deslizando', 'solid', [1], 'broccoli', 'slide'],
+        ['líquido em pé', 'liquid', [1], 'juice', 'stand'],
+        ['líquido deslizando', 'liquid', [1], 'soda', 'slide'],
+    ];
+    for (const [label, kind, lanes, variant, action] of wrongCases) {
+        let runs = 0, survivals = 0;
+        for (const terrain of TERRAIN) {
+            for (const speed of speeds) {
+                const r = runEvent({
+                    kind, lanes, variant, speed, fps: 60, action,
+                    startZ: terrain.z,
+                });
+                runs++;
+                if (!r.hit) survivals++;
+            }
+        }
+        const ok = survivals === 0;
+        pass &&= ok;
+        details.push(`${label}: ${runs - survivals}/${runs} morreram como desenhado`);
+    }
+
+    // Reação: aviso + aproximação, igual em qualquer velocidade.
+    const reaction = incomingReaction(13.83);
+    const reactionOk = Math.abs(reaction.reactionSeconds - 2.367) < 0.01;
+    pass &&= reactionOk;
+    details.push(`reação: aviso ${fmt(reaction.warningSeconds)} s + aproximação `
+        + `${fmt(reaction.approachSeconds)} s = ${fmt(reaction.reactionSeconds)} s `
+        + `do aviso ao cruzamento (${fmt(reaction.totalDistance, 1)} m a 13,83 m/s)`);
+
+    // Desenho = colisão em todas as variantes.
+    let maxInvisible = 0;
+    for (const [variant, def] of Object.entries(INCOMING_FOOD_MAPS)) {
+        const groundY = 100;
+        const drawn = drawnBounds(def, {
+            position: { y: groundY + def.spriteH / 2 },
+            center: { y: 0.5 },
+            scale: { x: def.spriteW, y: def.spriteH },
+        }, groundY);
+        maxInvisible = Math.max(maxInvisible,
+            def.spriteH - drawn.top,
+            drawn.bottom - 0,
+            INCOMING.laneHalfWidth - drawn.halfW);
+    }
+    const visualOk = maxInvisible <= 0.02;
+    pass &&= visualOk;
+    details.push(`desenho = colisão nas 6 variantes: colisão invisível `
+        + `máxima ${fmt(Math.max(0, maxInvisible), 3)} m`);
+
+    // Justiça enumerada contra os chunks reais da Boca/Esôfago:
+    // nenhum cruzamento justo fecha as 3 faixas nem a saída, e o
+    // adiamento do aviso encontra cruzamento justo quase sempre
+    // (quando não encontra, o evento espera — nunca força).
+    const sequence = [];
+    let offset = 0;
+    for (let rep = 0; rep < 3; rep++) {
+        for (const biome of ['boca', 'esofago']) {
+            const files = readdirSync(join(ROOT, 'public/chunks'))
+                .filter(f => f.startsWith(`${biome}_`)).sort();
+            for (const file of files) {
+                const data = JSON.parse(readFileSync(
+                    join(ROOT, 'public/chunks', file), 'utf8'));
+                for (const o of data.obstacles || []) {
+                    sequence.push({ laneIdx: o.lane, z: offset + o.z });
+                }
+                offset += data.length;
+            }
+        }
+    }
+    let starts = 0, planned = 0, unfair = 0;
+    for (let startZ = 40; startZ < offset - 80; startZ += 10) {
+        starts++;
+        let found = false;
+        for (let delay = 0; delay <= 48; delay += 4) {
+            const crossZ = startZ + delay
+                + incomingReaction(12).totalDistance;
+            for (const lanes of [[0], [1], [2], [0, 1], [1, 2]]) {
+                if (isCrossingFair({
+                    crossZ, lanes, obstacles: sequence,
+                    knownUntilZ: offset,
+                })) {
+                    found = true;
+                    const safe = [0, 1, 2].filter(l => !lanes.includes(l));
+                    if (!safe.length) unfair++;
+                }
+            }
+            if (found) break;
+        }
+        if (found) planned++;
+    }
+    const neverThree = !isCrossingFair({
+        crossZ: 100, lanes: [0, 1, 2], obstacles: [],
+    });
+    const closingRejected = !isCrossingFair({
+        crossZ: 100, lanes: [0, 1],
+        obstacles: [{ laneIdx: 2, z: 106 }],
+    }) && !isCrossingFair({
+        crossZ: 100, lanes: [1],
+        obstacles: [{ laneIdx: 0, z: 102 }],
+    });
+    const fairnessOk = unfair === 0 && neverThree && closingRejected
+        && planned / starts >= 0.9;
+    pass &&= fairnessOk;
+    details.push(`justiça enumerada: ${planned}/${starts} inícios acham cruzamento `
+        + `justo adiando até 48 m nos chunks reais; 3 faixas nunca, `
+        + `saída fechada e decisão simultânea rejeitadas`);
+
+    // Power-ups absorvem pelo mesmo caminho dos obstáculos fixos.
+    const pu = new PowerUpManager();
+    let absorbedRuns = 0;
+    for (const id of ['invincibility', 'popcornArmor', 'extraLife']) {
+        pu.reset();
+        pu.activate(id);
+        gm.startGame();
+        player.groundProvider = null;
+        player.mesh.position.z = TERRAIN[0].z;
+        let absorbed = null;
+        incoming.onWarning = () => {};
+        incoming.onHit = () => {
+            absorbed = pu.tryAbsorbHit('obstacle');
+            return absorbed !== null;
+        };
+        incoming.startRun();
+        incoming.forceNext(
+            { kind: 'solid', lanes: [1], variant: 'meat' }, TERRAIN[0].z);
+        for (let i = 0; i < 60 * 5; i++) {
+            gm.vars.peristaticSpeed = 10;
+            player.update(1 / 60);
+            incoming.update(1 / 60, player);
+            if (absorbed) break;
+        }
+        if (absorbed) absorbedRuns++;
+    }
+    const puOk = absorbedRuns === 3;
+    pass &&= puOk;
+    details.push(`power-ups: invencibilidade, pipoca e Segunda Vida `
+        + `absorvem o alimento (${absorbedRuns}/3)`);
+    incoming.cancel();
+    return { pass, details };
+}
+
 // ─── Registro e execução ───────────────────────────────────────
 // Para adicionar uma checagem: função check<Nome>() acima +
 // uma linha aqui. Bug novo achado jogando entra nesta lista.
@@ -966,6 +1208,7 @@ const CHECKS = [
     ['Transição entre fases sem surpresa', checkTransition],
     ['Power-ups básicos', checkPowerUps],
     ['Opções (gráficos, sons, idioma)', checkOptions],
+    ['Alimentos por trás (aviso, desvio, pulo, justiça)', checkIncomingFood],
 ];
 
 console.log('Suíte de regressão — Indigestible Hero');

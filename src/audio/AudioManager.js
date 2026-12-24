@@ -960,6 +960,48 @@ export class AudioManager {
                     gain: 0.06, filterType: 'bandpass', freq: 1400, q: 0.8,
                 });
                 break;
+            // ─── Alimentos que vêm por trás ───
+            case 'incomingWarnSolid': // mastigada de aviso (sólido)
+                this._noise(now, 0.1, {
+                    gain: 0.22, filterType: 'bandpass', freq: 1700, q: 0.8,
+                });
+                this._noise(now + 0.22, 0.12, {
+                    gain: 0.2, filterType: 'bandpass', freq: 1250, q: 0.7,
+                });
+                this._noise(now + 0.48, 0.14, {
+                    gain: 0.18, filterType: 'bandpass', freq: 950, q: 0.7,
+                });
+                this._tone(150, now + 0.48, 0.16, {
+                    type: 'sine', gain: 0.14, slideTo: 80, filterFreq: 700,
+                });
+                break;
+            case 'incomingWarnLiquid': // gole de aviso (líquido)
+                this._tone(520, now, 0.28, {
+                    type: 'sine', gain: 0.2, slideTo: 180, filterFreq: 1300,
+                });
+                this._tone(640, now + 0.34, 0.32, {
+                    type: 'sine', gain: 0.18, slideTo: 210, filterFreq: 1300,
+                });
+                this._noise(now + 0.34, 0.2, {
+                    gain: 0.05, filterType: 'lowpass', freq: 1200,
+                });
+                break;
+            case 'incomingPassSolid': // sólido ultrapassando rolando
+                this._noise(now, 0.42, {
+                    gain: 0.13, filterType: 'bandpass', freq: 800, q: 0.7,
+                });
+                this._tone(110, now, 0.3, {
+                    type: 'sine', gain: 0.16, slideTo: 65, filterFreq: 600,
+                });
+                break;
+            case 'incomingPassLiquid': // gole ultrapassando com respingo
+                this._noise(now, 0.4, {
+                    gain: 0.12, filterType: 'bandpass', freq: 1500, q: 0.7,
+                });
+                this._tone(700, now, 0.3, {
+                    type: 'sine', gain: 0.12, slideTo: 260, filterFreq: 1600,
+                });
+                break;
             case 'transition': // whoosh + gulp entrando na boca
                 this._noise(now, 0.55, {
                     gain: 0.13, filterType: 'bandpass', freq: 900, q: 0.8,
