@@ -529,6 +529,8 @@ export class IncomingFood {
                 ? Math.sin(this._rel * 1.6) * 0.06 : 0;
             sprite.material.opacity = 0.92;
             shadow.position.set(x, groundY + 0.06, foodZ);
+            shadow.rotation.x = -Math.PI / 2
+                - Math.atan(trackSlopeY(foodZ));
             shadow.scale.set(entry, entry * 0.55, 1);
             shadow.material.opacity = 0.34 * entry;
             aabb.x = x;

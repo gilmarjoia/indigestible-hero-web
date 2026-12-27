@@ -438,15 +438,18 @@ export class Effects {
         this.dust(pos, 4, 0.8);
     }
 
-    /** Tobogã do Esôfago: spray de muco rosa para trás/lados. */
+    /** Tobogã do Esôfago: spray de muco rosa para trás/lados.
+     *  Na descida íngreme (2026-12-27) o spray é mais denso e
+     *  voa mais para trás/morro acima — leitura de velocidade
+     *  sem mexer na velocidade real. */
     tobogganSpray(pos) {
-        for (let k = 0; k < this._n(5); k++) {
+        for (let k = 0; k < this._n(7); k++) {
             const side = k % 2 === 0 ? -1 : 1;
             this._spawn('dropPink', pos, {
-                life: 0.42, size: 0.20 + (k % 3) * 0.04, grow: -0.2,
-                dx: side * (0.28 + (k % 3) * 0.10), dy: -0.42,
-                vx: side * (0.7 + (k % 3) * 0.35), vz: -2.0,
-                vy: 0.55, grav: 5, fadePow: 0.8,
+                life: 0.46, size: 0.20 + (k % 3) * 0.05, grow: -0.2,
+                dx: side * (0.28 + (k % 3) * 0.12), dy: -0.42,
+                vx: side * (0.8 + (k % 3) * 0.4), vz: -3.1,
+                vy: 0.75, grav: 5, fadePow: 0.8,
             });
         }
     }

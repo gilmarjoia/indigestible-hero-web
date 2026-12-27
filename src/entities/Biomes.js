@@ -28,7 +28,7 @@
 import * as THREE from 'three';
 import { createToonMaterial } from '../rendering/ToonMaterial.js';
 import { getObstacleTexture, getObstacleDef, getBocaSceneTexture, getEsofagoSceneTexture, getEstomagoSceneTexture } from '../sprites/index.js';
-import { trackCenterX } from '../world/TrackPath.js';
+import { trackCenterX, trackSlopeY } from '../world/TrackPath.js';
 
 // ─── Geometry cache (só para o molar 3D da decoração) ────────
 const _geoCache = {};
@@ -104,6 +104,14 @@ function _makeSprite(type) {
 // plano da câmera vira cortina gigante. Só visual; AABB intacto.
 function _cameraFade(dist) {
     return Math.max(0, Math.min(1, (dist + 3.2) / 2.6));
+}
+
+// Sombras/corredores deitados NA inclinação da pista: na descida
+// íngreme do Esôfago (-0,44 m/m) a sombra horizontal afundava
+// metade no chão e flutuava a outra — o aviso sumia justamente
+// onde ele precisa ser lido. Só visual; AABB intacto.
+function _floorPitch(z) {
+    return -Math.PI / 2 - Math.atan(trackSlopeY(z));
 }
 
 // ─── Obstacle types (sprites) ───────────────────────────────
@@ -291,6 +299,8 @@ class ToothObstacle {
             // central = corredor de passagem. A onda usa sombra
             // LARGA e quente: avisos opostos, sem confundir.
             this._shadow.position.set(this._baseX, this._groundY + 0.05, this.mesh.position.z);
+            this._shadow.rotation.x = _floorPitch(this.mesh.position.z);
+            this._gapLight.rotation.x = _floorPitch(this.mesh.position.z);
             this._shadow.scale.set(0.38 + warn * 0.26, 0.62 + warn * 0.52, 1);
             this._shadow.material.opacity = (0.16 + warn * 0.38) * opacity;
             this._gapLight.position.set(this._baseX, this._groundY + 0.07, this.mesh.position.z);
@@ -458,6 +468,7 @@ class MuscleWaveObstacle {
             // Sombra LARGA e quente no chão (oposta à faixa clara
             // estreita da dobra): barreira no chão = pular.
             this._shadow.position.set(this._baseX, this._groundY + 0.05, this.mesh.position.z);
+            this._shadow.rotation.x = _floorPitch(this.mesh.position.z);
             this._shadow.scale.set(1.7 + warn * 1.7, 0.60 + warn * 0.55, 1);
             this._shadow.material.color.setHex(0x4A1503);
             const fade = _cameraFade(dist);
@@ -950,6 +961,7 @@ class WallObstacle {
             // escura larga — sem crista clara nem faixa de passagem.
             this.mesh.scale.set(2.2 * (1 + warn * 0.10), 2.9, 1);
             this._shadow.position.set(this._baseX, this._groundY + 0.05, this.mesh.position.z);
+            this._shadow.rotation.x = _floorPitch(this.mesh.position.z);
             this._shadow.scale.set(1.15 + warn * 0.85, 0.75 + warn * 0.55, 1);
             const fade = _cameraFade(dist);
             this.mesh.material.opacity = fade;

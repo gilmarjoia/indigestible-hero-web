@@ -28,6 +28,7 @@ import { EstomagoModule } from '../biomes/EstomagoModule.js';
 import { DelgadoModule } from '../biomes/DelgadoModule.js';
 import {
     trackCenterX, trackElevationY, trackHeading, trackCurvature,
+    esofagoDescentAmount,
 } from '../world/TrackPath.js';
 
 const RING_COUNT = 12;
@@ -82,6 +83,8 @@ export class SceneManager {
         this.scene.add(this.camera);
         this._targetCamPos = new THREE.Vector3(0, 2.05, -5.75);
         this._bank = 0; // inclinação da câmera nas curvas (suavizada)
+        this._baseFov = this.camera.fov;
+        this._fovBoost = 0; // FOV extra da descida íngreme (suavizado)
 
         // ─── Luzes ───
         this.hemiLight = new THREE.HemisphereLight(0xff9e9e, 0x553333, 0.65);
@@ -547,7 +550,15 @@ export class SceneManager {
         // parcial (a câmera não gruda em cada troca de lane).
         const pz = playerPos.z;
         const laneOffset = playerPos.x - trackCenterX(pz);
-        const camZ = pz - 5.75;
+        // Descida íngreme do Esôfago (2026-12-27): 0 no plano,
+        // 1 no trecho sustentado de -0,44 m/m. A câmera sobe,
+        // recua um pouco e olha ladeira abaixo — é a altura +
+        // o olhar para baixo que fazem o chão à frente
+        // despencar no quadro e a foto parada ler "tobogã
+        // íngreme". FOV abre +7° p/ sensação de
+        // velocidade sem mexer na velocidade real.
+        const descent = esofagoDescentAmount(pz);
+        const camZ = pz - 5.75 - descent * 0.90;
         // A câmera acompanha o centro com atraso (ponto 10 m atrás):
         // é o atraso que faz a curva "varrer" a tela em vez de a
         // pista parecer sempre reta em frente ao jogador.
@@ -555,7 +566,7 @@ export class SceneManager {
         // Estômago: câmera mais alta para ler plataformas/ácido e
         // não ficar atrás da plataforma em primeiro plano. Na
         // transição o lift interpola (sem salto de câmera).
-        const camLift = this._biomeCamLift(pz);
+        const camLift = this._biomeCamLift(pz) + descent * 0.72;
         const desiredPos = new THREE.Vector3(
             centerHere - (centerHere - trackCenterX(pz - 8)) * 0.30
                 + laneOffset * 0.35,
@@ -575,12 +586,28 @@ trackElevationY(pz) + 2.05 + camLift
                 + laneOffset * 0.30,
             // Elevação do lookahead amortecida: olhar o topo do morro
             // inteiro jogava o grão para fora do quadro na subida.
+            // Na descida íngreme o olhar desce MAIS que a
+            // inclinação média (0,45 → 0,82): câmera alta
+            // olhando ladeira abaixo, o horizonte do chão cai
+            // no quadro e o túnel à frente fica abaixo do grão.
             trackElevationY(pz)
-                + (trackElevationY(lookZ) - trackElevationY(pz)) * 0.45 + 1.0
+                + (trackElevationY(lookZ) - trackElevationY(pz))
+                    * (0.45 + descent * 0.37) + 1.0
                 + this._biomeCamLift(pz) * 0.26,
             lookZ,
         );
         this.camera.lookAt(lookAt);
+
+        // FOV da descida: abre suave ao entrar no íngreme e
+        // fecha ao nivelar (nunca de repente, sem enjoar).
+        const targetBoost = descent * 7;
+        this._fovBoost += (targetBoost - this._fovBoost)
+            * Math.min(dt * 2.2, 1);
+        const fov = (this._baseFov ?? 60) + this._fovBoost;
+        if (Math.abs(fov - this.camera.fov) > 0.01) {
+            this.camera.fov = fov;
+            this.camera.updateProjectionMatrix();
+        }
 
         // Banking leve nas curvas, proporcional à curvatura e à
         // velocidade, suavizado para não enjoar.
@@ -1340,7 +1367,8 @@ trackElevationY(pz) + 2.05 + camLift
         const fov = THREE.MathUtils.radToDeg(
             2 * Math.atan(halfHorizontalTan / Math.max(0.3, aspect)),
         );
-        this.camera.fov = THREE.MathUtils.clamp(fov, 46, 72);
+        this._baseFov = THREE.MathUtils.clamp(fov, 46, 72);
+        this.camera.fov = this._baseFov + (this._fovBoost || 0);
         this.camera.updateProjectionMatrix();
         this.bocaModule?.handleResize?.(aspect, this.camera.fov);
     }

@@ -78,7 +78,9 @@ const { EstomagoModule, generateEstomagoLayout, estomagoLayoutStats } =
 const { ChunkManager } = await import('../src/pcg/ChunkManager.js');
 const { ChunkLoader } = await import('../src/pcg/ChunkLoader.js');
 const { PowerUpManager } = await import('../src/powerups/PowerUpManager.js');
-const { trackCenterX, trackElevationY, trackSlopeX, trackSlopeY } =
+const { trackCenterX, trackElevationY, trackSlopeX, trackSlopeY,
+    ESOFAGO_DESCENT, esofagoDescentSlope, esofagoDescentDrop,
+    esofagoDescentAmount } =
     await import('../src/world/TrackPath.js');
 const { OBSTACLES, OBSTACLE_PALETTE } = await import('../src/sprites/obstacles.js');
 const { BOCA_SCENE_MAPS } = await import('../src/sprites/bocaScene.js');
@@ -1549,6 +1551,277 @@ async function checkCoins() {
 }
 
 
+
+// ─── 14. Esôfago íngreme (descida de verdade) ──────────────────
+// Pedido do Gilmar (2026-12-27): "apesar de o milho escorregar
+// nele, ainda não parece uma descida, ele deve ser bem íngreme".
+// Diagnóstico: o perfil era só morro senoidal — metade da fase
+// era subida e o saldo era +0,56 m. A suíte prova o perfil novo
+// (queda sustentada, sem degrau, derivada coerente), a pose
+// acompanhando a inclinação, a ação certa/errada NO trecho
+// íngreme (incl. Avanço Rápido), alimento por trás na ladeira e
+// as travessias Boca→Esôfago→Estômago em cada estado. Velocidade
+// real e duração NÃO mudaram: espaçamentos e reação são os de
+// antes, conferidos em segundos abaixo.
+function checkSteepDescent() {
+    const details = [];
+    let pass = true;
+    const D = ESOFAGO_DESCENT;
+
+    // Perfil: inclinação sustentada, queda total, entrada/saída.
+    let slopeMin = Infinity, slopeMax = -Infinity;
+    for (let z = D.steepStartZ; z <= D.steepEndZ; z += 0.5) {
+        const sl = trackSlopeY(z);
+        slopeMin = Math.min(slopeMin, sl);
+        slopeMax = Math.max(slopeMax, sl);
+    }
+    const angleMin = Math.atan(-slopeMax) * 180 / Math.PI;
+    const angleMax = Math.atan(-slopeMin) * 180 / Math.PI;
+    const netEso = trackElevationY(546) - trackElevationY(183);
+    const profileOk = slopeMax <= -0.35 && slopeMin >= -0.55
+        && Math.abs(esofagoDescentDrop(D.endZ) - D.totalDrop) < 1e-9
+        && D.totalDrop > 120 && netEso < -120
+        && trackSlopeY(183) < -0.12
+        && esofagoDescentSlope(546) === 0
+        && esofagoDescentAmount(340) === 1
+        && esofagoDescentAmount(100) === 0
+        && esofagoDescentAmount(600) === 0;
+    pass &&= profileOk;
+    details.push(`perfil: trecho sustentado z ${D.steepStartZ}–${D.steepEndZ} `
+        + `inclinação ${fmt(slopeMin)} a ${fmt(slopeMax)} m/m `
+        + `(${fmt(angleMin, 1)}°–${fmt(angleMax, 1)}°, sempre descendo); `
+        + `queda total ${fmt(D.totalDrop, 1)} m, saldo da fase `
+        + `${fmt(netEso, 1)} m (antes +0,56 m); entrada z=183 a `
+        + `${fmt(trackSlopeY(183))} m/m, saída nivelada`);
+
+    // Sem degrau e derivada = elevação (visual e colisão leem a
+    // mesma função; um salto aqui seria morte por surpresa).
+    let maxStep = 0, maxDerivErr = 0;
+    for (let z = 0; z < 900; z += 0.37) {
+        maxStep = Math.max(maxStep,
+            Math.abs(trackElevationY(z + 0.1) - trackElevationY(z)));
+        const numeric = (trackElevationY(z + 0.01)
+            - trackElevationY(z - 0.01)) / 0.02;
+        maxDerivErr = Math.max(maxDerivErr,
+            Math.abs(numeric - trackSlopeY(z)));
+    }
+    const smoothOk = maxStep < 0.06 && maxDerivErr < 1e-4;
+    pass &&= smoothOk;
+    details.push(`continuidade: maior degrau em 0,1 m = `
+        + `${fmt(maxStep, 3)} m; derivada analítica × numérica `
+        + `erro máximo ${maxDerivErr.toExponential(1)}`);
+
+    // Pose acompanha a inclinação (reclina contra a descida).
+    const flat = computePose(AnimState.RUNNING, 1,
+        { speed: 12, runPhase: 2, toboggan: 1, tobogganPhase: 340,
+          tobogganSlope: 0 }, {});
+    const steepPose = computePose(AnimState.RUNNING, 1,
+        { speed: 12, runPhase: 2, toboggan: 1, tobogganPhase: 340,
+          tobogganSlope: trackSlopeY(340) }, {});
+    const poseOk = steepPose.rigPitch < flat.rigPitch - 0.15
+        && steepPose.armOutL > flat.armOutL
+        && steepPose.legSwingL < flat.legSwingL;
+    pass &&= poseOk;
+    details.push(`pose na ladeira (z=340, inclinação `
+        + `${fmt(trackSlopeY(340))} m/m): pitch ${fmt(flat.rigPitch)} → `
+        + `${fmt(steepPose.rigPitch)} rad, braços ${fmt(flat.armOutL)} → `
+        + `${fmt(steepPose.armOutL)}`);
+
+    // Ação certa/errada no trecho íngreme, velocidades da fase +
+    // Avanço Rápido (18,67 m/s), 20–120 FPS.
+    for (const [label, type, correct, wrong, jumpFactors] of [
+        ['deitar sob a ponta na ladeira', 'tooth', 'slide',
+            ['stand', 'jump'], [0.42]],
+        ['pulinho sobre a crista na ladeira', 'muscleWave', 'jump',
+            ['stand'], [0.34, 0.42, 0.50]],
+        ['desviar sentado da parede na ladeira', 'wall', 'dodge',
+            ['stand', 'jump', 'slide'], [0.42]],
+    ]) {
+        let runs = 0, deaths = 0, minMargin = Infinity;
+        let wrongRuns = 0, wrongSurvivals = 0;
+        for (const obsZ of [300, 380]) {
+            for (const speed of [10.33, 13.83, 18.67]) {
+                for (const fps of FPS_LIST) {
+                    for (const jumpFactor of jumpFactors) {
+                        const r = encounter({ type, biome: 'esofago',
+                            obsZ, speed, fps, action: correct, jumpFactor });
+                        runs++;
+                        if (r.hit) deaths++;
+                        minMargin = Math.min(minMargin, r.margin);
+                    }
+                }
+                for (const action of wrong) {
+                    const r = encounter({ type, biome: 'esofago',
+                        obsZ, speed, fps: 60, action });
+                    wrongRuns++;
+                    if (!r.hit) wrongSurvivals++;
+                }
+            }
+        }
+        const ok = deaths === 0 && wrongSurvivals === 0
+            && (correct === 'dodge' || minMargin > 0);
+        pass &&= ok;
+        details.push(`${label}: ${runs - deaths}/${runs} passaram `
+            + `(z=300/380, 10,33–18,67 m/s, 20–120 FPS`
+            + `${correct === 'dodge' ? '' : `, folga mínima ${fmt(minMargin)} m`}); `
+            + `ação errada ${wrongRuns - wrongSurvivals}/${wrongRuns} morreram`);
+    }
+
+    // Espaçamento/reação inalterados (velocidade real não mudou).
+    let minGap = Infinity;
+    for (const file of readdirSync(join(ROOT, 'public/chunks'))) {
+        if (!file.startsWith('esofago_')) continue;
+        const data = JSON.parse(
+            readFileSync(join(ROOT, 'public/chunks', file), 'utf8'));
+        const rows = [...new Set((data.obstacles || []).map(o => o.z))]
+            .sort((a, b) => a - b);
+        for (let i = 1; i < rows.length; i++) {
+            minGap = Math.min(minGap, rows[i] - rows[i - 1]);
+        }
+    }
+    const gapOk = minGap >= 8;
+    pass &&= gapOk;
+    details.push(`espaçamento: menor vão entre fileiras ${fmt(minGap, 0)} m `
+        + `= ${fmt(minGap / 13.83)} s de reação a 13,83 m/s `
+        + `(${fmt(minGap / 18.67)} s com Avanço Rápido) — igual a antes, `
+        + `a velocidade real não mudou`);
+
+    // Alimento por trás na ladeira (aviso e cruzamento idem).
+    const incoming = new IncomingFood(scene, gm, null);
+    incoming.obstacleProvider = () => ({ obstacles: [], knownUntilZ: Infinity });
+    let foodRuns = 0, foodDeaths = 0;
+    for (const [kind, lanes, variant, action] of [
+        ['solid', [1], 'meat', 'dodge'],
+        ['liquid', [1], 'juice', 'jump'],
+    ]) {
+        for (const speed of [10.33, 13.83, 18.67]) {
+            for (const fps of FPS_LIST) {
+                gm.startGame();
+                gm.biome = 'esofago';
+                player.groundProvider = null;
+                player.mesh.position.z = 340;
+                player._toboggan = 1;
+                let hit = false, warned = false, acted = false, t = 0;
+                incoming.onWarning = () => { warned = true; };
+                incoming.onHit = () => { hit = true; return false; };
+                incoming.onPass = () => {};
+                incoming.startRun();
+                incoming.forceNext({ kind, lanes, variant }, 340);
+                while (t < 6 && !hit) {
+                    gm.vars.peristaticSpeed = speed;
+                    gm.vars.speedMultiplier = 1;
+                    const snap = incoming.snapshot;
+                    if (action === 'dodge' && !acted && t >= 0.3) {
+                        player._shiftLane(1);
+                        acted = true;
+                    } else if (action === 'jump' && !acted
+                        && snap.phase === 'approach') {
+                        player._jump();
+                        acted = true;
+                    }
+                    player.update(1 / fps);
+                    incoming.update(1 / fps, player);
+                    t += 1 / fps;
+                    if (incoming.snapshot.phase === 'idle' && warned) break;
+                }
+                foodRuns++;
+                if (hit || !warned) foodDeaths++;
+            }
+        }
+    }
+    incoming.cancel();
+    pass &&= foodDeaths === 0;
+    details.push(`alimento por trás na ladeira: `
+        + `${foodRuns - foodDeaths}/${foodRuns} passaram sentado `
+        + `(sólido desviando, líquido pulando, 10,33–18,67 m/s, 20–120 FPS)`);
+
+    // Travessia Boca→Esôfago em cada estado: senta e segue.
+    let entryOk = 0;
+    for (const mode of ['grounded', 'airborne', 'sliding', 'lane']) {
+        gm.startGame();
+        player.groundProvider = null;
+        player.mesh.position.z = 176;
+        gm.biome = 'boca';
+        player._toboggan = 0;
+        if (mode === 'airborne') player._jump();
+        else if (mode === 'sliding') player._startSlide();
+        else if (mode === 'lane') player._shiftLane(1);
+        let crossed = false;
+        for (let i = 0; i < 60 * 4; i++) {
+            gm.vars.peristaticSpeed = 10.33;
+            gm.vars.speedMultiplier = 1;
+            if (!crossed && player.position.z >= 183) {
+                gm.biome = 'esofago';
+                crossed = true;
+            }
+            if (mode === 'sliding' && crossed) player._startSlide();
+            player.update(1 / 60);
+            if (player.position.z > 205) break;
+        }
+        if (crossed && player.tobogganAmount >= 0.99
+            && Number.isFinite(player.heightY) && player.heightY >= 0.3) {
+            entryOk++;
+        }
+    }
+    pass &&= entryOk === 4;
+    details.push(`entrada Boca→Esôfago: ${entryOk}/4 estados `
+        + `(chão/ar/deslizando/trocando de faixa) sentam e seguem `
+        + `descendo, sem morte por surpresa`);
+
+    // Travessia Esôfago→Estômago na fronteira nominal (z=546),
+    // já nivelado: pouso na plataforma de entrada em cada estado.
+    const mod = checkEstomago._mod || new EstomagoModule(scene);
+    checkEstomago._mod = mod;
+    let exitOk = 0, exitRuns = 0;
+    for (const mode of ['airborne', 'sliding', 'lane']) {
+        for (const speed of [13.83, 17.33]) {
+            const boundary = 546;
+            mod.setActive(false);
+            mod.setActive(true, boundary, { mechanics: false });
+            mod.playerRef = player;
+            mod.isPlaying = () => gm.state === GameState.PLAYING;
+            let acidDeath = false;
+            mod.onAcidDeath = () => { acidDeath = true; };
+            gm.startGame();
+            gm.biome = 'esofago';
+            player._toboggan = 1;
+            player.groundProvider = (x, z) =>
+                (mod.active && mod.mechanicsActive)
+                    ? mod.supportAt(x, z) : null;
+            player.mesh.position.z = boundary - 7;
+            if (mode === 'airborne') player._jump();
+            else if (mode === 'sliding') player._startSlide();
+            else player._shiftLane(1);
+            let landed = false;
+            for (let i = 0; i < 60 * 6 && !acidDeath; i++) {
+                gm.vars.peristaticSpeed = speed;
+                gm.vars.speedMultiplier = 1;
+                if (player.position.z >= boundary
+                    && !mod.mechanicsActive) {
+                    gm.biome = 'estomago';
+                    mod.setMechanicsActive(true);
+                }
+                player.update(1 / 60);
+                mod._time += 1 / 60;
+                mod._updateMechanics(player.position.z, 1 / 60);
+                if (mod.mechanicsActive && player.isGrounded
+                    && player.supportId >= 0) landed = true;
+                if (player.position.z > boundary + 20) break;
+            }
+            exitRuns++;
+            if (!acidDeath && landed) exitOk++;
+        }
+    }
+    player.groundProvider = null;
+    mod.setActive(false);
+    pass &&= exitOk === exitRuns;
+    details.push(`saída Esôfago→Estômago (z=546, nivelado): `
+        + `${exitOk}/${exitRuns} pousaram na plataforma de entrada `
+        + `(ar/deslizando/trocando de faixa, 13,83 e 17,33 m/s), `
+        + `nenhuma morte no ácido`);
+    return { pass, details };
+}
+
 // ─── Registro e execução ───────────────────────────────────────
 // Para adicionar uma checagem: função check<Nome>() acima +
 // uma linha aqui. Bug novo achado jogando entra nesta lista.
@@ -1566,6 +1839,7 @@ const CHECKS = [
     ['Alimentos por trás (aviso, desvio, pulo, justiça)', checkIncomingFood],
     ['Esôfago tobogã (sentado, deitado, pulinho, transições)', checkToboggan],
     ['Caminhos de moedas (rota segura, densidade, som)', checkCoins],
+    ['Esôfago íngreme (perfil, ações na ladeira, travessias)', checkSteepDescent],
 ];
 
 console.log('Suíte de regressão — Indigestible Hero');

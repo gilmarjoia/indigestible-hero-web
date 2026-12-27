@@ -72,14 +72,21 @@ function applyTobogganPose(p, state, ctx) {
         || state === AnimState.DAMAGED || state === AnimState.DEAD) return p;
     const z = ctx.tobogganPhase ?? 0;
     const sway = Math.sin(z * 0.55);
-    const bounce = Math.sin(z * 1.7) * 0.018;
+    // Inclinação real da pista (2026-12-27, descida íngreme):
+    // slope negativo = descendo. O corpo reclina CONTRA a
+    // descida (costas apoiadas no tobogã), pernas mais para
+    // frente e braços mais abertos quanto mais íngreme —
+    // quem olha a foto vê o ângulo da ladeira no corpo.
+    const slope = clamp(ctx.tobogganSlope ?? 0, -0.55, 0.15);
+    const steep = clamp(-slope / 0.44, 0, 1);
+    const bounce = Math.sin(z * 1.7) * (0.018 + steep * 0.016);
     const seated = { ...p };
     if (state === AnimState.SLIDING) {
         // Deitar: corpo reclinado, pernas esticadas, braços
         // abertos atrás — o vão sob a ponta continua o mesmo
         // (centro e hitbox do deslize intactos).
         seated.rigY = -0.03;
-        seated.rigPitch = -0.98;
+        seated.rigPitch = -0.98 + slope * 0.40;
         seated.squashY = 0.92;
         seated.squashXZ = 1.05;
         seated.legSwingL = -1.48;
@@ -99,7 +106,7 @@ function applyTobogganPose(p, state, ctx) {
         // braços para cima equilibrando, pronto para pousar
         // sentado de novo.
         const vy = ctx.vy ?? 0;
-        seated.rigPitch = -0.30 - clamp(vy / 8, -1, 1) * 0.08;
+        seated.rigPitch = -0.30 + slope * 0.45 - clamp(vy / 8, -1, 1) * 0.08;
         seated.legSwingL = -1.18;
         seated.legSwingR = -0.98;
         seated.kneeL = 0.28;
@@ -119,20 +126,20 @@ function applyTobogganPose(p, state, ctx) {
         // pernas para frente, braços abertos balançando com a
         // distância, tronco reclinado de tobogã.
         seated.rigY = -0.22 + bounce;
-        seated.rigPitch = -0.34;
-        seated.rigRoll = sway * 0.045;
+        seated.rigPitch = -0.34 + slope * 0.58;
+        seated.rigRoll = sway * (0.045 + steep * 0.03);
         seated.squashY = 0.97 + Math.sin(z * 1.7 + 1.2) * 0.015;
         seated.squashXZ = 1.02;
         seated.bodyYaw = sway * 0.05;
-        seated.legSwingL = -1.08 + Math.sin(z * 1.7) * 0.05;
-        seated.legSwingR = -0.94 - Math.sin(z * 1.7) * 0.05;
-        seated.kneeL = 0.42;
-        seated.kneeR = 0.55;
-        seated.legOutL = seated.legOutR = 0.52;
+        seated.legSwingL = -1.08 - steep * 0.14 + Math.sin(z * 1.7) * 0.05;
+        seated.legSwingR = -0.94 - steep * 0.14 - Math.sin(z * 1.7) * 0.05;
+        seated.kneeL = 0.42 - steep * 0.10;
+        seated.kneeR = 0.55 - steep * 0.10;
+        seated.legOutL = seated.legOutR = 0.52 + steep * 0.08;
         seated.shoeL = seated.shoeR = -0.38;
-        seated.armSwingL = -0.55 + sway * 0.38;
-        seated.armSwingR = -0.55 - sway * 0.38;
-        seated.armOutL = seated.armOutR = 0.88;
+        seated.armSwingL = -0.55 - steep * 0.22 + sway * (0.38 + steep * 0.14);
+        seated.armSwingR = -0.55 - steep * 0.22 - sway * (0.38 + steep * 0.14);
+        seated.armOutL = seated.armOutR = 0.88 + steep * 0.14;
         seated.elbowL = -0.28 + sway * 0.12;
         seated.elbowR = -0.28 - sway * 0.12;
         seated.brow = 0.70;
@@ -144,7 +151,7 @@ function applyTobogganPose(p, state, ctx) {
             seated.rigY -= 0.05 * land;
             seated.squashY = lerp(seated.squashY, 0.84, land);
             seated.squashXZ = lerp(seated.squashXZ, 1.12, land);
-            seated.armOutL = seated.armOutR = lerp(0.88, 1.05, land);
+            seated.armOutL = seated.armOutR = lerp(0.88 + steep * 0.14, 1.05 + steep * 0.14, land);
         }
     }
     return blendPose(p, seated, smooth(k), p);

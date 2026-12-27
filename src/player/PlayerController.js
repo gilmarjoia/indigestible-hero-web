@@ -20,7 +20,9 @@ import { GameState } from '../core/GameManager.js';
 import { getSelectedCharacter, GAME_CONFIG } from '../config/GameConfig.js';
 import { SaveManager } from '../core/SaveManager.js';
 import { CornModel3D } from './CornModel3D.js';
-import { trackCenterX, trackElevationY } from '../world/TrackPath.js';
+import {
+    trackCenterX, trackElevationY, trackSlopeY, esofagoDescentAmount,
+} from '../world/TrackPath.js';
 import { CharacterAnimator, AnimState } from './CharacterAnimator.js';
 
 const LANES = [-2, 0, 2];
@@ -482,6 +484,9 @@ export class PlayerController {
             landTimer: this._landTimer, speed, lean,
             slideP: this._sliding ? 1 - this._slideTimer / SLIDE_TIME : 0,
             toboggan: this._toboggan, tobogganPhase: z,
+            // Inclinação real da pista: o corpo sentado acompanha
+            // o tobogã íngreme (reclina contra a descida).
+            tobogganSlope: trackSlopeY(z),
         });
 
         // Poeirinha de passo: evento a cada ~1/6 do ciclo de
@@ -496,8 +501,12 @@ export class PlayerController {
                 this._emit('step', null);
             }
         }
+        // Spray mais frequente quanto mais íngreme (2,2 m no
+        // plano → 1,4 m no trecho sustentado): o muco voando
+        // para trás é a leitura de velocidade da descida.
+        const sprayGap = 2.2 - esofagoDescentAmount(z) * 0.8;
         if (this._toboggan > 0.5 && this._onGround
-            && z - this._tobogganSprayZ >= 2.2) {
+            && z - this._tobogganSprayZ >= sprayGap) {
             this._tobogganSprayZ = z;
             this._emit('tobogganSpray', null);
         }
@@ -524,9 +533,16 @@ export class PlayerController {
             const sc = Math.max(0.45, 1 - h * 0.28);
             this._shadow.position.set(
                 this.mesh.position.x, groundY + shadowBase, z);
-            // Sentado no tobogã a base é mais larga: sombra idem.
+            // Sombra deitada NA inclinação da pista (na descida
+            // íngreme a sombra horizontal afundava metade no
+            // chão e flutuava a outra metade).
+            this._shadow.rotation.x = -Math.PI / 2
+                - Math.atan(trackSlopeY(z));
+            // Sentado no tobogã a base é mais larga: sombra idem,
+            // e alongada morro abaixo no trecho íngreme.
             this._shadow.scale.set(
-                sc * (1 + this._toboggan * 0.35), sc * 0.55, 1);
+                sc * (1 + this._toboggan * 0.35),
+                sc * 0.55 * (1 + esofagoDescentAmount(z) * 0.45), 1);
             this._shadow.material.opacity = Math.max(0.12, 0.35 - h * 0.13);
         }
 

@@ -29,7 +29,8 @@
 import * as THREE from 'three';
 import { getEsofagoSceneTexture } from '../sprites/index.js';
 import {
-    trackCenterX, trackElevationY, trackHeading,
+    trackCenterX, trackElevationY, trackHeading, trackSlopeY,
+    esofagoDescentAmount,
 } from '../world/TrackPath.js';
 
 const TRACK_TEX_LENGTH = 27.2; // período da textura da pista (m)
@@ -39,7 +40,7 @@ const DROP_COUNT = 16;
 const FOOD_COUNT = 22;
 const WALL_FOLD_COUNT = 26;
 const STREAK_COUNT = 36;
-const SLIDE_STREAK_COUNT = 30; // filetes de muco no chão (tobogã)
+const SLIDE_STREAK_COUNT = 46; // filetes de muco no chão (tobogã íngreme)
 const TAU = Math.PI * 2;
 
 const clamp01 = v => Math.min(1, Math.max(0, v));
@@ -97,7 +98,7 @@ export class EsofagoModule {
 
     _buildTunnel() {
         const cols = 48;
-        const rows = 150;
+        const rows = 180; // denso: a curvatura da queda não faceta
         this._tunnelCols = cols;
         this._tunnelRows = rows;
         const positions = new Float32Array((rows + 1) * (cols + 1) * 3);
@@ -210,7 +211,7 @@ export class EsofagoModule {
         this._trackTex.repeat.set(1, 1);
 
         const cols = 25;
-        const rows = 110;
+        const rows = 150; // idem: pista suave na rampa da queda
         const positions = [];
         const uvs = [];
         const indices = [];
@@ -379,17 +380,29 @@ export class EsofagoModule {
                 ? topY - fallP * fallP * (topY - floorY)
                 : topY;
             const grow = p <= 0.45 ? 0.5 + (p / 0.45) * 0.75 : 1.25;
-            dummy.position.set(trackCenterX(z) + d.x, trackElevationY(z) + y, z);
-            dummy.rotation.set(0, Math.PI + trackHeading(z), 0);
-            dummy.scale.set(0.36 * grow, (0.72 + fallP * 0.4) * grow, 1);
+            // Na descida íngreme a gota cai na vertical e o chão
+            // foge morro abaixo: ela pousa ~2,2 m à frente de
+            // onde pingou e estica na queda — gravidade legível
+            // contra a inclinação (cue de ladeira, não de plano).
+            const drift = esofagoDescentAmount(z) * 2.2;
+            const dropZ = z + fallP * fallP * drift;
+            dummy.position.set(trackCenterX(dropZ) + d.x,
+                trackElevationY(dropZ) + y, dropZ);
+            dummy.rotation.set(0, Math.PI + trackHeading(dropZ), 0);
+            dummy.scale.set(0.36 * grow,
+                (0.72 + fallP * (0.4 + drift * 0.22)) * grow, 1);
             dummy.updateMatrix();
             this.drops.setMatrixAt(i, dummy.matrix);
 
             const splashP = p >= 0.92 ? (p - 0.92) / 0.08 : 0;
             const s = splashP > 0 ? 0.4 + splashP * 1.1 : 0.0001;
-            dummy.position.set(trackCenterX(z) + d.x,
-                trackElevationY(z) + floorY + 0.03, z);
-            dummy.rotation.set(-Math.PI / 2, 0, 0);
+            const splashZ = z + drift;
+            dummy.position.set(trackCenterX(splashZ) + d.x,
+                trackElevationY(splashZ) + floorY + 0.03, splashZ);
+            dummy.rotation.order = 'YXZ';
+            dummy.rotation.set(-Math.PI / 2 - Math.atan(trackSlopeY(splashZ)),
+                trackHeading(splashZ), 0);
+            dummy.rotation.order = 'XYZ';
             dummy.scale.set(s, s, 1);
             dummy.updateMatrix();
             this.splashes.setMatrixAt(i, dummy.matrix);
@@ -539,7 +552,7 @@ export class EsofagoModule {
             new THREE.MeshBasicMaterial({
                 map: getEsofagoSceneTexture('mucusDrop'),
                 transparent: true, alphaTest: 0.1, depthWrite: false,
-                fog: false, side: THREE.DoubleSide, opacity: 0.8,
+                fog: false, side: THREE.DoubleSide, opacity: 0.55,
             }),
             STREAK_COUNT,
         );
@@ -553,7 +566,9 @@ export class EsofagoModule {
                 offset: acc,
                 side: hash(i * 12.7) > 0.44 ? 1 : -1,
                 y: 1.1 + hash(i * 3.7) * 3.8,
-                len: 0.9 + hash(i * 5.9) * 1.8,
+                // Filetes longos escorrendo morro abaixo: na
+                // parede eles apontam a direção da queda.
+                len: 1.5 + hash(i * 5.9) * 2.4,
                 wid: 0.22 + hash(i * 9.9) * 0.20,
             });
             acc += 3.2 + hash(i * 7.9) * 3.4;
@@ -575,8 +590,14 @@ export class EsofagoModule {
                 trackElevationY(z) + d.y,
                 z,
             );
-            dummy.rotation.set(0, Math.PI + trackHeading(z) - d.side * 0.5, 0);
-            dummy.scale.set(d.wid, d.len, 1);
+            // Inclinado com a ladeira: o filete escorre na
+            // direção da descida, não na vertical do plano.
+            dummy.rotation.order = 'YXZ';
+            dummy.rotation.set(Math.atan(trackSlopeY(z)) * 0.85,
+                Math.PI + trackHeading(z) - d.side * 0.5, 0);
+            dummy.rotation.order = 'XYZ';
+            dummy.scale.set(d.wid,
+                d.len * (0.65 + esofagoDescentAmount(z) * 0.7), 1);
             dummy.updateMatrix();
             this.streaks.setMatrixAt(i, dummy.matrix);
         }
@@ -594,7 +615,7 @@ export class EsofagoModule {
         this.slideStreaks = new THREE.InstancedMesh(
             new THREE.CircleGeometry(0.5, 14),
             new THREE.MeshBasicMaterial({
-                color: 0xF6C6DA, transparent: true, opacity: 0.30,
+                color: 0xF6C6DA, transparent: true, opacity: 0.34,
                 depthWrite: false, fog: false,
             }),
             SLIDE_STREAK_COUNT,
@@ -608,10 +629,12 @@ export class EsofagoModule {
             this._slideStreakData.push({
                 offset: acc,
                 x: (hash(i * 14.3) - 0.5) * 5.6,
-                len: 2.2 + hash(i * 6.1) * 3.4,
-                wid: 0.16 + hash(i * 8.7) * 0.22,
+                // Rastros longos de muco morro abaixo (3–7,5 m):
+                // linhas de velocidade presas ao chão do tobogã.
+                len: 3.0 + hash(i * 6.1) * 3.6,
+                wid: 0.14 + hash(i * 8.7) * 0.20,
             });
-            acc += 3.8 + hash(i * 10.9) * 4.6;
+            acc += 3.0 + hash(i * 10.9) * 3.8;
         }
         this._slideStreakSpan = acc;
         this.group.add(this.slideStreaks);
@@ -627,8 +650,14 @@ export class EsofagoModule {
                 trackElevationY(z) + trackProfileY(d.x) + 0.07,
                 z,
             );
-            dummy.rotation.set(-Math.PI / 2, 0, trackHeading(z));
-            dummy.scale.set(d.wid, d.len, 1);
+            // Deitado NA inclinação: rastro acompanha a ladeira
+            // sem afundar/flutuar nas pontas.
+            dummy.rotation.order = 'YXZ';
+            dummy.rotation.set(-Math.PI / 2 - Math.atan(trackSlopeY(z)),
+                trackHeading(z), 0);
+            dummy.rotation.order = 'XYZ';
+            dummy.scale.set(d.wid,
+                d.len * (0.55 + esofagoDescentAmount(z) * 0.75), 1);
             dummy.updateMatrix();
             this.slideStreaks.setMatrixAt(i, dummy.matrix);
         }
