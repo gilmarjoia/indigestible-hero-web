@@ -14,19 +14,33 @@
 import * as THREE from 'three';
 import { getCoinTexture } from '../sprites/index.js';
 
-export class Coin {
-    constructor(scene) {
-        this._scene = scene;
-
-        // Sprite pixel da moeda (0,58 × 0,58 m — brilhante e
-        // proporcional ao milho pequeno; AABB hw 0,3 não mudou).
-        const mat = new THREE.SpriteMaterial({
+// Material ÚNICO compartilhado por todas as moedas (2026-12-27,
+// caminhos frequentes): antes cada moeda do pool tinha o seu
+// SpriteMaterial; com ~4x mais moedas no ar, compartilhar é o
+// que mantém o custo igual — o giro é escala do sprite, não
+// material. Estômago usa o mesmo material no pool dele.
+let _sharedMat = null;
+export function getCoinMaterial() {
+    if (!_sharedMat) {
+        _sharedMat = new THREE.SpriteMaterial({
             map: getCoinTexture(),
             transparent: true,
             alphaTest: 0.5,
         });
-        this.mesh = new THREE.Sprite(mat);
-        this.mesh.scale.set(0.58, 0.58, 1);
+    }
+    return _sharedMat;
+}
+
+export class Coin {
+    constructor(scene) {
+        this._scene = scene;
+
+        // Sprite pixel da moeda (0,54 × 0,54 m — um pouco menor
+        // que antes para o caminho frequente não esconder o
+        // obstáculo atrás; AABB hw 0,3 não mudou, coleta continua
+        // generosa em relação ao desenho).
+        this.mesh = new THREE.Sprite(getCoinMaterial());
+        this.mesh.scale.set(0.54, 0.54, 1);
         this.mesh.center.set(0.5, 0.5);
         this.mesh.visible = false;
 
@@ -45,11 +59,12 @@ export class Coin {
     activate(position) {
         this.mesh.position.copy(position);
         this.mesh.visible = true;
-        // Volta à largura cheia ao reativar (o giro achata em X).
-        this._spinStep = 0;
+        // Fase do giro pela posição: moedas do caminho não
+        // giram todas sincronizadas (lia como parede piscando).
+        this._spinStep = Math.abs(Math.floor(position.z * 1.7)) % 8;
         this._spinTick = 0;
         this.magnetized = false;
-        this.mesh.scale.set(0.58, 0.58, 1);
+        this.mesh.scale.set(0.54, 0.54, 1);
         this._updateAABB();
     }
 
@@ -64,7 +79,7 @@ export class Coin {
             this._spinTick = 0;
             this._spinStep = (this._spinStep + 1) % 8;
             const squash = [1, 0.55, 0.18, 0.55, 1, 0.55, 0.18, 0.55][this._spinStep];
-            this.mesh.scale.x = 0.58 * squash;
+            this.mesh.scale.x = 0.54 * squash;
         }
         this._updateAABB();
     }

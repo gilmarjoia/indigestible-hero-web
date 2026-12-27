@@ -356,8 +356,11 @@ export class Effects {
 
     /** Coleta de moeda: estrelas douradas + "+1" subindo. */
     coinCollect(pos, value = 1) {
-        for (let k = 0; k < this._n(6); k++) {
-            const ang = (k / 6) * Math.PI * 2 + Math.random() * 0.5;
+        // 4 estrelas (eram 6): com caminho frequente a coleta é
+        // contínua e o pool de 72 não pode virar parede de
+        // sparkle escondendo o obstáculo seguinte.
+        for (let k = 0; k < this._n(4); k++) {
+            const ang = (k / 4) * Math.PI * 2 + Math.random() * 0.5;
             this._spawn('star', pos, {
                 life: 0.45, size: 0.42, grow: -0.5, spin: 7,
                 vx: Math.cos(ang) * 1.7, vy: 1.4 + Math.sin(ang) * 1.5,

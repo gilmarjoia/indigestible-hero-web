@@ -21,6 +21,7 @@ import { POWERUP_IDS } from '../sprites/powerups.js';
 import { createObstacle } from '../entities/Biomes.js';
 import { GameState } from '../core/GameManager.js';
 import { trackToWorld, trackCenterX, trackElevationY } from '../world/TrackPath.js';
+import { generateCoinPath } from './CoinPaths.js';
 
 const ACTIVE_CHUNKS = 4;   // rolling window size
 const SPAWN_BEHIND = 15;  // despawn when this many units behind player
@@ -43,11 +44,14 @@ export class ChunkManager {
         this._active = [];
         this._tailZ = 0;     // Z where next chunk starts
 
-        // Shared pool for coins; obstáculos têm um pool por tipo
-        // (ver o comentário no topo do arquivo).
+        // Pool compartilhado de moedas; obstáculos têm um pool
+        // por tipo (ver o comentário no topo do arquivo). 96
+        // pré-alocadas com material único (Coin.js): 4 chunks
+        // ativos × ~17 moedas do caminho + ímã coletando, sem
+        // alocar no meio da corrida.
         this._coinPool = new ObjectPool(
             () => new Coin(scene),
-            40
+            96
         );
 
         /** @type {Map<string, ObjectPool>} tipo de obstáculo → pool */
@@ -81,6 +85,10 @@ export class ChunkManager {
         this._powerUpPool = new ObjectPool(
             () => new PowerUpPickup(scene), 6);
         this.powerups = null;
+        // Coleta de moeda dos chunks confirmada (main liga o som;
+        // antes esta coleta era MUDA — só Estômago/Delgado
+        // tocavam, relato do Gilmar 2026-12-27).
+        this.onCoinCollect = null;
         this.onPowerUpCollect = null;
         this.onObstacleHit = null;
         this.groundQuery = null;
@@ -285,6 +293,7 @@ export class ChunkManager {
                     && coin.mesh.position.distanceTo(player.position) < 0.85)) {
                 const value = pu?.coinMultiplier ?? 1;
                 this._gm.vars.addCoin(value);
+                this.onCoinCollect?.(value);
                 // Sparkle + "+1"/"+2" cartoon onde a moeda estava.
                 this._effects?.coinCollect(coin.mesh.position, value);
                 this._coinPool.release(coin);
@@ -437,13 +446,18 @@ export class ChunkManager {
         const startZ = this._tailZ;
         const endZ = startZ + chunk.length;
 
-        // Spawn coins — coordenadas de pista (lane + z do chunk)
-        // transformadas pelo traçado: fileiras de moedas seguem a
-        // curva e o morro. A lógica/AABB não muda (ver TrackPath).
-        for (const c of (chunk.coins || [])) {
+        // Spawn coins — CAMINHO gerado dos obstáculos do chunk
+        // (CoinPaths.js, 2026-12-27): linha na faixa livre, arco
+        // sobre o que se pula, linha baixa sob o que se abaixa,
+        // curvas ligando a rota. Coordenadas de pista (laneX
+        // contínuo + altura) transformadas pelo traçado: o
+        // caminho segue curva e morro. As moedas soltas dos
+        // JSONs não são mais usadas (ficam como legado nos
+        // arquivos; os chunks continuam 42).
+        for (const c of generateCoinPath(chunk, chunk.biome || biome)) {
             const coin = this._coinPool.acquire();
             coin.activate(trackToWorld(
-                this._laneX(c.lane), 0.8, startZ + c.z, this._spawnPos,
+                c.laneX, c.y, startZ + c.z, this._spawnPos,
             ));
         }
 
@@ -589,6 +603,9 @@ export class ChunkManager {
         });
         return { obstacles, knownUntilZ: this._tailZ };
     }
+
+    /** Moedas ativas no pool — sonda de custo da prova. */
+    get activeCoinCount() { return this._coinPool.activeCount; }
 
     _laneX(lane) {
         const LANES = [-2, 0, 2];

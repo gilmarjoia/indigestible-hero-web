@@ -29,8 +29,11 @@ export class VariableManager {
     }
 
     get score() {
+        // 20 por moeda (era 50): com caminhos frequentes há ~3x
+        // mais pickups por corrida; sem recalibrar, a moeda
+        // dominaria a distância no recorde.
         return Math.floor(
-            this.distanceTravelled * 10 + this.coinPickups * 50
+            this.distanceTravelled * 10 + this.coinPickups * 20
         );
     }
 
@@ -64,9 +67,13 @@ export class VariableManager {
     }
 
     _evaluateDDA() {
+        // Denominador ×3 (2026-12-27): com caminhos frequentes,
+        // pickups e perdidas dos chunks triplicaram; sem
+        // normalizar, o tier saturava no máximo só por seguir
+        // (ou ignorar) o caminho de moedas.
         const perf =
             (this.coinPickups * 1.5 + this.successfulDodges) /
-            (this.coinsMissed + 1);
+            (this.coinsMissed * 3 + 1);
 
         const prev = this.difficultyTier;
 

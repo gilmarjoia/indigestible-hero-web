@@ -29,6 +29,12 @@
  * 0 = padrão, sempre livre) e accessory (acessório visual embutido na
  * skin, construído pelo SkinManager com primitivas 3D simples).
  *
+ * PREÇOS (2026-12-27): caminhos de moedas frequentes ~triplicaram
+ * as moedas por corrida; preços subiram ×1,5 para a loja continuar
+ * sendo progressão (antes 80–800, agora 120–1200; total da loja
+ * 5.050 → 7.575). Moedas já salvas valem o mesmo número, só
+ * compram um pouco menos — decisão nomeada na prova.
+ *
  * ACESSÓRIOS: 12 itens compráveis com moedas e equipáveis (um slot por
  * vez, combinado com a skin). Cada um tem id, name, cost e description.
  * O SkinManager constrói a malha primitiva de cada um; o MainMenu
@@ -60,7 +66,7 @@ export const GAME_CONFIG = {
             id: 'glasses',
             name: 'Óculos',
             color: 0xF5B81F,
-            cost: 100,
+            cost: 150,
             accessory: 'sunglasses',
             description: 'Estilo demais para ser digerido.',
             palette: {
@@ -73,7 +79,7 @@ export const GAME_CONFIG = {
             id: 'captain',
             name: 'Capitão',
             color: 0xFFD93B,
-            cost: 250,
+            cost: 375,
             accessory: 'bandana_red',
             description: 'Capitão do intestino!',
             palette: {
@@ -86,7 +92,7 @@ export const GAME_CONFIG = {
             id: 'pirate',
             name: 'Pirata',
             color: 0xF0A92E,
-            cost: 400,
+            cost: 600,
             accessory: 'pirate_hat',
             description: 'O terror dos sete mares... gástricos.',
             palette: {
@@ -99,7 +105,7 @@ export const GAME_CONFIG = {
             id: 'robot',
             name: 'Robô',
             color: 0x9AA5B1,
-            cost: 600,
+            cost: 900,
             accessory: 'robot_visor',
             description: 'Milho de aço inoxidável.',
             palette: {
@@ -112,7 +118,7 @@ export const GAME_CONFIG = {
             id: 'ninja',
             name: 'Ninja',
             color: 0x3A3F4A,
-            cost: 800,
+            cost: 1200,
             accessory: 'ninja_mask',
             description: 'Silencioso. Indigestível. Letal.',
             palette: {
@@ -129,18 +135,18 @@ export const GAME_CONFIG = {
 
     // Acessórios compráveis (um slot por vez, combinado com a skin).
     accessories: [
-        { id: 'hat', name: 'Chapéu', cost: 150, description: 'Chapéu de caubói marrom.' },
-        { id: 'cap', name: 'Boné', cost: 120, description: 'Boné vermelho e branco.' },
-        { id: 'crown', name: 'Coroa', cost: 500, description: 'Coroa dourada de rei do intestino.' },
-        { id: 'glasses', name: 'Óculos', cost: 100, description: 'Óculos escuros.' },
-        { id: 'mask', name: 'Máscara', cost: 200, description: 'Máscara vermelha de herói.' },
-        { id: 'bandana', name: 'Bandana', cost: 80, description: 'Bandana azul.' },
-        { id: 'backpack', name: 'Mochila', cost: 180, description: 'Mochila marrom de viagem.' },
-        { id: 'cape', name: 'Capa', cost: 250, description: 'Capa vermelha de herói.' },
-        { id: 'chain', name: 'Corrente', cost: 300, description: 'Corrente dourada.' },
-        { id: 'wings', name: 'Asa', cost: 600, description: 'Asas brancas.' },
-        { id: 'horns', name: 'Chifre', cost: 200, description: 'Chifres vermelhos.' },
-        { id: 'headphones', name: 'Fone', cost: 220, description: 'Fone de ouvido.' },
+        { id: 'hat', name: 'Chapéu', cost: 225, description: 'Chapéu de caubói marrom.' },
+        { id: 'cap', name: 'Boné', cost: 180, description: 'Boné vermelho e branco.' },
+        { id: 'crown', name: 'Coroa', cost: 750, description: 'Coroa dourada de rei do intestino.' },
+        { id: 'glasses', name: 'Óculos', cost: 150, description: 'Óculos escuros.' },
+        { id: 'mask', name: 'Máscara', cost: 300, description: 'Máscara vermelha de herói.' },
+        { id: 'bandana', name: 'Bandana', cost: 120, description: 'Bandana azul.' },
+        { id: 'backpack', name: 'Mochila', cost: 270, description: 'Mochila marrom de viagem.' },
+        { id: 'cape', name: 'Capa', cost: 375, description: 'Capa vermelha de herói.' },
+        { id: 'chain', name: 'Corrente', cost: 450, description: 'Corrente dourada.' },
+        { id: 'wings', name: 'Asa', cost: 900, description: 'Asas brancas.' },
+        { id: 'horns', name: 'Chifre', cost: 300, description: 'Chifres vermelhos.' },
+        { id: 'headphones', name: 'Fone', cost: 330, description: 'Fone de ouvido.' },
     ],
 
     // Acessório equipado no momento (null = nenhum). Salvo no SaveManager.

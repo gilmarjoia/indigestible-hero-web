@@ -130,6 +130,12 @@ export class AudioManager {
         // nasce com o relógio andando, ressincronizado do zero.
         this._pendingMode = null;
         this._unlocking = null; // Promise da retomada em andamento
+        // Sequência de moedas (2026-12-27): coletas rápidas sobem
+        // de altura em degraus pentatônicos, como arcade clássico,
+        // com ganho recuando para a chuva do ímã não estourar.
+        this._coinStreak = 0;
+        this._lastCoinAt = -Infinity;
+        this._coinSfxCount = 0; // sonda da prova/suíte
     }
 
     /** Algum som ligado (música ou efeitos)? */
@@ -139,6 +145,10 @@ export class AudioManager {
     /** Sondas: ganho atual dos barramentos (volume das opções). */
     get musicGain() { return this._musicBus?.gain.value ?? null; }
     get sfxGain() { return this._sfxBus?.gain.value ?? null; }
+    /** Sonda: quantos sons de moeda já tocaram / degrau atual. */
+    get coinSfx() {
+        return { count: this._coinSfxCount, streak: this._coinStreak };
+    }
 
     _musicGainTarget() {
         return this.musicOn ? 0.52 * this._settings.musicVolume : 0;
@@ -785,11 +795,33 @@ export class AudioManager {
                 this._jingle([N.D4, N.F4, N.A4, N.D5], 0.075, 'square', 0.24);
                 this._noise(now, 0.25, { gain: 0.05, filterType: 'highpass', freq: 5000 });
                 break;
-            case 'coin': // sino de duas notas com brilho
-                this._tone(mf(N.E5), now, 0.09, { type: 'square', gain: 0.20, filterFreq: 6000 });
-                this._tone(mf(N.B5), now + 0.055, 0.20, { type: 'square', gain: 0.18, filterFreq: 6500 });
-                this._tone(mf(N.E6), now + 0.055, 0.14, { type: 'triangle', gain: 0.08 });
+            case 'coin': {
+                // Sino de duas notas com brilho, subindo em degraus
+                // pentatônicos quando as moedas vêm em sequência
+                // (caminho/ímã): cada moeda toca, a altura conta a
+                // sequência e o ganho recua para não virar ruído.
+                // Pausa > 0,45 s zera a sequência. Volume de
+                // efeitos das opções continua mandando (sfxBus).
+                const gap = now - this._lastCoinAt;
+                this._coinStreak = gap < 0.45
+                    ? Math.min(this._coinStreak + 1, 14) : 0;
+                this._lastCoinAt = now;
+                this._coinSfxCount++;
+                const steps = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21,
+                    24, 26, 28, 31, 33];
+                const lift = steps[this._coinStreak];
+                const g = 1 / (1 + this._coinStreak * 0.07);
+                this._tone(mf(N.E5 + lift), now, 0.09, {
+                    type: 'square', gain: 0.20 * g, filterFreq: 6000,
+                });
+                this._tone(mf(N.B5 + lift), now + 0.055, 0.20, {
+                    type: 'square', gain: 0.18 * g, filterFreq: 6500,
+                });
+                this._tone(mf(N.E6 + lift), now + 0.055, 0.14, {
+                    type: 'triangle', gain: 0.08 * g,
+                });
                 break;
+            }
             case 'jump': // subida com varredura, sem soar como alarme
                 this._tone(mf(N.C4), now, 0.20, {
                     type: 'square', gain: 0.16, slideTo: mf(N.G5), filterFreq: 3200,

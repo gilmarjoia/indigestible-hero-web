@@ -33,7 +33,8 @@
  * plataformas e em arco sobre alguns vãos.
  */
 import * as THREE from 'three';
-import { getEstomagoSceneTexture, getCoinTexture } from '../sprites/index.js';
+import { getEstomagoSceneTexture } from '../sprites/index.js';
+import { getCoinMaterial } from '../entities/Coin.js';
 import {
     trackCenterX, trackElevationY, trackHeading,
 } from '../world/TrackPath.js';
@@ -98,6 +99,11 @@ export function generateEstomagoLayout(seed = 20261217, length = 640) {
     // quem entra correndo/deslizando tem ~1 s de respiro antes
     // do primeiro vão.
     let prev = add(11, 1, 3.5, 11, 0, 'safe');
+    // Linha de boas-vindas na plataforma de entrada: o caminho
+    // de moedas começa ensinando por onde ir.
+    for (const ds of [-6, -3, 0, 3, 6]) {
+        coins.push({ s: 11 + ds, laneX: 0, y: 0.85, taken: false });
+    }
     let laneIdx = 1;
     let top = 0;
     const typeCycle = [
@@ -146,16 +152,30 @@ export function generateEstomagoLayout(seed = 20261217, length = 640) {
         const halfW = recovery ? 3.4 : (type === 'moving' ? 2.2 : 2.35);
         const p = add(s, laneIdx, halfW, halfL, top, type);
 
-        // Moeda sobre a plataforma (caminho seguro) na maioria.
-        if (rng() < 0.72) {
-            coins.push({ s, laneX: p.laneX, y: top + 0.85, taken: false });
-        }
-        // Arco de moeda sobre alguns vãos: convida o pulo certo.
-        if (rng() < 0.4) {
+        // Consome os mesmos sorteios do layout antigo de moedas:
+        // as plataformas validadas ficam byte a byte iguais, só
+        // as moedas mudam.
+        rng(); rng();
+        // Caminho de moedas (2026-12-27, pedido do Gilmar):
+        // linha sobre a plataforma na faixa dela + arco sobre
+        // TODO vão, desenhando o pulo de uma plataforma à outra.
+        // O arco nasce sobre a plataforma anterior e pousa sobre
+        // a seguinte — seguir as moedas nunca aponta para o
+        // ácido. Densidade ~0,33/m, igual aos biomas de chunk.
+        for (const ds of [-4.5, 0, 4.5]) {
             coins.push({
-                s: prev.s + prev.halfL + gap / 2,
-                laneX: (prev.laneX + p.laneX) / 2,
-                y: Math.max(prev.top, top) + 1.45,
+                s: s + ds, laneX: p.laneX, y: top + 0.85, taken: false,
+            });
+        }
+        const arcFrom = prev.s + prev.halfL - 1.5;
+        const arcTo = s - halfL + 1.5;
+        for (let k = 0; k < 4; k++) {
+            const t = 0.2 + k * 0.2;
+            coins.push({
+                s: arcFrom + (arcTo - arcFrom) * t,
+                laneX: prev.laneX + (p.laneX - prev.laneX) * t,
+                y: Math.max(prev.top, top) + 0.85
+                    + Math.sin(Math.PI * t) * 0.95,
                 taken: false,
             });
         }
@@ -168,9 +188,9 @@ export function generateEstomagoLayout(seed = 20261217, length = 640) {
             const sideIdx = laneIdx === 0 ? 2 : 0;
             const opt = add(s + 4.5, sideIdx, 1.15, 3.0,
                 Math.min(0.85, top + 0.25), 'vanish');
-            for (let k = -1; k <= 1; k++) {
+            for (let k = -2; k <= 2; k++) {
                 coins.push({
-                    s: opt.s + k * 1.5, laneX: opt.laneX,
+                    s: opt.s + k * 1.4, laneX: opt.laneX,
                     y: opt.top + 0.85, taken: false,
                 });
             }
@@ -753,12 +773,11 @@ export class EstomagoModule {
     // ─── Moedas do caminho seguro ──────────────────────────────
     _buildCoins() {
         this._coinPool = [];
-        const tex = getCoinTexture();
-        for (let i = 0; i < 36; i++) {
-            const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
-                map: tex, transparent: true, alphaTest: 0.5, fog: false,
-            }));
-            sprite.scale.set(0.58, 0.58, 1);
+        // Material único compartilhado com as moedas dos chunks;
+        // pool maior para o caminho frequente (janela de 95 m).
+        for (let i = 0; i < 48; i++) {
+            const sprite = new THREE.Sprite(getCoinMaterial());
+            sprite.scale.set(0.54, 0.54, 1);
             sprite.visible = false;
             sprite.frustumCulled = false;
             this.group.add(sprite);
@@ -821,7 +840,7 @@ export class EstomagoModule {
             );
             // Giro retrô em 8 passos, como as moedas dos chunks.
             const step = Math.floor(this._time * 9 + coin.s) % 8;
-            sprite.scale.x = 0.58 * [1, 0.55, 0.18, 0.55][step % 4];
+            sprite.scale.x = 0.54 * [1, 0.55, 0.18, 0.55][step % 4];
             sprite.visible = true;
         }
         for (let i = idx; i < this._coinPool.length; i++) {

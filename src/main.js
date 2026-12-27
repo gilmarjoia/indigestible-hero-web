@@ -70,6 +70,8 @@ async function init() {
     const powerups = new PowerUpManager();
     const puVisuals = new PowerUpVisuals(scn.scene, player, effects, powerups);
     chunks.powerups = powerups;
+    // Moeda dos chunks também toca (antes era muda).
+    chunks.onCoinCollect = () => audio.playSFX('coin');
 
     /** Coleta de moeda em qualquer bioma (valor dobra com o 2x). */
     const collectCoin = (pos) => {
@@ -355,7 +357,6 @@ async function init() {
     });
 
     player.on('jump', () => { audio.playSFX('jump'); effects.jump(player.position); });
-    player.on('coin', () => audio.playSFX('coin'));
     player.on('hit', () => audio.playSFX('hit'));
     // Efeitos cartoon por evento do jogador (só visual).
     player.on('land', () => {

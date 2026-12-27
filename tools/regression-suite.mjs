@@ -88,6 +88,10 @@ const { IncomingFood, INCOMING, isCrossingFair, incomingReaction } =
     await import('../src/events/IncomingFood.js');
 const { INCOMING_FOOD_MAPS } =
     await import('../src/sprites/incomingFood.js');
+const { generateCoinPath, validateCoinPath } =
+    await import('../src/pcg/CoinPaths.js');
+const { GAME_CONFIG } = await import('../src/config/GameConfig.js');
+const { AudioManager } = await import('../src/audio/AudioManager.js');
 
 // ─── Infraestrutura da suíte ───────────────────────────────────
 const fmt = (n, d = 2) => Number(n).toFixed(d).replace('.', ',');
@@ -1352,6 +1356,199 @@ function checkToboggan() {
     return { pass, details };
 }
 
+// ─── 13. Caminhos de moedas + som de moeda ───────────────────
+// Pedido do Gilmar (2026-12-27): moedas mais frequentes, como
+// caminho a seguir, e som ao pegar. A suíte prova: caminho
+// seguro em TODOS os chunks reais (nunca guia para a morte),
+// densidade por bioma, arco do Estômago nascendo/pousando sobre
+// plataforma, coleta dos chunks chamando o som (era muda),
+// sequência subindo de altura e ímã coletando com som.
+async function checkCoins() {
+    const details = [];
+    let pass = true;
+
+    // Densidade e segurança por bioma de chunk.
+    const byBiome = {};
+    let violations = [];
+    for (const file of readdirSync(join(ROOT, 'public/chunks'))) {
+        if (!file.endsWith('.json')) continue;
+        const data = JSON.parse(
+            readFileSync(join(ROOT, 'public/chunks', file), 'utf8'));
+        const coins = generateCoinPath(data, data.biome);
+        violations = violations.concat(
+            validateCoinPath(data, data.biome, coins));
+        byBiome[data.biome] = byBiome[data.biome]
+            || { coins: 0, len: 0, old: 0 };
+        byBiome[data.biome].coins += coins.length;
+        byBiome[data.biome].len += data.length;
+        byBiome[data.biome].old += (data.coins || []).length;
+    }
+    const dens = {};
+    let densOk = true;
+    for (const [biome, t] of Object.entries(byBiome)) {
+        dens[biome] = t.coins / t.len;
+        // Estômago/Delgado não usam o gerador (moedas do módulo).
+        if (biome !== 'estomago' && biome !== 'intestino_delgado'
+            && (dens[biome] < 0.28 || dens[biome] > 0.48)) {
+            densOk = false;
+        }
+    }
+    pass &&= violations.length === 0 && densOk;
+    details.push(`caminho seguro nos 42 chunks: ${violations.length} `
+        + `violações${violations.length ? ' — ' + violations[0] : ''}; `
+        + `densidade ${Object.entries(dens)
+            .filter(([b]) => b !== 'estomago'
+                && b !== 'intestino_delgado')
+            .map(([b, d]) => `${b} ${fmt(d)}/m`).join(', ')} `
+        + `(antes ~0,09/m; Estômago/Delgado são dos módulos)`);
+
+    // Estômago: toda moeda sobre plataforma ou em arco entre
+    // plataformas vizinhas (nunca apontando para o ácido).
+    const layout = generateEstomagoLayout();
+    const main = layout.platforms.filter(p => p.type !== 'vanish')
+        .sort((a, b) => a.s - b.s);
+    let unsafe = 0;
+    for (const c of layout.coins) {
+        const over = layout.platforms.some(p =>
+            Math.abs(c.s - p.s) <= p.halfL
+            && Math.abs(c.laneX - p.laneX) <= p.halfW);
+        if (over) continue;
+        const arc = main.some((p, i) => {
+            const q = main[i + 1];
+            return q && c.s > p.s + p.halfL - 1.6
+                && c.s < q.s - q.halfL + 1.6
+                && c.laneX >= Math.min(p.laneX, q.laneX) - 0.1
+                && c.laneX <= Math.max(p.laneX, q.laneX) + 0.1;
+        });
+        if (!arc) unsafe++;
+    }
+    const estCoins = layout.coins.filter(c => c.s < 468).length;
+    const estOk = unsafe === 0 && estCoins / 468 > 0.28;
+    pass &&= estOk;
+    details.push(`Estômago: ${estCoins} moedas nos 468 m da fase `
+        + `(${fmt(estCoins / 468)}/m), ${unsafe} fora de plataforma/arco`);
+
+    // Economia: moedas geradas por corrida típica (distância da
+    // fase pela rampa de velocidade × densidade) e total da loja.
+    const speedAt = t => Math.min(8 + t / 120 * 14, 22);
+    const phaseDist = (t0, t1) => {
+        let d = 0;
+        for (let t = t0; t < t1; t += 0.05) d += speedAt(t) * 0.05;
+        return d;
+    };
+    const spawned = {
+        boca: phaseDist(0, 20) * dens.boca,
+        esofago: phaseDist(20, 50) * dens.esofago,
+        estomago: estCoins,
+        intestino_delgado: phaseDist(80, 115) * (29 / 150),
+        intestino_grosso: phaseDist(115, 150) * dens.intestino_grosso,
+        saida: phaseDist(150, 170) * dens.saida,
+    };
+    const totalSpawned = Object.values(spawned)
+        .reduce((a, b) => a + b, 0);
+    const shopTotal = [...GAME_CONFIG.characters,
+        ...GAME_CONFIG.accessories]
+        .reduce((a, i) => a + i.cost, 0);
+    const econOk = totalSpawned > 750 && totalSpawned < 1200
+        && shopTotal === 7575;
+    pass &&= econOk;
+    details.push(`corrida completa gera ~${fmt(totalSpawned, 0)} moedas `
+        + `(${Object.entries(spawned)
+            .map(([b, n]) => `${b} ${fmt(n, 0)}`).join(', ')}); `
+        + `loja total ${shopTotal} (preços ×1,5)`);
+
+    // Coleta dos chunks chama o som, inclusive com ímã.
+    const loader = new ChunkLoader();
+    for (const file of readdirSync(join(ROOT, 'public/chunks'))) {
+        if (!file.endsWith('.json')) continue;
+        const data = JSON.parse(
+            readFileSync(join(ROOT, 'public/chunks', file), 'utf8'));
+        if (!loader._chunks.has(data.biome)) {
+            loader._chunks.set(data.biome, []);
+        }
+        loader._chunks.get(data.biome).push(data);
+    }
+    const chunks = new ChunkManager(scene, loader, gm);
+    let soundCalls = 0;
+    chunks.onCoinCollect = () => { soundCalls++; };
+    chunks.onObstacleHit = () => true; // atravessa para contar moedas
+    const pu = new PowerUpManager();
+    chunks.powerups = pu;
+    gm.startGame();
+    gm.biome = 'boca';
+    player.groundProvider = null;
+    chunks.start(0);
+    const runCoins = (seconds, magnet) => {
+        if (magnet) pu.activate('coinMagnet');
+        const beforeP = gm.vars.coinPickups;
+        const beforeS = soundCalls;
+        for (let i = 0; i < 60 * seconds; i++) {
+            gm.vars.peristaticSpeed = 10;
+            gm.vars.speedMultiplier = 1;
+            player.update(1 / 60);
+            chunks.update(player.position.z, player, {
+                dt: 1 / 60, time: i / 60, biome: 'boca',
+                chew: { amount: 1, warning: 0 },
+                playerZ: player.position.z,
+            });
+            if (magnet) pu.update(1 / 60);
+        }
+        return {
+            pickups: gm.vars.coinPickups - beforeP,
+            sounds: soundCalls - beforeS,
+        };
+    };
+    const plain = runCoins(12, false);
+    const magnet = runCoins(8, true);
+    const collectOk = plain.pickups >= 12
+        && plain.sounds === plain.pickups
+        && magnet.pickups >= 8
+        && magnet.sounds === magnet.pickups
+        && chunks.activeCoinCount <= 96;
+    pass &&= collectOk;
+    details.push(`coleta correndo 12 s: ${plain.pickups} moedas, `
+        + `${plain.sounds} sons; com ímã 8 s: ${magnet.pickups} moedas, `
+        + `${magnet.sounds} sons; pool ativo ${chunks.activeCoinCount}/96`);
+    chunks.stop();
+
+    // Som em sequência: altura sobe a cada moeda rápida e zera
+    // depois da pausa; ganho recua (não estoura na chuva).
+    const audio = new AudioManager();
+    const freqs = [];
+    const gains = [];
+    const node = () => ({
+        type: '', frequency: { value: 0, setValueAtTime(f) { freqs.push(f); },
+            exponentialRampToValueAtTime() {} },
+        gain: { value: 0, setValueAtTime() {},
+            exponentialRampToValueAtTime(v) { gains.push(v); } },
+        connect() {}, start() {}, stop() {},
+    });
+    audio._ctx = {
+        state: 'running', currentTime: 0, sampleRate: 44100,
+        createOscillator: node, createGain: node,
+        createBiquadFilter: node,
+    };
+    audio._sfxBus = node();
+    for (let i = 0; i < 6; i++) {
+        audio._ctx.currentTime = i * 0.12;
+        audio.playSFX('coin');
+    }
+    const firstNotes = freqs.filter((_, i) => i % 3 === 0);
+    const rising = firstNotes.every((f, i) =>
+        i === 0 || f > firstNotes[i - 1]);
+    audio._ctx.currentTime = 5;
+    audio.playSFX('coin');
+    const resetOk = audio.coinSfx.streak === 0
+        && audio.coinSfx.count === 7;
+    const audioOk = rising && resetOk;
+    pass &&= audioOk;
+    details.push(`som de moeda: 6 coletas rápidas sobem `
+        + `${firstNotes.map(f => fmt(f, 0)).join('→')} Hz, `
+        + `pausa zera a sequência (${resetOk ? 'ok' : 'FALHOU'})`);
+    return { pass, details };
+}
+
+
 // ─── Registro e execução ───────────────────────────────────────
 // Para adicionar uma checagem: função check<Nome>() acima +
 // uma linha aqui. Bug novo achado jogando entra nesta lista.
@@ -1368,6 +1565,7 @@ const CHECKS = [
     ['Opções (gráficos, sons, idioma)', checkOptions],
     ['Alimentos por trás (aviso, desvio, pulo, justiça)', checkIncomingFood],
     ['Esôfago tobogã (sentado, deitado, pulinho, transições)', checkToboggan],
+    ['Caminhos de moedas (rota segura, densidade, som)', checkCoins],
 ];
 
 console.log('Suíte de regressão — Indigestible Hero');
