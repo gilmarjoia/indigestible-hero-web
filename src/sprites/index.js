@@ -21,7 +21,7 @@ import { ESOFAGO_SCENE_MAPS, ESOFAGO_SCENE_REPEAT } from './esofagoScene.js';
 import { ESTOMAGO_SCENE_MAPS, ESTOMAGO_SCENE_REPEAT } from './estomagoScene.js';
 import { DELGADO_SCENE_MAPS, DELGADO_SCENE_REPEAT } from './delgadoScene.js';
 import { POWERUP_MAPS } from './powerups.js';
-import { INCOMING_FOOD_MAPS } from './incomingFood.js';
+import { INCOMING_FOOD_MAPS, WARNING_ARROW_MAPS } from './incomingFood.js';
 
 // O personagem não é mais sprite pixel: virou modelo 3D procedural
 // (src/player/CornModel3D.js, pedido do usuário 2026-12-19). Os
@@ -200,6 +200,16 @@ export function getIncomingFoodTexture(name) {
             name, _textureFromMap(INCOMING_FOOD_MAPS[name]));
     }
     return _incomingFoodTexCache.get(name);
+}
+
+/** Textura da seta de aviso piscando ('solid' | 'liquid'). */
+export function getWarningArrowTexture(kind) {
+    const key = `arrow:${kind}`;
+    if (!_incomingFoodTexCache.has(key)) {
+        _incomingFoodTexCache.set(
+            key, _textureFromMap(WARNING_ARROW_MAPS[kind]));
+    }
+    return _incomingFoodTexCache.get(key);
 }
 
 // ─── Sprites THREE ──────────────────────────────────────────

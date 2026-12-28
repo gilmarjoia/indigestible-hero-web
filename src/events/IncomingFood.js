@@ -7,9 +7,11 @@
  * jogador desvia. Mora na Boca e no Esôfago, onde a comida de
  * verdade desceria; do Estômago em diante não acontece.
  *
- * AVISO É O CORAÇÃO DA MECÂNICA: 1,8 s de faixa(s) destacada(s)
- * no chão (tira + setas apontando para a frente, na cor do tipo)
- * mais som de mastigada/gole ANTES de o alimento entrar em cena.
+ * AVISO É O CORAÇÃO DA MECÂNICA: 1,8 s de UMA seta piscando por
+ * faixa ocupada (pedido do Gilmar em 2026-12-27: sem faixa/tira
+ * no chão, só a seta na faixa por onde o alimento vai passar,
+ * apontando para a frente) mais som de mastigada/gole ANTES de
+ * o alimento entrar em cena.
  * O jogador sabe para onde NÃO deve ir sem adivinhar. Depois do
  * aviso o alimento entra por trás (3,4 m atrás do grão, em
  * primeiro plano) a 6 m/s relativos e cruza o plano do grão
@@ -48,7 +50,9 @@ import { GameState } from '../core/GameManager.js';
 import {
     trackCenterX, trackElevationY, trackHeading, trackSlopeY,
 } from '../world/TrackPath.js';
-import { getIncomingFoodTexture } from '../sprites/index.js';
+import {
+    getIncomingFoodTexture, getWarningArrowTexture,
+} from '../sprites/index.js';
 import {
     INCOMING_FOOD_MAPS, SOLID_VARIANTS, LIQUID_VARIANTS,
 } from '../sprites/incomingFood.js';
@@ -164,39 +168,21 @@ export class IncomingFood {
 
     // ─── Visuais ───────────────────────────────────────────────
     _buildVisuals(scene) {
-        // Tiras de aviso por faixa ocupada (até 2): segmentos de
-        // chão seguindo o traçado + setas apontando para a frente.
-        this._stripGeo = new THREE.PlaneGeometry(1.64, 2.3);
-        this._stripGeo.rotateX(-Math.PI / 2);
-        const chev = new THREE.BufferGeometry();
-        chev.setAttribute('position', new THREE.BufferAttribute(
-            new Float32Array([
-                -0.4, 0, -0.45, 0.4, 0, -0.45, 0, 0, 0.5,
-            ]), 3));
-        chev.computeVertexNormals();
-        this._chevronGeo = chev;
-
-        this._warningSlots = [];
+        // Seta de aviso por faixa ocupada (até 2): sprite pixel
+        // art flutuando sobre a faixa, à frente do grão,
+        // piscando. Sem tira/faixa no chão (2026-12-27).
+        this._arrowSlots = [];
         for (let slot = 0; slot < 2; slot++) {
-            const segments = [];
-            for (let i = 0; i < 9; i++) {
-                const strip = new THREE.Mesh(this._stripGeo,
-                    new THREE.MeshBasicMaterial({
-                        color: 0xFF2E4C, transparent: true, opacity: 0,
-                        depthWrite: false, side: THREE.DoubleSide,
-                    }));
-                const arrow = new THREE.Mesh(this._chevronGeo,
-                    new THREE.MeshBasicMaterial({
-                        color: 0xFFF3B0, transparent: true, opacity: 0,
-                        depthWrite: false, side: THREE.DoubleSide,
-                    }));
-                strip.visible = arrow.visible = false;
-                strip.renderOrder = 2;
-                arrow.renderOrder = 3;
-                scene.add(strip, arrow);
-                segments.push({ strip, arrow });
-            }
-            this._warningSlots.push(segments);
+            const arrow = new THREE.Sprite(new THREE.SpriteMaterial({
+                map: getWarningArrowTexture('solid'),
+                transparent: true, alphaTest: 0.02, opacity: 0,
+                depthWrite: false,
+            }));
+            arrow.center.set(0.5, 0.5);
+            arrow.visible = false;
+            arrow.renderOrder = 4;
+            scene.add(arrow);
+            this._arrowSlots.push(arrow);
         }
 
         // Alimento por faixa ocupada (sprite pixel art + sombra).
@@ -230,11 +216,7 @@ export class IncomingFood {
     }
 
     _hideVisuals() {
-        for (const segments of this._warningSlots) {
-            for (const { strip, arrow } of segments) {
-                strip.visible = arrow.visible = false;
-            }
-        }
+        for (const arrow of this._arrowSlots) arrow.visible = false;
         for (const { sprite, shadow } of this._foodSlots) {
             sprite.visible = shadow.visible = false;
         }
@@ -290,6 +272,11 @@ export class IncomingFood {
             rel: this._rel, crossZ: this._crossZ,
             nextWarningZ: this._nextWarningZ,
             eventCount: this._eventCount,
+            arrows: this._arrowSlots.map(a => ({
+                visible: a.visible, opacity: a.material.opacity,
+                x: a.position.x, y: a.position.y, z: a.position.z,
+                scale: a.scale.x,
+            })),
         };
     }
 
@@ -377,17 +364,14 @@ export class IncomingFood {
         this._rel = -CFG.startBehindMeters;
         const first = this._eventCount === 0;
         this._eventCount++;
-        // Cor do aviso por tipo, com contraste nos dois chãos:
-        // sólido laranja com seta vinho (vermelho sumia na
-        // língua rosa da Boca), líquido azul com seta branca.
-        const stripColor = this._kind === 'solid' ? 0xFF8A00 : 0x1E9BE0;
-        const arrowColor = this._kind === 'solid' ? 0x7A0C1E : 0xFFFFFF;
-        for (const segments of this._warningSlots) {
-            for (const { strip, arrow } of segments) {
-                strip.material.color.setHex(stripColor);
-                arrow.material.color.setHex(arrowColor);
-            }
+        // Seta por tipo: sólido laranja com "!", líquido azul
+        // com gota — contraste nos dois chãos (língua rosa da
+        // Boca e túnel vermelho do Esôfago).
+        for (const arrow of this._arrowSlots) {
+            arrow.material.map = getWarningArrowTexture(this._kind);
+            arrow.material.needsUpdate = true;
         }
+        this._updateWarningVisuals(player, 0);
         this.onWarning?.(this._kind, first);
     }
 
@@ -478,32 +462,39 @@ export class IncomingFood {
     }
 
     _updateWarningVisuals(player, warnFrac) {
-        // Pulso por distância percorrida (determinístico), mais
-        // forte conforme o alimento se aproxima.
-        const pulse = 0.5 + 0.5 * Math.sin(
-            (player.position.z - this._warnStartZ) * 1.35);
-        const stripOpacity = 0.36 + 0.24 * pulse + 0.14 * warnFrac;
-        const arrowOpacity = 0.55 + 0.40 * pulse;
-        this._warningSlots.forEach((segments, slot) => {
+        // Piscada determinística por DISTÂNCIA desde o aviso
+        // (nunca por frame): ciclo de ~0,45 s na velocidade do
+        // aviso, acesa a maior parte do ciclo e apagando breve,
+        // mais urgente conforme o alimento se aproxima. A seta
+        // flutua sobre a faixa ocupada, ~3,0 m à frente do grão, sobre a faixa,
+        // apontando para a frente — sentido em que o alimento
+        // vem de trás ultrapassando; perto o bastante para ler
+        // a faixa, sem esconder o grão nem o caminho, sobe e
+        // desce de leve no mesmo ciclo e some quando o alimento
+        // já cruzou (aí quem avisa é o próprio alimento à frente).
+        const travelled = player.position.z - this._warnStartZ;
+        const cycle = (travelled / Math.max(1, this._speedAtWarn)) / 0.45;
+        const phase = cycle - Math.floor(cycle);
+        // Acesa 65% do ciclo, apaga suave nos 35% restantes.
+        const blink = phase < 0.65
+            ? 1 : Math.max(0.12, 1 - (phase - 0.65) / 0.35 * 1.6);
+        const urgency = 0.85 + 0.15 * Math.min(1, warnFrac);
+        const bob = Math.sin(cycle * Math.PI * 2) * 0.08;
+        const crossed = this._phase === 'approach' && this._rel > 1.2;
+        this._arrowSlots.forEach((arrow, slot) => {
             const laneIdx = this._lanes[slot];
-            segments.forEach(({ strip, arrow }, i) => {
-                if (laneIdx === undefined) {
-                    strip.visible = arrow.visible = false;
-                    return;
-                }
-                const z = player.position.z - 3 + i * 2.25;
-                const x = trackCenterX(z) + LANES_X[laneIdx];
-                const y = trackElevationY(z);
-                const yaw = trackHeading(z);
-                const pitch = -Math.atan(trackSlopeY(z));
-                strip.visible = arrow.visible = true;
-                strip.position.set(x, y + 0.07, z);
-                strip.rotation.set(pitch, yaw, 0, 'YXZ');
-                strip.material.opacity = stripOpacity;
-                arrow.position.set(x, y + 0.09, z);
-                arrow.rotation.set(pitch, yaw, 0, 'YXZ');
-                arrow.material.opacity = arrowOpacity;
-            });
+            if (laneIdx === undefined || crossed) {
+                arrow.visible = false;
+                return;
+            }
+            const z = player.position.z + 3.0;
+            const x = trackCenterX(z) + LANES_X[laneIdx];
+            const y = trackElevationY(z) + 1.95 + bob;
+            arrow.visible = true;
+            arrow.position.set(x, y, z);
+            const scale = (1.22 + 0.14 * blink) * urgency;
+            arrow.scale.set(scale * 0.82, scale, 1);
+            arrow.material.opacity = blink;
         });
     }
 

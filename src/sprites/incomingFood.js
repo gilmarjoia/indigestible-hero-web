@@ -177,3 +177,51 @@ export const INCOMING_FOOD_MAPS = {
 
 export const SOLID_VARIANTS = ['meat', 'broccoli', 'bolus'];
 export const LIQUID_VARIANTS = ['juice', 'water', 'soda'];
+
+/**
+ * Seta de aviso (2026-12-27, pedido do Gilmar): substitui a tira
+ * no chão. Uma seta piscando por faixa ocupada, apontando para a
+ * frente (sentido em que o alimento vem, de trás ultrapassando o
+ * grão). Sólido = laranja com "!"; líquido = azul com gota.
+ */
+function warningArrowRows(kind) {
+    const W = 18, H = 22, cx = (W - 1) / 2;
+    const rows = [];
+    for (let y = 0; y < H; y++) {
+        // Cabeça triangular (y 0–10) + haste (y 11–21).
+        const half = y <= 10 ? 0.5 + y * 0.78 : 3.2;
+        let row = '';
+        for (let x = 0; x < W; x++) {
+            const d = Math.abs(x - cx);
+            if (d > half) { row += '.'; continue; }
+            const edge = d > half - 1.15 || y === H - 1
+                || (y === 11 && d > 3.2);
+            row += edge ? 'K' : 'A';
+        }
+        rows.push(row.split(''));
+    }
+    const put = (x, y, c) => { if (rows[y] && rows[y][x]) rows[y][x] = c; };
+    if (kind === 'solid') {
+        for (let y = 6; y <= 13; y++) { put(8, y, 'W'); put(9, y, 'W'); }
+        put(8, 16, 'W'); put(9, 16, 'W'); put(8, 17, 'W'); put(9, 17, 'W');
+    } else {
+        // Gota branca na haste/cabeça.
+        const drop = [[8,6],[9,6],[7,8],[8,8],[9,8],[10,8],
+            [7,10],[8,10],[9,10],[10,10],[7,12],[8,12],[9,12],[10,12],
+            [8,14],[9,14]];
+        for (const [x,y] of drop) put(x, y, 'W');
+        put(8, 7, 'W'); put(9, 7, 'W');
+    }
+    return rows.map(r => r.join(''));
+}
+
+export const WARNING_ARROW_MAPS = {
+    solid: {
+        w: 18, h: 22, rows: warningArrowRows('solid'),
+        palette: { K: '#3A0A12', A: '#FF8A00', W: '#FFF3B0' },
+    },
+    liquid: {
+        w: 18, h: 22, rows: warningArrowRows('liquid'),
+        palette: { K: '#062A3A', A: '#1E9BE0', W: '#FFFFFF' },
+    },
+};

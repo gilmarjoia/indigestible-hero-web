@@ -1098,6 +1098,60 @@ function checkIncomingFood() {
         + `${fmt(reaction.approachSeconds)} s = ${fmt(reaction.reactionSeconds)} s `
         + `do aviso ao cruzamento (${fmt(reaction.totalDistance, 1)} m a 13,83 m/s)`);
 
+    // Seta piscando (2026-12-27): uma por faixa ocupada, sem
+    // tira no chão, piscada por distância e posição na faixa.
+    {
+        let arrowsOk = true, minOp = 1, maxOp = 0, maxLaneErr = 0;
+        for (const lanes of [[1], [0, 1], [1, 2]]) {
+            gm.startGame();
+            player.groundProvider = null;
+            player.mesh.position.z = 300; // ladeira do Esôfago
+            incoming.onWarning = () => {};
+            incoming.onHit = () => true;
+            incoming.onPass = () => {};
+            incoming.startRun();
+            incoming.forceNext(
+                { kind: 'solid', lanes, variant: 'meat' }, 300);
+            let sawWarning = false;
+            for (let i = 0; i < 60 * 3; i++) {
+                gm.vars.peristaticSpeed = 12;
+                gm.vars.speedMultiplier = 1;
+                player.update(1 / 60);
+                incoming.update(1 / 60, player);
+                const snap = incoming.snapshot;
+                if (snap.phase === 'warning') {
+                    sawWarning = true;
+                    const vis = snap.arrows.filter(a => a.visible);
+                    if (vis.length !== lanes.length) arrowsOk = false;
+                    vis.forEach((a, k) => {
+                        minOp = Math.min(minOp, a.opacity);
+                        maxOp = Math.max(maxOp, a.opacity);
+                        const expectX = trackCenterX(a.z)
+                            + [-2, 0, 2][lanes[k]];
+                        maxLaneErr = Math.max(maxLaneErr,
+                            Math.abs(a.x - expectX));
+                        if (Math.abs(a.z - (player.position.z + 3.0)) > 0.01) {
+                            arrowsOk = false;
+                        }
+                    });
+                }
+                if (snap.phase === 'idle' && sawWarning) break;
+            }
+            if (!sawWarning) arrowsOk = false;
+        }
+        // Sem tira/faixa no chão: nenhum mesh plano de aviso.
+        const noStrip = !incoming._warningSlots
+            && incoming._arrowSlots.length === 2
+            && incoming._arrowSlots.every(a => a.isSprite);
+        const blinkOk = maxOp > 0.95 && minOp < 0.4;
+        const ok = arrowsOk && noStrip && blinkOk && maxLaneErr < 0.01;
+        pass &&= ok;
+        details.push(`seta piscando: 1–2 setas só nas faixas ocupadas, `
+            + `opacidade ${fmt(minOp)}–${fmt(maxOp)} no ciclo, erro de `
+            + `faixa ${fmt(maxLaneErr, 3)} m, sem tira no chão `
+            + `${noStrip ? 'ok' : 'FALHOU'}${ok ? '' : ` [arrows=${arrowsOk} blink=${blinkOk}]`}`);
+    }
+
     // Desenho = colisão em todas as variantes.
     let maxInvisible = 0;
     for (const [variant, def] of Object.entries(INCOMING_FOOD_MAPS)) {
