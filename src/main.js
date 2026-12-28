@@ -220,6 +220,10 @@ async function init() {
     // Segunda Vida salva). Dica ensinando na primeira vez.
     const incomingFood = new IncomingFood(scn.scene, gm, effects);
     incomingFood.obstacleProvider = () => chunks.obstacleSnapshot();
+    // Moedas da faixa ocupada apagam durante o aviso (decisão
+    // do Gilmar, 2026-12-28): o ChunkManager consulta o estado
+    // do evento a cada frame; o planejador não muda.
+    chunks.coinBlackoutProvider = () => incomingFood.coinBlackout;
     incomingFood.onWarning = (kind, first) => {
         audio.playSFX(kind === 'solid'
             ? 'incomingWarnSolid' : 'incomingWarnLiquid');
@@ -454,10 +458,16 @@ async function init() {
             obstacleContext.chew = scn.bocaModule.chewState;
             obstacleContext.playerZ = player.position.z;
             obstacleContext.squeeze = scn.esofagoModule.squeezeState;
-            chunks.update(player.position.z, player, obstacleContext);
+            // Alimento por trás ANTES dos chunks: o aviso que
+            // começa neste frame já apaga as moedas da faixa
+            // ocupada neste mesmo frame (sem um frame de caminho
+            // contradizendo a seta), e o cruzamento idem. O
+            // planejador lê o snapshot de obstáculos do frame
+            // anterior — os chunks já nasceram, nada muda.
             if (gm.state === GameState.PLAYING) {
                 incomingFood.update(dt, player);
             }
+            chunks.update(player.position.z, player, obstacleContext);
             hud.tick();
             // Efeitos atualizam também fora do PLAYING (a explosão
             // de estrelas da morte precisa terminar de tocar); no

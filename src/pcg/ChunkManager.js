@@ -89,6 +89,10 @@ export class ChunkManager {
         // antes esta coleta era MUDA — só Estômago/Delgado
         // tocavam, relato do Gilmar 2026-12-27).
         this.onCoinCollect = null;
+        // Apagamento de moedas na faixa ocupada pelo alimento
+        // por trás (2026-12-28): provider ligado no main devolve
+        // o estado do IncomingFood (null fora do aviso).
+        this.coinBlackoutProvider = null;
         this.onPowerUpCollect = null;
         this.onObstacleHit = null;
         this.groundQuery = null;
@@ -246,12 +250,26 @@ export class ChunkManager {
         const delgadoBoundary = context.delgado?.active && inEstomago
             ? context.delgado.boundaryZ : Infinity;
 
+        // Apagamento de moedas do aviso de alimento por trás:
+        // moeda do caminho na faixa ocupada, na janela legível
+        // ao redor do grão, encolhe e some — o caminho continua
+        // nas faixas seguras e para de contradizer a seta.
+        const blackout = this.coinBlackoutProvider
+            ? this.coinBlackoutProvider() : null;
+        const LANES_X = [-2, 0, 2];
+        const isBlacked = (coin) => !!blackout
+            && coin.trackZ >= playerZ - blackout.behindMeters
+            && coin.trackZ <= playerZ + blackout.aheadMeters
+            && blackout.lanes.some(l =>
+                Math.abs(coin.trackLaneX - LANES_X[l])
+                    <= blackout.laneReach);
+
         // Coin / obstacle update + collision
         this._coinPool.forEachActive(coin => {
             const moduleCoinZone = inEstomago || inDelgado
                 || coin.mesh.position.z >= delgadoBoundary;
-            coin.mesh.visible = !moduleCoinZone;
             if (moduleCoinZone) {
+                coin.mesh.visible = false;
                 // Recicla sem contar como perdida (não era coletável).
                 if (coin.mesh.position.z < playerZ - 3) {
                     this._coinPool.release(coin);
@@ -259,6 +277,42 @@ export class ChunkManager {
                 }
                 return;
             }
+            const blacked = isBlacked(coin);
+            if (blacked) {
+                coin.blackedOut = true;
+                coin.magnetized = false; // ímã não pega apagada
+                // O grão já passou dela apagada: não reaparece
+                // atrás/debaixo dele quando o aviso acabar.
+                if (coin.trackZ <= playerZ + 0.3) {
+                    coin.suppressed = true;
+                }
+            } else if (coin.blackedOut && !coin.suppressed) {
+                // Aviso acabou e ela ainda está à frente: volta
+                // ao tamanho normal (o giro retoma no update).
+                coin.blackedOut = false;
+                coin.mesh.scale.set(0.54, 0.54, 1);
+            }
+            if (blacked || coin.suppressed) {
+                // Encolhe rápido no começo do aviso (fade por
+                // distância) e some; suprimida já é invisível.
+                const shrink = coin.suppressed
+                    ? 0 : Math.max(0, 1 - (blackout?.fade ?? 1));
+                coin.mesh.visible = shrink > 0.02;
+                if (coin.mesh.visible) {
+                    coin.mesh.scale.set(
+                        0.54 * shrink, 0.54 * shrink, 1);
+                }
+                // Recicla em silêncio atrás: moeda apagada NÃO
+                // conta como perdida (missCoin puniria o jogador
+                // por obedecer à seta).
+                if (coin.mesh.position.z < playerZ - 3
+                    && coin.trackZ < playerZ - 3) {
+                    this._coinPool.release(coin);
+                    coin.deactivate();
+                }
+                return;
+            }
+            coin.mesh.visible = true;
             coin.update();
             // Ímã de Moedas: moeda dentro do raio voa até a posição
             // ATUAL do grão (sem trocar de faixa), com movimento
@@ -458,7 +512,7 @@ export class ChunkManager {
             const coin = this._coinPool.acquire();
             coin.activate(trackToWorld(
                 c.laneX, c.y, startZ + c.z, this._spawnPos,
-            ));
+            ), { laneX: c.laneX, z: startZ + c.z });
         }
 
         // Spawn obstacles — cada um do seu tipo (pool por tipo).
@@ -602,6 +656,21 @@ export class ChunkManager {
             });
         });
         return { obstacles, knownUntilZ: this._tailZ };
+    }
+
+    /** Moedas ativas em coordenadas de pista — sonda da prova
+     *  do apagamento (visível/apagada/suprimida por faixa). */
+    coinSnapshot() {
+        const list = [];
+        this._coinPool.forEachActive(coin => list.push({
+            laneX: coin.trackLaneX, z: coin.trackZ,
+            visible: coin.mesh.visible,
+            blackedOut: coin.blackedOut,
+            suppressed: coin.suppressed,
+            magnetized: coin.magnetized,
+            scale: coin.mesh.scale.y,
+        }));
+        return list;
     }
 
     /** Moedas ativas no pool — sonda de custo da prova. */

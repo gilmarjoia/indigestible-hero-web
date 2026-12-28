@@ -1229,6 +1229,170 @@ function checkIncomingFood() {
         + `justo adiando até 48 m nos chunks reais; 3 faixas nunca, `
         + `saída fechada e decisão simultânea rejeitadas`);
 
+
+    // Moedas apagadas na faixa ocupada (decisão do Gilmar,
+    // 2026-12-28): durante o aviso, nenhuma moeda visível do
+    // caminho na faixa que a seta manda abandonar; o caminho
+    // continua nas faixas seguras; moeda apagada não coleta
+    // nem com ímã, não conta como perdida e não reaparece
+    // atrás do grão; depois do cruzamento as seguintes voltam.
+    {
+        // Enumeração nos chunks reais: conflito antes (moeda
+        // visível na faixa ocupada na janela legível) e depois
+        // do apagamento, e moedas perdidas por evento.
+        const coinSeq = [];
+        let coff = 0;
+        for (let rep = 0; rep < 3; rep++) {
+            for (const biome of ['boca', 'esofago']) {
+                const files = readdirSync(join(ROOT, 'public/chunks'))
+                    .filter(f => f.startsWith(`${biome}_`)).sort();
+                for (const file of files) {
+                    const data = JSON.parse(readFileSync(
+                        join(ROOT, 'public/chunks', file), 'utf8'));
+                    for (const c of generateCoinPath(data, biome)) {
+                        coinSeq.push({ laneX: c.laneX, z: coff + c.z });
+                    }
+                    coff += data.length;
+                }
+            }
+        }
+        let ev = 0, conflictBefore = 0, visibleAfter = 0, lost = 0;
+        for (let startZ = 40; startZ < coff - 120; startZ += 10) {
+            for (const lanes of [[0], [1], [2], [0, 1], [1, 2]]) {
+                ev++;
+                const crossZ = startZ
+                    + incomingReaction(12).totalDistance;
+                const occ = c => lanes.some(l =>
+                    Math.abs(c.laneX - [-2, 0, 2][l])
+                        <= INCOMING.coinBlackoutLaneReach);
+                const inWindow = coinSeq.filter(c => occ(c)
+                    && c.z >= startZ
+                        - INCOMING.coinBlackoutBehindMeters
+                    && c.z <= startZ
+                        + INCOMING.coinBlackoutAheadMeters);
+                if (inWindow.length) conflictBefore++;
+                // Depois: o apagamento cobre exatamente a janela.
+                visibleAfter += inWindow.filter(c =>
+                    !(c.z >= startZ
+                        - INCOMING.coinBlackoutBehindMeters
+                    && c.z <= startZ
+                        + INCOMING.coinBlackoutAheadMeters)).length;
+                lost += coinSeq.filter(c => occ(c)
+                    && c.z >= startZ && c.z <= crossZ + 2.4).length;
+            }
+        }
+        const enumOk = visibleAfter === 0 && lost / ev < 8;
+        pass &&= enumOk;
+        details.push(`moedas na faixa ocupada: conflito em `
+            + `${conflictBefore}/${ev} eventos enumerados antes, `
+            + `${visibleAfter} moedas visíveis na janela depois do `
+            + `apagamento; ~${fmt(lost / ev, 1)} moedas apagadas e `
+            + `passadas por evento a 12 m/s`);
+
+        // Integração real: ChunkManager + IncomingFood + ímã,
+        // na ordem do main (alimento antes dos chunks).
+        const loader = new ChunkLoader();
+        for (const file of readdirSync(join(ROOT, 'public/chunks'))) {
+            if (!file.endsWith('.json')) continue;
+            const data = JSON.parse(readFileSync(
+                join(ROOT, 'public/chunks', file), 'utf8'));
+            if (!loader._chunks.has(data.biome)) {
+                loader._chunks.set(data.biome, []);
+            }
+            loader._chunks.get(data.biome).push(data);
+        }
+        const chunks = new ChunkManager(scene, loader, gm);
+        chunks.onObstacleHit = () => true;
+        chunks.coinBlackoutProvider = () => incoming.coinBlackout;
+        const puM = new PowerUpManager();
+        chunks.powerups = puM;
+        let integOk = true, maxVisibleOcc = 0, safeVisible = 0;
+        let suppressedSeen = 0, restoredSeen = 0, magnetBlacked = 0;
+        for (const [kind, lanes, variant] of [
+            ['solid', [1], 'meat'], ['liquid', [0, 1], 'juice'],
+        ]) {
+            gm.startGame();
+            gm.biome = 'boca';
+            player.groundProvider = null;
+            player.mesh.position.z = 30;
+            chunks.start(0);
+            puM.reset();
+            puM.activate('coinMagnet');
+            incoming.onWarning = () => {};
+            incoming.onHit = () => true;
+            incoming.onPass = () => {};
+            incoming.startRun();
+            incoming.forceNext({ kind, lanes, variant }, 30);
+            let warned = false;
+            for (let i = 0; i < 60 * 7; i++) {
+                gm.vars.peristaticSpeed = 10;
+                gm.vars.speedMultiplier = 1;
+                player.update(1 / 60);
+                incoming.update(1 / 60, player);
+                chunks.update(player.position.z, player, {
+                    dt: 1 / 60, time: i / 60, biome: 'boca',
+                    chew: { amount: 1, warning: 0 },
+                    playerZ: player.position.z,
+                });
+                puM.update(1 / 60);
+                const snap = incoming.snapshot;
+                const pz = player.position.z;
+                const coinsNow = chunks.coinSnapshot();
+                if (snap.coinBlackout && snap.coinBlackout.fade >= 1) {
+                    warned = true;
+                    const occVis = coinsNow.filter(c => c.visible
+                        && c.z >= pz
+                            - INCOMING.coinBlackoutBehindMeters
+                        && c.z <= pz
+                            + INCOMING.coinBlackoutAheadMeters
+                        && lanes.some(l =>
+                            Math.abs(c.laneX - [-2, 0, 2][l])
+                                <= INCOMING.coinBlackoutLaneReach));
+                    maxVisibleOcc = Math.max(
+                        maxVisibleOcc, occVis.length);
+                    safeVisible = Math.max(safeVisible,
+                        coinsNow.filter(c => c.visible
+                            && c.z > pz && c.z < pz + 48
+                            && !lanes.some(l =>
+                                Math.abs(c.laneX - [-2, 0, 2][l])
+                                    <= INCOMING
+                                        .coinBlackoutLaneReach))
+                            .length);
+                }
+                suppressedSeen += coinsNow.filter(
+                    c => c.suppressed && !c.visible).length ? 1 : 0;
+                if (coinsNow.some(c => c.suppressed && c.visible)) {
+                    integOk = false;
+                }
+                magnetBlacked += coinsNow.filter(c =>
+                    (c.blackedOut || c.suppressed)
+                    && c.magnetized).length;
+                if (snap.phase === 'idle' && warned) {
+                    restoredSeen += coinsNow.filter(c => c.visible
+                        && !c.blackedOut && c.z > pz + 2
+                        && lanes.some(l =>
+                            Math.abs(c.laneX - [-2, 0, 2][l])
+                                <= INCOMING.coinBlackoutLaneReach))
+                        .length;
+                    break;
+                }
+            }
+            if (!warned) integOk = false;
+        }
+        chunks.stop();
+        const ok = integOk && maxVisibleOcc === 0
+            && safeVisible > 0 && suppressedSeen > 0
+            && restoredSeen > 0 && magnetBlacked === 0;
+        pass &&= ok;
+        details.push(`apagamento integrado (sólido 1 faixa e `
+            + `líquido 2 faixas, com ímã): moedas visíveis na `
+            + `faixa ocupada após o fade ${maxVisibleOcc}, caminho `
+            + `seguro visível até ${safeVisible} moedas, suprimidas `
+            + `atrás sem reaparecer, ${restoredSeen} moedas da faixa `
+            + `de volta após o cruzamento, ímã em apagada `
+            + `${magnetBlacked}${ok ? '' : ' FALHOU'}`);
+    }
+
     // Power-ups absorvem pelo mesmo caminho dos obstáculos fixos.
     const pu = new PowerUpManager();
     let absorbedRuns = 0;

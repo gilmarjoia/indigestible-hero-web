@@ -38,6 +38,17 @@
  *     faixa (1,64 m de largura; alturas acima), em coordenadas
  *     de pista como todo o resto (curva/morro não mudam a regra).
  *
+ * MOEDAS APAGADAS NA FAIXA OCUPADA (decisão do Gilmar,
+ * 2026-12-28): auditoria achou o caminho de moedas guiando
+ * para a faixa que a seta manda abandonar. Durante o aviso e
+ * até o alimento cruzar, as moedas da(s) faixa(s) ocupada(s)
+ * apagam (encolhem rápido e somem) numa janela à frente do
+ * grão; o caminho continua visível nas faixas seguras. Moeda
+ * apagada não é coletável nem pelo ímã e não conta como
+ * perdida; depois do cruzamento as moedas seguintes voltam.
+ * O planejador NÃO muda: o alimento continua podendo vir em
+ * qualquer faixa justa — quem some é a moeda, não o evento.
+ *
  * Power-ups: o golpe usa o mesmo caminho dos obstáculos fixos
  * (onHit no main → handleFatalHit): invencibilidade e armadura
  * de pipoca absorvem, Segunda Vida salva renascendo em posição
@@ -76,6 +87,21 @@ export const INCOMING = Object.freeze({
     // Janelas de justiça ao redor do cruzamento (m).
     clearAnyLaneMeters: 3,
     clearSafeLaneMeters: 12,
+    // Janela de moedas apagadas na faixa ocupada: de 3 m atrás
+    // do grão até 48 m à frente (horizonte legível do caminho;
+    // além disso a moeda é pontinho no fog e, quando entra no
+    // horizonte durante o aviso, apaga antes de virar guia).
+    // Moeda de curva a até 1,01 m do centro da faixa ocupada
+    // também apaga: seguir a curva até o meio do caminho entre
+    // faixas ainda colide com o alimento (meia-largura 0,82 +
+    // raio do grão). O apagamento encolhe em ~0,18 s de corrida
+    // (por distância desde o aviso, nunca por frame) e dura até
+    // o alimento passar 1,2 m do grão, como a seta.
+    coinBlackoutBehindMeters: 3,
+    coinBlackoutAheadMeters: 48,
+    coinBlackoutLaneReach: 1.01,
+    coinBlackoutFadeSeconds: 0.18,
+    coinBlackoutUntilRel: 1.2,
 });
 
 /** Números de reação numa velocidade do grão (para prova/suíte). */
@@ -162,6 +188,7 @@ export class IncomingFood {
         this._passed = false;
         this._passedThrough = false;
         this._crossZ = Infinity;
+        this._lastPlayerZ = 0;
 
         this._buildVisuals(scene);
     }
@@ -272,11 +299,38 @@ export class IncomingFood {
             rel: this._rel, crossZ: this._crossZ,
             nextWarningZ: this._nextWarningZ,
             eventCount: this._eventCount,
+            coinBlackout: this.coinBlackout,
             arrows: this._arrowSlots.map(a => ({
                 visible: a.visible, opacity: a.material.opacity,
                 x: a.position.x, y: a.position.y, z: a.position.z,
                 scale: a.scale.x,
             })),
+        };
+    }
+
+    /**
+     * Estado do apagamento de moedas para o ChunkManager:
+     * ativo do início do aviso até o alimento passar do grão.
+     * fade 0→1 por distância desde o aviso (~0,18 s na
+     * velocidade do aviso): a moeda encolhe e some, legível
+     * como "não vá por ali", não como falha de renderização.
+     */
+    get coinBlackout() {
+        const active = this._phase === 'warning'
+            || (this._phase === 'approach'
+                && this._rel <= INCOMING.coinBlackoutUntilRel);
+        if (!active) return null;
+        const travelled = Math.max(0,
+            (this._lastPlayerZ ?? this._warnStartZ) - this._warnStartZ);
+        const fadeDist = Math.max(1, this._speedAtWarn)
+            * INCOMING.coinBlackoutFadeSeconds;
+        return {
+            lanes: [...this._lanes],
+            kind: this._kind,
+            behindMeters: INCOMING.coinBlackoutBehindMeters,
+            aheadMeters: INCOMING.coinBlackoutAheadMeters,
+            laneReach: INCOMING.coinBlackoutLaneReach,
+            fade: Math.min(1, travelled / fadeDist),
         };
     }
 
@@ -358,6 +412,7 @@ export class IncomingFood {
             || (candidate.kind === 'solid' ? 'meat' : 'juice');
         this._speedAtWarn = speed;
         this._warnStartZ = player.position.z;
+        this._lastPlayerZ = player.position.z;
         this._crossZ = crossZ;
         this._passed = false;
         this._passedThrough = false;
@@ -404,6 +459,7 @@ export class IncomingFood {
     update(dt, player) {
         if (this._gm.state !== GameState.PLAYING) return;
         const playerZ = player.position.z;
+        this._lastPlayerZ = playerZ;
         const speed = this._gm.vars.effectiveSpeed;
 
         if (this._phase === 'idle') {

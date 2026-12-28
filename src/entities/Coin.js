@@ -53,11 +53,28 @@ export class Coin {
         // Ímã de Moedas: moeda voando até o grão (não conta como
         // perdida ao passar do plano do jogador). Ver ChunkManager.
         this.magnetized = false;
+        // Coordenadas de pista do spawn (laneX contínuo + z):
+        // o apagamento de moedas do aviso de alimento por trás
+        // (2026-12-28) decide pela faixa ORIGINAL da moeda, não
+        // pela posição de mundo — curva/morro/ímã não mudam a
+        // faixa que o caminho estava ensinando.
+        this.trackLaneX = 0;
+        this.trackZ = 0;
+        // Apagada pelo aviso: invisível, não coletável (nem
+        // ímã), não conta como perdida. suppressed = o grão já
+        // passou dela apagada; não reaparece atrás/debaixo dele
+        // quando o aviso acaba — recicla em silêncio.
+        this.blackedOut = false;
+        this.suppressed = false;
         scene.add(this.mesh);
     }
 
-    activate(position) {
+    activate(position, track = null) {
         this.mesh.position.copy(position);
+        this.trackLaneX = track?.laneX ?? 0;
+        this.trackZ = track?.z ?? position.z;
+        this.blackedOut = false;
+        this.suppressed = false;
         this.mesh.visible = true;
         // Fase do giro pela posição: moedas do caminho não
         // giram todas sincronizadas (lia como parede piscando).
@@ -70,7 +87,10 @@ export class Coin {
 
     deactivate() {
         this.magnetized = false;
+        this.blackedOut = false;
+        this.suppressed = false;
         this.mesh.visible = false;
+        this.mesh.scale.set(0.54, 0.54, 1);
     }
 
     update() {
