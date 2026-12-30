@@ -471,7 +471,13 @@ export const OBSTACLES = {
     foodDebris: { w: 16, h: 16, rows: FOOD_DEBRIS, spriteW: 0.95, spriteH: 0.95, centerY: 0.5 },
     villus: { w: 12, h: 28, rows: VILLUS, spriteW: 0.55, spriteH: 1.75, centerY: 1.0 },
     bacteria: { w: 24, h: 24, rows: BACTERIA, spriteW: 1.15, spriteH: 1.15, centerY: 0.6 },
-    gasBurst: { w: 16, h: 16, rows: GAS, spriteW: 1.15, spriteH: 1.15, centerY: 1.0 },
+    // Gás mais baixo e largo (ajuste 2026-12-30, pedido do
+    // Gilmar: mais margem no pulo): sprite 1,25×0,8125 centrado
+    // a 0,79375 m põe o corpo opaco (linhas 0–14 de 16) entre
+    // 0,44 m e 1,20 m — exatamente o AABB em Biomes.js
+    // (centro 0,82 m, hh 0,38 m). Antes: 0,50–1,50 m de
+    // colisão com desenho até 1,58 m (pulso até 1,66 m).
+    gasBurst: { w: 16, h: 16, rows: GAS, spriteW: 1.25, spriteH: 0.8125, centerY: 0.79375 },
     wall: { w: 32, h: 40, rows: WALL, spriteW: 1.7, spriteH: 2.5, centerY: 1.2 },
     barrier: { w: 32, h: 16, rows: BARRIER, spriteW: 1.7, spriteH: 0.85, centerY: 0.35 },
     // Variantes temáticas da Boca (mesmos AABBs dos slots originais —

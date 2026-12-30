@@ -11,9 +11,10 @@
  *   - obstáculo de DESVIAR (dente da Boca, parede): linha de
  *     moedas na faixa livre mais próxima da rota atual;
  *   - obstáculo de PULAR (poça/comida, crista, barreira,
- *     bactéria): arco de moedas sobre ele, no formato do pulo;
- *   - obstáculo de ABAIXAR (onda de saliva, dobra pendurada,
- *     gás): linha baixa de moedas passando por baixo.
+ *     bactéria, gás): arco de moedas sobre ele, no formato
+ *     do pulo;
+ *   - obstáculo de ABAIXAR (onda de saliva, dobra pendurada):
+ *     linha baixa de moedas passando por baixo.
  *
  * Entre um obstáculo e outro, segmentos de ligação interpolam a
  * faixa da rota (curva de moedas desenhando a troca de faixa) e
@@ -52,9 +53,15 @@ export function obstacleAction(biome, type) {
         case 'barrier': // barreira baixa / pilha de detritos
         case 'bacteria': // centro a 0,6 m, topo a 1,1 m: pula
         case 'villus': // aglomerado baixo do Delgado pula
+        case 'gasBurst':
+            // Gás = PULAR (decisão do Gilmar, 2026-12-30): a
+            // nuvem tinha fundo a 0,50 m e o topo do grão
+            // deslizando é 0,55 m — abaixar morria sempre
+            // (margem −0,05 m, auditoria 2026-12-30). No ajuste
+            // de margem do mesmo dia a nuvem desceu/encurtou
+            // (0,44–1,20 m, desenho junto): deslizar continua
+            // morrendo e o pulo que o arco ensina tem folga.
             return 'jump';
-        case 'gasBurst': // nuvem com fundo a 0,5 m: abaixa
-            return 'duck';
         case 'wall':
         case 'acidJet':
         case 'foodDebris':
@@ -94,6 +101,7 @@ export function generateCoinPath(chunk, biome) {
     for (const row of rows) {
         const actions = row.items.map(o => ({
             lane: clampLaneIdx(o.lane),
+            type: o.type,
             action: obstacleAction(biome, o.type),
         }));
         const dodgeLanes = new Set(
@@ -113,6 +121,7 @@ export function generateCoinPath(chunk, biome) {
             // obstáculo de pular/abaixar da mesma fileira: o
             // padrão segue a ação DAQUELA faixa, não a do desvio.
             const guideAction = actions.find(a => a.lane === guide)?.action;
+            row.guideType = actions.find(a => a.lane === guide)?.type;
             row.kind = guideAction === 'jump' ? 'jump-arc'
                 : guideAction === 'duck' ? 'duck-line' : 'dodge-line';
         } else if (actions.some(a => a.action === 'jump')) {
@@ -120,6 +129,7 @@ export function generateCoinPath(chunk, biome) {
             guide = jumps.reduce((best, a) =>
                 Math.abs(a.lane - guide) < Math.abs(best - guide)
                     ? a.lane : best, jumps[0].lane);
+            row.guideType = jumps.find(a => a.lane === guide)?.type;
             row.kind = 'jump-arc';
         } else {
             guide = actions[0].lane;
@@ -141,9 +151,15 @@ export function generateCoinPath(chunk, biome) {
             // Arco no formato do pulo (vy=8, g=18, ápice 1,78 m):
             // moedas sobem antes, coroam sobre o obstáculo e
             // descem no pouso. Coleta generosa no arco inteiro.
+            // Gás (topo a 1,20 m desde o ajuste de margem de
+            // 2026-12-30, fase a 21–24 m/s): arco mais largo
+            // (±9 m) para ensinar a decolagem cedo e desenhar
+            // o voo inteiro sobre a nuvem — com a janela nova,
+            // decolar seguindo o arco passa com folga.
+            const span = row.guideType === 'gasBurst' ? 9 : 5;
             for (let k = 0; k < 6; k++) {
                 const t = k / 5;
-                push(laneX, row.z - 5 + t * 10,
+                push(laneX, row.z - span + t * span * 2,
                     0.8 + Math.sin(Math.PI * t) * 1.12, 'jump-arc');
             }
         } else if (row.kind === 'duck-line') {
@@ -190,11 +206,26 @@ export function generateCoinPath(chunk, biome) {
         }
     }
 
+    // Filtro de segurança: padrão largo (arco do gás ±9 m) pode
+    // encostar na fileira seguinte — moeda que cairia na faixa
+    // de um obstáculo de desviar (ou alta sob um de abaixar,
+    // ou baixa sobre um de pular) não nasce. O caminho nunca
+    // aponta para a morte, nem na cauda do arco.
+    const safeCoins = coins.filter(c => !obstacles.some(o => {
+        const action = obstacleAction(biome, o.type);
+        const sameLane = Math.abs(c.laneX - COIN_LANES[clampLaneIdx(o.lane)]) < 0.9;
+        if (!sameLane) return false;
+        const dz = Math.abs(c.z - o.z);
+        return (action === 'dodge' && dz < 2.2 && c.y < 1.6)
+            || (action === 'duck' && dz < 2.2 && c.y > 0.75)
+            || (action === 'jump' && dz < 1.2 && c.y < 1.1);
+    }));
+
     // Deduplica moedas coladas (padrões vizinhos se encostando)
     // e ordena por z.
-    coins.sort((a, b) => a.z - b.z);
+    safeCoins.sort((a, b) => a.z - b.z);
     const out = [];
-    for (const c of coins) {
+    for (const c of safeCoins) {
         const prev = out[out.length - 1];
         if (prev && c.z - prev.z < 1.35
             && Math.abs(c.laneX - prev.laneX) < 0.9) continue;

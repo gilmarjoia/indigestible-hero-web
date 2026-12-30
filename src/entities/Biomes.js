@@ -862,32 +862,50 @@ class BacteriaCluster {
 
 class GasBurst {
     constructor(scene) {
-        // Gás verde-claro (nuvem pixel).
+        // Gás verde-claro (nuvem pixel baixa e larga).
+        // MARGEM DO PULO (ajuste 2026-12-30, pedido do Gilmar:
+        // "a folga do pulo do gás está apertada demais, quero
+        // mais margem"): a nuvem desceu e encurtou — AABB de
+        // 0,44 m a 1,20 m (antes 0,50–1,50 m) e profundidade
+        // 0,70 m (antes 1,0 m). Desenho desceu junto (sprite
+        // em obstacles.js põe o corpo opaco entre os mesmos
+        // 0,46 m e 1,28 m): topo/fundo desenhados são os da
+        // colisão. Leitura continua PULAR; deslizar (topo do
+        // grão a 0,85 m) e ficar em pé continuam morrendo no
+        // fundo a 0,44 m. O pulo (ápice do fundo do grão a
+        // ~1,88 m) ganha folga de verdade e janela de
+        // decolagem larga a 21–24 m/s — números na suíte.
         this.mesh = _makeSprite('gasBurst');
         this._baseScale = { x: this.mesh.scale.x, y: this.mesh.scale.y };
-        this.aabb = { x: 0, y: 0, z: 0, hw: 0.5, hh: 0.5, hd: 0.5 };
-        this._t = 0;
+        this.aabb = { x: 0, y: 0, z: 0, hw: 0.5, hh: 0.38, hd: 0.35 };
         scene.add(this.mesh);
     }
     activate(pos) {
         this.mesh.position.copy(pos);
         this._groundY = pos.y - 0.6; // elevação da pista no spawn
-        this.mesh.position.y = this._groundY + 1.0;
+        // Centro do sprite a 0,79375 m (corpo opaco 0,44–1,20 m);
+        // centro do AABB a 0,82 m — ver _sync.
+        this.mesh.position.y = this._groundY + 0.79375;
+        this.mesh.scale.set(this._baseScale.x, this._baseScale.y, 1);
         this.mesh.visible = true;
-        this._t = 0;
         this._sync();
     }
     deactivate() { this.mesh.visible = false; }
-    update() {
-        this._t += 0.04;
-        // Pulso em degraus (retrô): 5 tamanhos.
-        const s = 1 + (Math.round(Math.sin(this._t * 3) * 4) / 4) * 0.15;
-        this.mesh.scale.set(this._baseScale.x * s, this._baseScale.y * s, 1);
+    update(ctx = {}) {
+        // Pulso em degraus (retrô) SÓ na largura, por distância
+        // até o jogador (determinístico na chegada, nunca por
+        // frame): a altura desenhada nunca passa do topo da
+        // colisão — antes o pulso vertical levava o desenho a
+        // 1,66 m com colisão até 1,50 m.
+        const dist = this.mesh.position.z
+            - (ctx.playerZ ?? this.mesh.position.z - 30);
+        const s = 1 + (Math.round(Math.sin(dist * 0.55) * 4) / 4) * 0.12;
+        this.mesh.scale.set(this._baseScale.x * s, this._baseScale.y, 1);
         this._sync();
     }
     _sync() {
         this.aabb.x = this.mesh.position.x;
-        this.aabb.y = this.mesh.position.y;
+        this.aabb.y = this._groundY + 0.82;
         this.aabb.z = this.mesh.position.z;
     }
 }

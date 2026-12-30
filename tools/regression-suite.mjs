@@ -90,7 +90,7 @@ const { IncomingFood, INCOMING, isCrossingFair, incomingReaction } =
     await import('../src/events/IncomingFood.js');
 const { INCOMING_FOOD_MAPS } =
     await import('../src/sprites/incomingFood.js');
-const { generateCoinPath, validateCoinPath } =
+const { generateCoinPath, validateCoinPath, obstacleAction } =
     await import('../src/pcg/CoinPaths.js');
 const { GAME_CONFIG } = await import('../src/config/GameConfig.js');
 const { AudioManager } = await import('../src/audio/AudioManager.js');
@@ -149,6 +149,10 @@ const SPEEDS = {
     boca: [8, 10.33],
     esofago: [10.33, 13.83],
     estomago: [13.83, 17.33, 19], // 19 = teto do Avanço Rápido na fase
+    // Grosso (115–150 s) e Saída (150–170 s) na rampa 8→22;
+    // 24 = teto do Avanço Rápido fora do Estômago.
+    intestino_grosso: [21.42, 22, 24],
+    saida: [22, 24],
 };
 
 /**
@@ -2239,6 +2243,348 @@ function checkSteepDescent() {
     return { pass, details };
 }
 
+
+// ─── 15. Sinais que não contradizem (gás, hazard, transição) ──
+// Auditoria 2026-12-30, decisão do Gilmar: corrigir os três.
+// (1) Gás do Grosso/Saída era classificado "abaixar" nas
+// moedas, mas o fundo da nuvem (0,50 m) fica abaixo do topo
+// do grão deslizando (0,55 m): seguir o caminho morria 9/9.
+// Agora gás ensina PULAR (arco) e Grosso/Saída ganham a
+// bateria de encontros que faltava. Ajuste de margem do mesmo
+// dia (ele recusou a prova: folga de 0,05 m apertada demais):
+// nuvem desceu/encurtou com desenho junto (0,44–1,20 m,
+// profundidade 0,70 m) — a bateria exige folga mínima de
+// 0,20 m nos tempos do arco e janela de decolagem larga
+// varrida, para a margem não regredir em silêncio.
+// (2) Moeda do Estômago apagando na faixa do hazard.
+// (3) Caminho regenerado com a leitura do Esôfago além da
+// fronteira Boca→Esôfago (antes ensinava abaixar sob a crista).
+function checkSignals() {
+    const details = [];
+    let pass = true;
+
+    // (1a) Bateria do gás nas velocidades reais do Grosso/Saída.
+    for (const biome of ['intestino_grosso', 'saida']) {
+        const b = obstacleBattery({
+            type: 'gasBurst', biome, correct: 'jump',
+            wrong: ['slide', 'stand'], jumpFactors: [0.38, 0.42, 0.46],
+        });
+        const ok = b.correctDeaths === 0 && b.wrongSurvivals === 0
+            && b.minMargin >= 0.20;
+        pass &&= ok;
+        details.push(`gás no ${biome}: pular ${b.correctRuns - b.correctDeaths}/`
+            + `${b.correctRuns} passaram (reta/curva/subida/descida, `
+            + `${SPEEDS[biome].join('/')} m/s, 20–120 FPS, folga `
+            + `mínima ${fmt(b.minMargin)} m, exigido ≥ 0,20 m); `
+            + `deslizar/em pé `
+            + `${b.wrongRuns - b.wrongSurvivals}/${b.wrongRuns} morreram `
+            + `(deslizar é ação errada: fundo a 0,44 m < topo `
+            + `deslizando 0,85 m)`);
+    }
+    // Desviar do gás também passa (ação alternativa válida).
+    let dodgeRuns = 0, dodgeDeaths = 0;
+    for (const terrain of TERRAIN) {
+        for (const speed of SPEEDS.intestino_grosso) {
+            const r = encounter({ type: 'gasBurst',
+                biome: 'intestino_grosso', obsZ: terrain.z,
+                speed, fps: 60, action: 'dodge' });
+            dodgeRuns++;
+            if (r.hit) dodgeDeaths++;
+        }
+    }
+    pass &&= dodgeDeaths === 0;
+    details.push(`gás desviando: ${dodgeRuns - dodgeDeaths}/${dodgeRuns} `
+        + `passaram (alternativa válida ao pulo que as moedas ensinam)`);
+
+    // (1a2) Janela de decolagem varrida: de quão longe a quão
+    // perto dá para iniciar o pulo e ainda passar, a 21/22/24
+    // m/s (24 = Avanço Rápido), reta/curva/subida/descida,
+    // 20 e 120 FPS. Antes do ajuste de margem a janela era
+    // ~7,5–12 m de distância de decolagem a 22 m/s (largura
+    // ~4,5 m nos tempos que passavam com folga); exigido
+    // agora: largura ≥ 9 m em toda combinação.
+    {
+        let worstWidth = Infinity, worstLabel = '';
+        const widths22 = [];
+        for (const terrain of TERRAIN) {
+            for (const speed of [21, 22, 24]) {
+                for (const fps of [20, 120]) {
+                    let lo = null, hi = null;
+                    for (let f = 0.10; f <= 0.761; f += 0.02) {
+                        const r = encounter({ type: 'gasBurst',
+                            biome: 'intestino_grosso',
+                            obsZ: terrain.z, speed, fps,
+                            action: 'jump', jumpFactor: f });
+                        if (!r.hit) {
+                            if (lo === null) lo = f;
+                            hi = f;
+                        }
+                    }
+                    const width = lo === null ? 0 : (hi - lo) * speed;
+                    if (speed === 22 && fps === 120) {
+                        widths22.push(`${terrain.name} `
+                            + `${fmt(lo * speed, 1)}–${fmt(hi * speed, 1)} m`);
+                    }
+                    if (width < worstWidth) {
+                        worstWidth = width;
+                        worstLabel = `${terrain.name}, ${speed} m/s, `
+                            + `${fps} FPS, decolar a `
+                            + `${fmt(lo * speed, 1)}–${fmt(hi * speed, 1)} m`;
+                    }
+                }
+            }
+        }
+        pass &&= worstWidth >= 9;
+        details.push(`janela de decolagem do gás: largura mínima `
+            + `${fmt(worstWidth, 1)} m (${worstLabel}), exigido `
+            + `≥ 9 m; a 22 m/s/120 FPS: ${widths22.join(', ')}`);
+    }
+
+    // (1a3) Desenho = colisão da nuvem, inclusive no pulso:
+    // corpo opaco do sprite entre fundo e topo do AABB, altura
+    // desenhada constante (pulso só na largura).
+    {
+        const obs = obstacle('gasBurst');
+        const z = TERRAIN[0].z;
+        obs.activate(
+            new THREE.Vector3(trackCenterX(z),
+                trackElevationY(z) + 0.6, z),
+            { biome: 'intestino_grosso' });
+        const def = OBSTACLES.gasBurst;
+        const opaqueRows = def.rows
+            .map((row, i) => (/[^.]/.test(row) ? i : -1))
+            .filter(i => i >= 0);
+        const firstRow = Math.min(...opaqueRows);
+        const lastRow = Math.max(...opaqueRows);
+        let maxTopErr = 0, maxBottomErr = 0, heights = new Set();
+        for (let d = 30; d >= -2; d -= 0.7) {
+            obs.update({ biome: 'intestino_grosso',
+                playerZ: z - d, dt: 1 / 60 });
+            const ground = trackElevationY(z);
+            const drawnTop = (obs.mesh.position.y - ground)
+                + obs.mesh.scale.y * (0.5 - firstRow / def.h);
+            const drawnBottom = (obs.mesh.position.y - ground)
+                + obs.mesh.scale.y
+                * ((def.h - 1 - lastRow) / def.h - 0.5);
+            const aabbTop = (obs.aabb.y - ground) + obs.aabb.hh;
+            const aabbBottom = (obs.aabb.y - ground) - obs.aabb.hh;
+            maxTopErr = Math.max(maxTopErr,
+                Math.abs(drawnTop - aabbTop));
+            maxBottomErr = Math.max(maxBottomErr,
+                Math.abs(drawnBottom - aabbBottom));
+            heights.add(obs.mesh.scale.y.toFixed(4));
+        }
+        obs.deactivate();
+        const ok = maxTopErr <= 0.01 && maxBottomErr <= 0.01
+            && heights.size === 1 && obs.aabb.hd <= 0.35;
+        pass &&= ok;
+        details.push(`nuvem desenho=colisão: topo/fundo desenhados `
+            + `a ${fmt(maxTopErr * 1000, 0)}/${fmt(maxBottomErr * 1000, 0)} mm `
+            + `do AABB (0,44–1,20 m) em todo o pulso, altura `
+            + `constante, profundidade ${fmt(obs.aabb.hd * 2)} m`);
+    }
+
+    // (1b) Caminho sobre o gás é arco de pular, nunca linha baixa.
+    let gasTotal = 0, gasArc = 0, gasLow = 0, gasRows = 0;
+    for (const file of readdirSync(join(ROOT, 'public/chunks'))) {
+        if (!file.startsWith('intestino_grosso_')
+            && !file.startsWith('saida_')) continue;
+        const data = JSON.parse(
+            readFileSync(join(ROOT, 'public/chunks', file), 'utf8'));
+        const coins = generateCoinPath(data, data.biome);
+        const gasRowZs = new Set();
+        for (const o of data.obstacles || []) {
+            if (o.type !== 'gasBurst') continue;
+            gasTotal++;
+            gasRowZs.add(o.z);
+            const laneX = [-2, 0, 2][o.lane];
+            const near = coins.filter(c =>
+                Math.abs(c.z - o.z) < 2.2
+                && Math.abs(c.laneX - laneX) < 0.9);
+            if (near.some(c => c.y >= 1.1)) gasArc++;
+            if (near.some(c => c.y <= 0.75)) gasLow++;
+        }
+        gasRows += gasRowZs.size;
+    }
+    const gasPathOk = obstacleAction('intestino_grosso', 'gasBurst') === 'jump'
+        && obstacleAction('saida', 'gasBurst') === 'jump'
+        && gasArc === gasRows && gasLow === 0;
+    pass &&= gasPathOk;
+    details.push(`caminho do gás: arco largo de pular (±9 m, decolagem `
+        + `cedo a 21–24 m/s) em ${gasArc}/${gasRows} fileiras de gás `
+        + `(${gasTotal} nuvens), ${gasLow} moedas baixas ensinando `
+        + `abaixar (antes: linha baixa em todas)`);
+
+    // (2) Estômago: moeda apaga na faixa do hazard, arco fica.
+    {
+        const mod = new EstomagoModule(scene);
+        mod.setActive(true, 1000, { mechanics: true });
+        const anchor = mod._anchorZ;
+        const layout = generateEstomagoLayout();
+        const platCoin = layout.coins.find(c => c.kind === 'platform'
+            && c.s > 80 && c.s < 300
+            && layout.coins.some(q => q.kind === 'platform'
+                && q.laneX === c.laneX
+                && Math.abs(q.s - (c.s + 4.5)) < 0.01));
+        const arcCoin = layout.coins.find(c => c.kind === 'arc'
+            && c.s > 80 && c.s < 300);
+        let collected = 0;
+        mod.onCoin = () => { collected++; };
+        mod.isPlaying = () => true;
+        mod.magnetState = () => ({ active: true, radius: 7 });
+        mod.playerRef = {
+            laneX: platCoin.laneX, heightY: platCoin.y,
+            isGrounded: true, supportId: -1,
+            position: new THREE.Vector3(0, 0, 0),
+        };
+        // Hazard na faixa da moeda de plataforma; jogador a
+        // 20 m (janela legível): moeda apagada, ímã não pega.
+        mod.hazardProvider = () => [{
+            type: 'acidJet', laneX: platCoin.laneX,
+            z: anchor + platCoin.s,
+        }];
+        mod._updateCoins(anchor + platCoin.s - 20, 1 / 60);
+        let snap = mod.coinSnapshot().find(c =>
+            c.s === platCoin.s && c.laneX === platCoin.laneX);
+        const erasedOk = snap.blackedOut && snap.fade === 1;
+        // Jogador sobre a moeda apagada, ímã ligado: não coleta.
+        mod._updateCoins(anchor + platCoin.s, 1 / 60);
+        const magnetOk = mod.coinSnapshot().some(c =>
+            c.s === platCoin.s && c.laneX === platCoin.laneX
+            && c.suppressed);
+        // Arco do vão nunca apaga, mesmo com hazard na faixa dele.
+        mod.setActive(false);
+        mod.setActive(true, 1000, { mechanics: true });
+        mod.onCoin = () => { collected++; };
+        mod.isPlaying = () => true;
+        mod.magnetState = () => ({ active: false, radius: 7 });
+        mod.playerRef = {
+            laneX: 0, heightY: 0.6, isGrounded: true,
+            supportId: -1, position: new THREE.Vector3(0, 0, 0),
+        };
+        mod.hazardProvider = () => [{
+            type: 'foodDebris', laneX: arcCoin.laneX,
+            z: anchor + arcCoin.s,
+        }];
+        mod._updateCoins(anchor + arcCoin.s - 20, 1 / 60);
+        const arcSnap = mod.coinSnapshot().find(c =>
+            c.s === arcCoin.s && c.laneX === arcCoin.laneX);
+        const arcOk = arcSnap && !arcSnap.blackedOut
+            && arcSnap.fade === 0;
+        // Volta depois do hazard: moeda 4,5 m à frente do
+        // hazard está apagada na aproximação e visível de novo
+        // quando o grão chega nela.
+        const aheadCoin = layout.coins.find(c =>
+            c.kind === 'platform' && c.laneX === platCoin.laneX
+            && Math.abs(c.s - (platCoin.s + 4.5)) < 0.01);
+        mod.setActive(false);
+        mod.setActive(true, 1000, { mechanics: true });
+        mod.isPlaying = () => true;
+        mod.magnetState = () => ({ active: false, radius: 7 });
+        mod.playerRef = {
+            laneX: 2, heightY: 0.6, isGrounded: true,
+            supportId: -1, position: new THREE.Vector3(0, 0, 0),
+        };
+        mod.hazardProvider = () => [{
+            type: 'barrier', laneX: platCoin.laneX,
+            z: anchor + platCoin.s,
+        }];
+        mod._updateCoins(anchor + platCoin.s - 20, 1 / 60);
+        const beforeSnap = mod.coinSnapshot().find(c =>
+            c.s === aheadCoin.s && c.laneX === aheadCoin.laneX);
+        mod._updateCoins(anchor + aheadCoin.s - 0.3, 1 / 60);
+        const afterSnap = mod.coinSnapshot().find(c =>
+            c.s === aheadCoin.s && c.laneX === aheadCoin.laneX);
+        const returnOk = beforeSnap.blackedOut && beforeSnap.fade === 1
+            && afterSnap && !afterSnap.blackedOut
+            && !afterSnap.suppressed;
+        // Enumeração: hazard em cada moeda de plataforma da
+        // fase, jogador a 20 m: zero visíveis na faixa dele.
+        let enumHazards = 0, enumVisible = 0;
+        for (const c of layout.coins) {
+            if (c.kind !== 'platform' || c.s > 468) continue;
+            enumHazards++;
+            const fade = mod._hazardCoinFade(
+                c, c.s - 20,
+                [{ type: 'acidJet', laneX: c.laneX, z: anchor + c.s }]);
+            if (fade < 1) enumVisible++;
+        }
+        const estOk = erasedOk && magnetOk && arcOk && returnOk
+            && enumVisible === 0;
+        pass &&= estOk;
+        details.push(`Estômago hazard: moeda da faixa apaga na janela `
+            + `legível (fade 1 a 20 m), ímã não coleta apagada e `
+            + `ela suprime ao passar, arco do vão nunca apaga, `
+            + `moeda à frente volta depois do hazard; enumeração `
+            + `${enumHazards} hazards sobre moedas de plataforma, `
+            + `${enumVisible} visíveis na faixa durante a ameaça`
+            + `${estOk ? '' : ' FALHOU'}`);
+        mod.setActive(false);
+    }
+
+    // (3) Transição Boca→Esôfago: caminho além da fronteira
+    // com a leitura do Esôfago.
+    {
+        // Enumeração: chunks da Boca lidos como Esôfago geram
+        // caminho seguro, crista com arco, nunca linha baixa.
+        let violations = 0, crests = 0, crestArc = 0, crestLow = 0;
+        for (const file of readdirSync(join(ROOT, 'public/chunks'))) {
+            if (!file.startsWith('boca_')) continue;
+            const data = JSON.parse(
+                readFileSync(join(ROOT, 'public/chunks', file), 'utf8'));
+            const coins = generateCoinPath(data, 'esofago');
+            violations += validateCoinPath(data, 'esofago', coins).length;
+            for (const o of data.obstacles || []) {
+                if (o.type !== 'muscleWave') continue;
+                crests++;
+                const laneX = [-2, 0, 2][o.lane];
+                const near = coins.filter(c =>
+                    Math.abs(c.z - o.z) < 2.2
+                    && Math.abs(c.laneX - laneX) < 0.9);
+                if (near.some(c => c.y >= 1.1)) crestArc++;
+                if (near.some(c => c.y <= 0.75)) crestLow++;
+            }
+        }
+        // Integração: chunks nascidos como Boca (boca_3 tem
+        // muscleWave), regenerar além da fronteira troca a
+        // linha baixa sob a crista por arco de pular.
+        const loader = new ChunkLoader();
+        const boca3 = JSON.parse(readFileSync(
+            join(ROOT, 'public/chunks/boca_3.json'), 'utf8'));
+        loader._chunks.set('boca', [boca3]);
+        const chunks = new ChunkManager(scene, loader, gm);
+        gm.startGame();
+        gm.biome = 'boca';
+        player.groundProvider = null;
+        chunks.start(0);
+        const crestZs = [83, 128, 173]; // muscleWave do boca_3 repetido
+        const lowNearCrest = () => chunks.coinSnapshot().filter(c =>
+            c.visible && c.y <= 0.75 && Math.abs(c.laneX) < 0.9
+            && crestZs.some(z => Math.abs(c.z - z) < 2.2)).length;
+        const arcNearCrest = () => chunks.coinSnapshot().filter(c =>
+            c.visible && c.y >= 1.1 && Math.abs(c.laneX) < 0.9
+            && crestZs.some(z => Math.abs(c.z - z) < 2.2)).length;
+        const lowBefore = lowNearCrest();
+        const spawned = chunks.regenerateCoinPathForBiome('esofago', 60);
+        const lowAfter = lowNearCrest();
+        const arcAfter = arcNearCrest();
+        chunks.stop();
+        const transOk = violations === 0 && crestArc === crests
+            && crestLow === 0 && lowBefore > 0 && lowAfter === 0
+            && arcAfter >= 3 && spawned > 0;
+        pass &&= transOk;
+        details.push(`transição Boca→Esôfago: chunks da Boca lidos como `
+            + `Esôfago, ${violations} violações, crista com arco `
+            + `${crestArc}/${crests}, linha baixa sob crista `
+            + `${crestLow}; integração: ${lowBefore} moedas baixas `
+            + `sob cristas além da fronteira antes, ${lowAfter} `
+            + `depois de regenerar (${spawned} moedas do caminho `
+            + `novo, ${arcAfter} de arco sobre as cristas)`
+            + `${transOk ? '' : ' FALHOU'}`);
+    }
+    return { pass, details };
+}
+
 // ─── Registro e execução ───────────────────────────────────────
 // Para adicionar uma checagem: função check<Nome>() acima +
 // uma linha aqui. Bug novo achado jogando entra nesta lista.
@@ -2257,6 +2603,7 @@ const CHECKS = [
     ['Esôfago tobogã (sentado, deitado, pulinho, transições)', checkToboggan],
     ['Caminhos de moedas (rota segura, densidade, som)', checkCoins],
     ['Esôfago íngreme (perfil, ações na ladeira, travessias)', checkSteepDescent],
+    ['Sinais sem contradição (gás, hazard do Estômago, transição)', checkSignals],
 ];
 
 console.log('Suíte de regressão — Indigestible Hero');

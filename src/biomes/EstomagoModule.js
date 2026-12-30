@@ -102,7 +102,7 @@ export function generateEstomagoLayout(seed = 20261217, length = 640) {
     // Linha de boas-vindas na plataforma de entrada: o caminho
     // de moedas começa ensinando por onde ir.
     for (const ds of [-6, -3, 0, 3, 6]) {
-        coins.push({ s: 11 + ds, laneX: 0, y: 0.85, taken: false });
+        coins.push({ s: 11 + ds, laneX: 0, y: 0.85, taken: false, kind: 'entry' });
     }
     let laneIdx = 1;
     let top = 0;
@@ -164,7 +164,8 @@ export function generateEstomagoLayout(seed = 20261217, length = 640) {
         // ácido. Densidade ~0,33/m, igual aos biomas de chunk.
         for (const ds of [-4.5, 0, 4.5]) {
             coins.push({
-                s: s + ds, laneX: p.laneX, y: top + 0.85, taken: false,
+                s: s + ds, laneX: p.laneX, y: top + 0.85,
+                taken: false, kind: 'platform',
             });
         }
         const arcFrom = prev.s + prev.halfL - 1.5;
@@ -176,7 +177,7 @@ export function generateEstomagoLayout(seed = 20261217, length = 640) {
                 laneX: prev.laneX + (p.laneX - prev.laneX) * t,
                 y: Math.max(prev.top, top) + 0.85
                     + Math.sin(Math.PI * t) * 0.95,
-                taken: false,
+                taken: false, kind: 'arc',
             });
         }
         // Plataforma opcional que some, ao lado do caminho, com
@@ -191,7 +192,7 @@ export function generateEstomagoLayout(seed = 20261217, length = 640) {
             for (let k = -2; k <= 2; k++) {
                 coins.push({
                     s: opt.s + k * 1.4, laneX: opt.laneX,
-                    y: opt.top + 0.85, taken: false,
+                    y: opt.top + 0.85, taken: false, kind: 'vanish',
                 });
             }
         }
@@ -265,6 +266,10 @@ export class EstomagoModule {
         // Ímã de Moedas (power-up): () → { active, radius }.
         this.magnetState = null;
         this.isPlaying = null;
+        // Hazards de chunk ativos (gêiser/detrito/pilha), ligados
+        // pelo main: () → [{ type, laneX, z }] em coordenadas de
+        // pista. Moeda na faixa do hazard apaga (2026-12-30).
+        this.hazardProvider = null;
 
         this._buildChamber();
         this._buildAcid();
@@ -785,12 +790,62 @@ export class EstomagoModule {
         }
     }
 
+    /**
+     * Apagamento de moedas na faixa do hazard (decisão do
+     * Gilmar, 2026-12-30; auditoria: em 40–50% dos hazards
+     * havia moeda da plataforma na faixa dele a menos de
+     * 2,2 m — o caminho apontava para dentro do perigo).
+     * Mesmo espírito do apagamento do alimento por trás:
+     * quando o hazard entra na janela legível (42 m à frente),
+     * as moedas NÃO-arco na faixa dele a até 8 m do hazard
+     * encolhem por distância (42→38 m) e somem; o caminho
+     * segue nas faixas seguras e o ARCO do vão nunca apaga
+     * (é ele que ensina o salto seguro sobre o ácido).
+     * Moeda apagada não coleta nem com ímã e não conta como
+     * perdida (moeda do módulo nunca contou perdida); o grão
+     * passando dela apagada suprime de vez; ainda à frente
+     * depois que o hazard fica para trás, volta crescendo.
+     */
+    static HAZARD_COIN = {
+        aheadMeters: 42,   // hazard entra na janela legível
+        fadeMeters: 4,     // encolhe ao longo destes metros
+        laneReach: 1.01,   // faixa do hazard (curva incluída)
+        coinWindow: 8,     // moedas a até isto do hazard apagam
+    };
+
+    /** Fator de apagamento (0 visível … 1 apagada) da moeda. */
+    _hazardCoinFade(coin, playerS, hazards) {
+        if (coin.kind === 'arc') return 0;
+        const H = EstomagoModule.HAZARD_COIN;
+        let fade = 0;
+        for (const hz of hazards) {
+            const hzS = hz.z - this._anchorZ;
+            if (Math.abs(coin.laneX - hz.laneX) > H.laneReach) continue;
+            if (Math.abs(coin.s - hzS) > H.coinWindow) continue;
+            const dist = hzS - playerS;
+            // À frente: apaga ao entrar na janela legível.
+            // Hazard para trás: moeda ainda à frente do grão
+            // volta crescendo ao longo dos metros seguintes;
+            // moeda que o grão já passou apagada foi suprimida
+            // e não reaparece atrás dele.
+            const f = dist > H.aheadMeters ? 0
+                : dist > H.aheadMeters - H.fadeMeters
+                    ? (H.aheadMeters - dist) / H.fadeMeters
+                    : dist >= 0 ? 1
+                        : Math.max(0, 1 + dist / H.fadeMeters);
+            fade = Math.max(fade, f);
+        }
+        return fade;
+    }
+
     _updateCoins(playerZ, dt = 0) {
         const playerS = playerZ - this._anchorZ;
         const player = this.playerRef;
         const playing = this.mechanicsActive
             && (this.isPlaying ? this.isPlaying() : false);
         const magnet = this.magnetState?.();
+        const hazards = this.hazardProvider
+            ? this.hazardProvider() : [];
         let idx = 0;
         for (const coin of this._layout.coins) {
             if (coin.taken) continue;
@@ -799,7 +854,18 @@ export class EstomagoModule {
             // voa até ele e coleta uma vez só (taken).
             coin.ms = coin.ms || 0; coin.ml = coin.ml || 0;
             coin.my = coin.my || 0;
-            if (playing && player && magnet?.active) {
+            // Apagamento na faixa do hazard (ver HAZARD_COIN):
+            // decide pela faixa ORIGINAL da moeda, como o
+            // apagamento do alimento. Suprimida não reaparece.
+            const fade = coin.suppressed
+                ? 1 : this._hazardCoinFade(coin, playerS, hazards);
+            coin.blackedOut = fade > 0;
+            coin.blackoutFade = fade;
+            if (coin.blackedOut && coin.s <= playerS + 0.3) {
+                coin.suppressed = true;
+            }
+            if (playing && player && magnet?.active
+                && !coin.blackedOut && !coin.suppressed) {
                 const ds = playerS - (coin.s + coin.ms);
                 const dl = player.laneX - (coin.laneX + coin.ml);
                 const dy = player.heightY - (coin.y + coin.my);
@@ -817,7 +883,9 @@ export class EstomagoModule {
             const effY = coin.y + coin.my;
             if (effS < playerS - 1.6 || effS > playerS + 95) continue;
             // Coleta (mesma tolerância generosa dos chunks).
+            // Apagada/suprimida não coleta, nem com ímã.
             if (playing && player
+                && !coin.blackedOut && !coin.suppressed
                 && Math.abs(effS - playerS) < 0.8
                 && Math.abs(effLane - player.laneX) < 0.9
                 && Math.abs(effY - player.heightY) < 1.0) {
@@ -844,13 +912,29 @@ export class EstomagoModule {
                 z,
             );
             // Giro retrô em 8 passos, como as moedas dos chunks.
+            // Apagando: encolhe nos dois eixos e some.
+            const shrink = Math.max(0, 1 - fade);
             const step = Math.floor(this._time * 9 + coin.s) % 8;
-            sprite.scale.x = 0.54 * [1, 0.55, 0.18, 0.55][step % 4];
-            sprite.visible = true;
+            sprite.scale.x = 0.54 * shrink
+                * [1, 0.55, 0.18, 0.55][step % 4];
+            sprite.scale.y = 0.54 * shrink;
+            sprite.visible = shrink > 0.02;
         }
         for (let i = idx; i < this._coinPool.length; i++) {
             this._coinPool[i].visible = false;
         }
+    }
+
+    /** Moedas do módulo — sonda da prova do apagamento. */
+    coinSnapshot() {
+        return this._layout.coins
+            .filter(c => !c.taken)
+            .map(c => ({
+                s: c.s, laneX: c.laneX, y: c.y, kind: c.kind,
+                blackedOut: !!c.blackedOut,
+                suppressed: !!c.suppressed,
+                fade: c.blackoutFade ?? 0,
+            }));
     }
 
     // ─── Bolhas do ácido ───────────────────────────────────────

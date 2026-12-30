@@ -172,6 +172,9 @@ async function init() {
     // (plataforma firme, fora da zona de pouso e da borda).
     chunks.hazardQuery = (laneX, z) => gm.biome !== 'estomago'
         ? -1 : estomago.hazardSpotSafe(laneX, z);
+    // Moeda do Estômago apaga na faixa do hazard (2026-12-30):
+    // o módulo lê os hazards de chunk ativos a cada frame.
+    estomago.hazardProvider = () => chunks.estomagoHazardSnapshot();
     estomago.onAcidDeath = (pos) => {
         // Escudo/armadura NÃO salvam do ácido; Segunda Vida salva
         // (renasce na próxima plataforma). Sem vida: morte.
@@ -359,6 +362,13 @@ async function init() {
             // longa, mesmo cruzando no ar.
             chunks.setSafeWindow(player.position.z, SAFE_WINDOW_METERS);
             chunks.setGateClearWindow(player.position.z);
+            // Caminho de moedas além da fronteira com a leitura
+            // do Esôfago (2026-12-30): cobre chunks nascidos
+            // entre o preparo da transição e a travessia.
+            if (prevBiome === 'boca' && biome === 'esofago') {
+                chunks.regenerateCoinPathForBiome(
+                    'esofago', player.position.z);
+            }
             if (biome !== 'estomago') player.ensureSafeLanding();
         }
         // A trilha ganha camadas conforme a jornada avança.
@@ -430,6 +440,14 @@ async function init() {
                     // Vista livre pela passagem: sem obstáculo
                     // alto/pendurado nos metros finais.
                     chunks.setGateClearWindow(boundaryZ);
+                    // Moedas além da fronteira estimada já nascem
+                    // ensinando a leitura do Esôfago (crista =
+                    // pular, dobra = deitar), não a da Boca.
+                    if (gm.biome === 'boca'
+                        && gm.nextBiome === 'esofago') {
+                        chunks.regenerateCoinPathForBiome(
+                            'esofago', boundaryZ);
+                    }
                     preparedForBiome = gm.nextBiome;
                 }
             }

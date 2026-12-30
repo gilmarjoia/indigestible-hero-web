@@ -598,7 +598,11 @@ export class ChunkManager {
         }
 
         this._scene.add(group);
-        this._active.push({ group, endZ });
+        // chunk/startZ guardados: a transição Boca→Esôfago
+        // regenera o caminho de moedas dos chunks já nascidos
+        // além da fronteira com a leitura do bioma novo (ver
+        // regenerateCoinPathForBiome).
+        this._active.push({ group, endZ, startZ, chunk });
         this._tailZ = endZ;
         this._maybeSpawnPowerUp(chunk, startZ, biome);
     }
@@ -714,6 +718,7 @@ export class ChunkManager {
         const list = [];
         this._coinPool.forEachActive(coin => list.push({
             laneX: coin.trackLaneX, z: coin.trackZ,
+            y: coin.mesh.position.y - trackElevationY(coin.trackZ),
             visible: coin.mesh.visible,
             blackedOut: coin.blackedOut,
             suppressed: coin.suppressed,
@@ -721,6 +726,79 @@ export class ChunkManager {
             scale: coin.mesh.scale.y,
         }));
         return list;
+    }
+
+    /**
+     * Transição Boca→Esôfago (2026-12-30): chunks nascem até
+     * ~4 chunks à frente, ainda como Boca, mas os obstáculos
+     * além da fronteira viram leitura do Esôfago ao cruzar
+     * (muscleWave: onda de abaixar → crista de pular; tooth:
+     * dente de desviar → dobra de deitar). As moedas deles
+     * nasciam com a leitura da Boca e ensinavam abaixar sob a
+     * crista (deslizar passa com só 0,05 m). Aqui o caminho
+     * além de fromZ é regenerado com a classificação do bioma
+     * onde o obstáculo realmente está: moedas antigas além da
+     * fronteira são recicladas e o caminho novo nasce dos
+     * mesmos obstáculos, sem tocar colisão nem desenho.
+     * Chamado no preparo da transição (fronteira estimada) e
+     * de novo ao cruzar (fronteira real, cobre chunks nascidos
+     * entre o preparo e a travessia); moeda magnetizada não é
+     * reciclada nem duplicada.
+     */
+    regenerateCoinPathForBiome(biome, fromZ) {
+        const kept = [];
+        this._coinPool.forEachActive(coin => {
+            if (coin.trackZ >= fromZ && !coin.magnetized) {
+                this._coinPool.release(coin);
+                coin.deactivate();
+            } else {
+                kept.push(coin);
+            }
+        });
+        let spawned = 0;
+        for (const entry of this._active) {
+            if (!entry.chunk || entry.endZ < fromZ) continue;
+            for (const c of generateCoinPath(entry.chunk, biome)) {
+                const z = entry.startZ + c.z;
+                if (z < fromZ) continue;
+                const dup = kept.some(k =>
+                    Math.abs(k.trackZ - z) < 1.35
+                    && Math.abs(k.trackLaneX - c.laneX) < 0.9);
+                if (dup) continue;
+                const coin = this._coinPool.acquire();
+                if (!coin) break;
+                coin.activate(trackToWorld(
+                    c.laneX, c.y, z, this._spawnPos,
+                ), { laneX: c.laneX, z });
+                kept.push(coin);
+                spawned++;
+            }
+        }
+        return spawned;
+    }
+
+    /**
+     * Hazards do Estômago ativos (gêiser/detrito/pilha de chunk)
+     * em coordenadas de pista — leitura para o EstomagoModule
+     * apagar as moedas da faixa do hazard (2026-12-30, mesmo
+     * espírito do apagamento do alimento por trás). Removido
+     * pela janela de segurança não conta (não ameaça).
+     */
+    estomagoHazardSnapshot() {
+        const hazards = [];
+        for (const type of ['acidJet', 'foodDebris', 'barrier']) {
+            const pool = this._obstaclePools.get(type);
+            if (!pool) continue;
+            pool.forEachActive(obs => {
+                if (obs._safeCleared) return;
+                const z = obs.aabb.z;
+                hazards.push({
+                    type, z,
+                    laneX: obs.aabb.x - trackCenterX(z),
+                });
+            });
+        }
+        return hazards;
     }
 
     /** Moedas ativas no pool — sonda de custo da prova. */
