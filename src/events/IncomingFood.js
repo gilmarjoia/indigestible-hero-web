@@ -48,6 +48,10 @@
  * perdida; depois do cruzamento as moedas seguintes voltam.
  * O planejador NÃO muda: o alimento continua podendo vir em
  * qualquer faixa justa — quem some é a moeda, não o evento.
+ * PICKUP APAGA IGUAL (2026-12-29): power-up brilhante na
+ * faixa ocupada é isca mais forte que moeda (Segunda Vida,
+ * invencibilidade) — mesma janela, mesmo encolhimento, não
+ * coletável apagado, volta à frente depois do cruzamento.
  *
  * Power-ups: o golpe usa o mesmo caminho dos obstáculos fixos
  * (onHit no main → handleFatalHit): invencibilidade e armadura

@@ -73,10 +73,15 @@ async function init() {
     // Moeda dos chunks também toca (antes era muda).
     chunks.onCoinCollect = () => audio.playSFX('coin');
 
-    /** Coleta de moeda em qualquer bioma (valor dobra com o 2x). */
-    const collectCoin = (pos) => {
+    /**
+     * Coleta de moeda em qualquer bioma (valor dobra com o 2x).
+     * viaMagnet: só o ímã alcançou — vale igual, mas no DDA
+     * conta como perdida, não coletada (2026-12-29).
+     */
+    const collectCoin = (pos, viaMagnet = false) => {
         const value = powerups.coinMultiplier;
-        gm.vars.addCoin(value);
+        gm.vars.addCoin(value, viaMagnet);
+        if (viaMagnet) gm.vars.missCoin();
         audio.playSFX('coin');
         effects.coinCollect(pos, value);
     };
@@ -180,7 +185,11 @@ async function init() {
     const delgado = scn.delgadoModule;
     delgado.playerRef = player;
     delgado.isPlaying = () => gm.state === GameState.PLAYING;
-    delgado.onCoin = () => collectCoin(player.position);
+    // A moeda do Delgado carrega o deslocamento do ímã
+    // (ms/ml/my): coletada pelo ímã quando ele a deslocou.
+    delgado.onCoin = (coin) => collectCoin(player.position,
+        Math.hypot(coin?.ms || 0, coin?.ml || 0,
+            coin?.my || 0) > 0.25);
     delgado.magnetState = magnetState;
     delgado.onDeath = () => handleFatalHit('obstacle');
     player.groundProvider = (laneX, z) => {

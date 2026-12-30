@@ -823,10 +823,15 @@ export class EstomagoModule {
                 && Math.abs(effY - player.heightY) < 1.0) {
                 coin.taken = true;
                 const z = this._anchorZ + effS;
+                // Coletada pelo ímã (ele deslocou a moeda até o
+                // grão): no DDA conta como perdida, não coletada
+                // (2026-12-29, igual às moedas dos chunks).
+                const viaMagnet = Math.hypot(
+                    coin.ms, coin.ml, coin.my) > 0.25;
                 this.onCoin?.(new THREE.Vector3(
                     trackCenterX(z) + effLane,
                     trackElevationY(z) + effY, z,
-                ));
+                ), viaMagnet);
                 continue;
             }
             const sprite = this._coinPool[idx++];

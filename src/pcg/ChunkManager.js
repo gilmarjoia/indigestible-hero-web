@@ -250,19 +250,23 @@ export class ChunkManager {
         const delgadoBoundary = context.delgado?.active && inEstomago
             ? context.delgado.boundaryZ : Infinity;
 
-        // Apagamento de moedas do aviso de alimento por trás:
-        // moeda do caminho na faixa ocupada, na janela legível
-        // ao redor do grão, encolhe e some — o caminho continua
-        // nas faixas seguras e para de contradizer a seta.
+        // Apagamento do aviso de alimento por trás: moeda do
+        // caminho E pickup de power-up na faixa ocupada, na
+        // janela legível ao redor do grão, encolhem e somem —
+        // o caminho continua nas faixas seguras e nada brilhante
+        // puxa o jogador para a faixa que a seta manda abandonar
+        // (moedas 2026-12-28; pickup isca 2026-12-29).
         const blackout = this.coinBlackoutProvider
             ? this.coinBlackoutProvider() : null;
         const LANES_X = [-2, 0, 2];
-        const isBlacked = (coin) => !!blackout
-            && coin.trackZ >= playerZ - blackout.behindMeters
-            && coin.trackZ <= playerZ + blackout.aheadMeters
+        const isBlackedAt = (laneX, z) => !!blackout
+            && z >= playerZ - blackout.behindMeters
+            && z <= playerZ + blackout.aheadMeters
             && blackout.lanes.some(l =>
-                Math.abs(coin.trackLaneX - LANES_X[l])
+                Math.abs(laneX - LANES_X[l])
                     <= blackout.laneReach);
+        const isBlacked = (coin) =>
+            isBlackedAt(coin.trackLaneX, coin.trackZ);
 
         // Coin / obstacle update + collision
         this._coinPool.forEachActive(coin => {
@@ -346,7 +350,26 @@ export class ChunkManager {
                 || (coin.magnetized
                     && coin.mesh.position.distanceTo(player.position) < 0.85)) {
                 const value = pu?.coinMultiplier ?? 1;
-                this._gm.vars.addCoin(value);
+                // Coletada pelo ímã: ele DESLOCOU a moeda até o
+                // grão (de outra faixa, de trás, ou adiantando a
+                // da própria faixa). Vale igual, mas no DDA não
+                // conta como coletada e conta como perdida — sem
+                // ímã, a maioria passaria, e é essa conta que
+                // impedia o tier de saltar 1→5 com ímã cedo
+                // (2026-12-29). Moeda que o grão alcança antes
+                // de o ímã movê-la conta normal. Deslocamento
+                // medido em coordenadas de pista contra o spawn,
+                // como Estômago/Delgado.
+                const lateralDisp = Math.abs(
+                    (coin.mesh.position.x
+                        - trackCenterX(coin.mesh.position.z))
+                    - coin.trackLaneX);
+                const viaMagnet = coin.magnetized
+                    && (lateralDisp > 0.25
+                        || Math.abs(coin.mesh.position.z
+                            - coin.trackZ) > 0.25);
+                this._gm.vars.addCoin(value, viaMagnet);
+                if (viaMagnet) this._gm.vars.missCoin();
                 this.onCoinCollect?.(value);
                 // Sparkle + "+1"/"+2" cartoon onde a moeda estava.
                 this._effects?.coinCollect(coin.mesh.position, value);
@@ -459,13 +482,35 @@ export class ChunkManager {
                 : { y: 0.95, reachable: true };
             pickup.y = ground.y;
             pickup.reachable = ground.reachable;
+            // Pickup isca (2026-12-29): na faixa ocupada durante
+            // o aviso, apaga igual às moedas — mesma janela, mesmo
+            // encolhimento por distância. Apagado não é coletável;
+            // o grão passando dele apaga de vez (suppressed, não
+            // reaparece atrás); ainda à frente depois do
+            // cruzamento, volta ao tamanho normal.
+            const blacked = isBlackedAt(pickup.laneX, pickup.z);
+            if (blacked) {
+                pickup.blackedOut = true;
+                if (pickup.z <= playerZ + 0.3) {
+                    pickup.suppressed = true;
+                }
+            } else if (pickup.blackedOut && !pickup.suppressed) {
+                pickup.blackedOut = false;
+            }
+            pickup.blackoutScale = pickup.suppressed
+                ? 0
+                : blacked
+                    ? Math.max(0, 1 - (blackout?.fade ?? 1))
+                    : 1;
             this._puWorldPos.set(
                 trackCenterX(pickup.z) + pickup.laneX,
                 trackElevationY(pickup.z) + pickup.y,
                 pickup.z,
             );
             pickup.update(context.time || 0, this._puWorldPos);
-            if (pickup.reachable && player.collidesAABB(pickup.aabb)) {
+            if (pickup.reachable && !pickup.blackedOut
+                && !pickup.suppressed
+                && player.collidesAABB(pickup.aabb)) {
                 const type = pickup.type;
                 const pos = this._puWorldPos.clone();
                 this._powerUpPool.release(pickup);
@@ -626,8 +671,13 @@ export class ChunkManager {
     /** Pickups ativos — sonda de verificação. */
     get activePowerUps() {
         const list = [];
-        this._powerUpPool.forEachActive(p =>
-            list.push({ type: p.type, laneX: p.laneX, z: p.z }));
+        this._powerUpPool.forEachActive(p => list.push({
+            type: p.type, laneX: p.laneX, z: p.z,
+            visible: p.group.visible,
+            blackedOut: p.blackedOut,
+            suppressed: p.suppressed,
+            scale: p.blackoutScale,
+        }));
         return list;
     }
 

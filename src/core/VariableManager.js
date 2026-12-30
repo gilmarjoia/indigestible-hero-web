@@ -20,6 +20,15 @@ export class VariableManager {
         // VALOR acumulado: o 2x dobra o valor sem multiplicar a
         // pontuação (spec dos power-ups).
         this.coinPickups = 0;
+        // Conta do DDA separada (2026-12-29): moeda coletada
+        // pelo ímã (ele a deslocou até o grão) NÃO é desempenho
+        // do jogador — não entra como coletada e conta como
+        // perdida, que é o que a maioria seria sem o ímã.
+        // Antes, ímã cedo zerava as perdidas e o tier saltava
+        // 1→5 na primeira avaliação, por sorte de pickup.
+        // Moeda coletada pelo caminho normal conta como sempre.
+        this.ddaCoinPickups = 0;
+        this.magnetCoinPickups = 0;
         // Avanço Rápido: multiplicador temporário sobre a
         // velocidade base (rampa do DDA intacta), com teto.
         this.speedMultiplier = 1;
@@ -43,10 +52,18 @@ export class VariableManager {
             this.peristaticSpeed * this.speedMultiplier, this.speedCap);
     }
 
-    /** @param {number} value — 1 normal, 2 com o power-up 2x. */
-    addCoin(value = 1) {
+    /**
+     * @param {number} value — 1 normal, 2 com o power-up 2x.
+     * @param {boolean} viaMagnet — true quando o ímã deslocou
+     *   a moeda até o grão: vale moeda e pontuação iguais, mas
+     *   na conta do DDA ela é perdida, não coletada (quem chama
+     *   soma o missCoin correspondente).
+     */
+    addCoin(value = 1, viaMagnet = false) {
         this.coinsCollected += value;
         this.coinPickups++;
+        if (viaMagnet) this.magnetCoinPickups++;
+        else this.ddaCoinPickups++;
     }
     missCoin() { this.coinsMissed++; }
     addDodge() { this.successfulDodges++; }
@@ -72,7 +89,7 @@ export class VariableManager {
         // normalizar, o tier saturava no máximo só por seguir
         // (ou ignorar) o caminho de moedas.
         const perf =
-            (this.coinPickups * 1.5 + this.successfulDodges) /
+            (this.ddaCoinPickups * 1.5 + this.successfulDodges) /
             (this.coinsMissed * 3 + 1);
 
         const prev = this.difficultyTier;

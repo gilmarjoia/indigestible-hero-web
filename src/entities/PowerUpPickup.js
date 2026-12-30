@@ -38,6 +38,13 @@ export class PowerUpPickup {
         this.z = 0;
         this.y = 0.95;          // altura lógica (chão = 0,6)
         this.reachable = true;  // false sobre o ácido (esconde)
+        // Apagado pelo aviso de alimento por trás (2026-12-29):
+        // pickup brilhante na faixa ocupada é isca mais forte que
+        // moeda — apaga igual, na mesma janela. suppressed = o
+        // grão já passou dele apagado; não reaparece atrás dele.
+        this.blackedOut = false;
+        this.suppressed = false;
+        this.blackoutScale = 1; // encolhimento do apagamento
         this._phase = Math.random() * Math.PI * 2;
         // AABB em coordenadas de mundo, sincronizado no update —
         // coleta pela mesma arquitetura das moedas/obstáculos.
@@ -50,6 +57,9 @@ export class PowerUpPickup {
         this.z = z;
         this.y = y;
         this.reachable = true;
+        this.blackedOut = false;
+        this.suppressed = false;
+        this.blackoutScale = 1;
         this._icon.material.map = getPowerUpTexture(type);
         const color = GAME_CONFIG.powerups[type]?.color ?? '#FFFFFF';
         this._ring.material.color.set(color);
@@ -58,6 +68,9 @@ export class PowerUpPickup {
 
     deactivate() {
         this.type = null;
+        this.blackedOut = false;
+        this.suppressed = false;
+        this.blackoutScale = 1;
         this.group.visible = false;
     }
 
@@ -70,10 +83,15 @@ export class PowerUpPickup {
         const bob = Math.sin(time * 3.2 + this._phase) * 0.09;
         this.group.position.set(worldPos.x, worldPos.y + bob, worldPos.z);
         const pulse = 1 + Math.sin(time * 5 + this._phase) * 0.08;
-        this._ring.scale.set(1.45 * pulse, 1.45 * pulse, 1);
+        // Encolhe rápido no apagamento do aviso (blackoutScale
+        // 1→0 por distância, como as moedas) e some.
+        const shrink = this.blackoutScale;
+        this._ring.scale.set(
+            1.45 * pulse * shrink, 1.45 * pulse * shrink, 1);
         this._ring.material.rotation += 0.02;
-        this._icon.scale.set(0.95 * pulse, 0.95 * pulse, 1);
-        this.group.visible = this.reachable;
+        this._icon.scale.set(
+            0.95 * pulse * shrink, 0.95 * pulse * shrink, 1);
+        this.group.visible = this.reachable && shrink > 0.02;
         this.aabb.x = worldPos.x;
         this.aabb.y = worldPos.y;
         this.aabb.z = worldPos.z;

@@ -1391,6 +1391,133 @@ function checkIncomingFood() {
             + `atrás sem reaparecer, ${restoredSeen} moedas da faixa `
             + `de volta após o cruzamento, ímã em apagada `
             + `${magnetBlacked}${ok ? '' : ' FALHOU'}`);
+
+        // Pickup isca apagado igual às moedas (2026-12-29):
+        // power-up brilhante na faixa ocupada some durante o
+        // aviso, não é coletável nem passando por ele, não
+        // reaparece atrás; o da faixa segura continua visível
+        // e o de longe à frente volta depois do cruzamento.
+        let puOk = true, puMaxVisOcc = 0, puSuppressed = 0;
+        let puSafeVisible = 0, puRestored = 0, puCollectedOcc = 0;
+        const puScenarios = [
+            // Boca, sólido 1 faixa, grão fica na faixa ocupada
+            // (golpe absorvido): pickup no caminho dele não coleta.
+            { kind: 'solid', lanes: [1], variant: 'meat',
+              biome: 'boca', startZ: 30, chunkZ: 0, speed: 10,
+              dodge: false },
+            // Esôfago íngreme, líquido 2 faixas, desvia sentado
+            // para a faixa segura; pickup longe volta à frente.
+            { kind: 'liquid', lanes: [0, 1], variant: 'juice',
+              biome: 'esofago', startZ: 300, chunkZ: 270, speed: 12,
+              dodge: true },
+        ];
+        for (const sc of puScenarios) {
+            gm.startGame();
+            gm.biome = sc.biome;
+            player.groundProvider = null;
+            player.reset();
+            player.mesh.position.z = sc.startZ;
+            chunks.start(sc.chunkZ);
+            puM.reset();
+            const occZ = sc.startZ + 18;
+            const farZ = sc.startZ + 58;
+            const safeLane = [0, 1, 2].find(
+                l => !sc.lanes.includes(l));
+            for (const l of sc.lanes) {
+                chunks.spawnPowerUpAt(
+                    'extraLife', [-2, 0, 2][l], occZ);
+            }
+            chunks.spawnPowerUpAt(
+                'coinMagnet', [-2, 0, 2][safeLane], occZ);
+            chunks.spawnPowerUpAt(
+                'invincibility', [-2, 0, 2][sc.lanes[0]], farZ);
+            const collectedZ = [];
+            chunks.onPowerUpCollect = (type, pos) =>
+                collectedZ.push({ type, z: pos.z });
+            incoming.onWarning = () => {};
+            incoming.onHit = () => true;
+            incoming.onPass = () => {};
+            incoming.startRun();
+            incoming.forceNext(
+                { kind: sc.kind, lanes: sc.lanes,
+                  variant: sc.variant }, sc.startZ);
+            let warned = false, acted = false;
+            const suppressedKeys = new Set();
+            for (let i = 0; i < 60 * 9; i++) {
+                gm.vars.peristaticSpeed = sc.speed;
+                gm.vars.speedMultiplier = 1;
+                if (sc.dodge && !acted && i > 18) {
+                    while (player.laneIdx !== safeLane) {
+                        player._shiftLane(
+                            safeLane > player.laneIdx ? -1 : 1);
+                    }
+                    acted = true;
+                }
+                player.update(1 / 60);
+                incoming.update(1 / 60, player);
+                chunks.update(player.position.z, player, {
+                    dt: 1 / 60, time: i / 60, biome: sc.biome,
+                    chew: { amount: 1, warning: 0 },
+                    playerZ: player.position.z,
+                });
+                const snap = incoming.snapshot;
+                const pz = player.position.z;
+                const pickups = chunks.activePowerUps;
+                if (snap.coinBlackout
+                    && snap.coinBlackout.fade >= 1) {
+                    warned = true;
+                    puMaxVisOcc = Math.max(puMaxVisOcc,
+                        pickups.filter(p => p.visible
+                            && p.z >= pz
+                                - INCOMING.coinBlackoutBehindMeters
+                            && p.z <= pz
+                                + INCOMING.coinBlackoutAheadMeters
+                            && sc.lanes.some(l =>
+                                Math.abs(p.laneX - [-2, 0, 2][l])
+                                    <= INCOMING
+                                        .coinBlackoutLaneReach))
+                            .length);
+                    if (pickups.some(p => p.visible
+                        && Math.abs(p.z - occZ) < 0.01
+                        && Math.abs(p.laneX
+                            - [-2, 0, 2][safeLane]) < 0.01)) {
+                        puSafeVisible++;
+                    }
+                }
+                if (pickups.some(p => p.suppressed && p.visible)) {
+                    puOk = false;
+                }
+                for (const p of pickups) {
+                    if (p.suppressed
+                        && Math.abs(p.z - occZ) < 0.01) {
+                        suppressedKeys.add(p.laneX);
+                    }
+                }
+                if (snap.phase === 'idle' && warned) {
+                    puSuppressed += suppressedKeys.size;
+                    puRestored += pickups.filter(p => p.visible
+                        && !p.blackedOut
+                        && Math.abs(p.z - farZ) < 0.01).length;
+                    break;
+                }
+            }
+            if (!warned) puOk = false;
+            puCollectedOcc += collectedZ.filter(c =>
+                c.type === 'extraLife'
+                && Math.abs(c.z - occZ) < 1).length;
+        }
+        chunks.stop();
+        const puBlackoutOk = puOk && puMaxVisOcc === 0
+            && puSuppressed >= 3 && puSafeVisible > 0
+            && puRestored >= 1 && puCollectedOcc === 0;
+        pass &&= puBlackoutOk;
+        details.push(`pickup isca apagado (Boca sólido ficando `
+            + `na faixa e Esôfago íngreme líquido 2 faixas `
+            + `desviando): visíveis na faixa ocupada após o fade `
+            + `${puMaxVisOcc}, ${puSuppressed} suprimidos sem `
+            + `reaparecer nem coletar, faixa segura visível, `
+            + `${puRestored} pickup de longe de volta à frente`
+            + `${puBlackoutOk ? '' : ' FALHOU'}`);
     }
 
     // Power-ups absorvem pelo mesmo caminho dos obstáculos fixos.
@@ -1730,6 +1857,78 @@ async function checkCoins() {
         + `${plain.sounds} sons; com ímã 8 s: ${magnet.pickups} moedas, `
         + `${magnet.sounds} sons; pool ativo ${chunks.activeCoinCount}/96`);
     chunks.stop();
+
+    // Ímã fora da conta do DDA (2026-12-29): moeda coletada
+    // pelo ímã não conta como coletada e conta como perdida.
+    // Antes, ímã nos primeiros segundos zerava as perdidas e
+    // o tier saltava 1→5 já na primeira avaliação (10 s), por
+    // sorte de pickup. Coleta típica sem ímã conta como sempre.
+    {
+        const runDda = (magnetEarly, followPath) => {
+            gm.startGame();
+            gm.biome = 'boca';
+            player.groundProvider = null;
+            player.reset();
+            chunks.start(0);
+            pu.reset();
+            if (magnetEarly) pu.activate('coinMagnet');
+            for (let i = 0; i < 60 * 10; i++) {
+                if (followPath && i % 12 === 0) {
+                    const pz = player.position.z;
+                    const ahead = chunks.coinSnapshot()
+                        .filter(c => c.visible && c.z > pz + 2
+                            && c.z < pz + 14)
+                        .sort((a, b) => a.z - b.z)[0];
+                    if (ahead) {
+                        const target = Math.min(2, Math.max(0,
+                            Math.round((ahead.laneX + 2) / 2)));
+                        while (player.laneIdx !== target) {
+                            player._shiftLane(
+                                target > player.laneIdx ? -1 : 1);
+                        }
+                    }
+                }
+                gm.vars.speedMultiplier = 1;
+                gm.update(1 / 60);
+                player.update(1 / 60);
+                chunks.update(player.position.z, player, {
+                    dt: 1 / 60, time: i / 60, biome: 'boca',
+                    chew: { amount: 1, warning: 0 },
+                    playerZ: player.position.z,
+                });
+                pu.update(1 / 60);
+            }
+            const out = {
+                tier: gm.vars.difficultyTier,
+                pickups: gm.vars.coinPickups,
+                ddaPickups: gm.vars.ddaCoinPickups,
+                magnetPickups: gm.vars.magnetCoinPickups,
+                missed: gm.vars.coinsMissed,
+                dodges: gm.vars.successfulDodges,
+            };
+            chunks.stop();
+            return out;
+        };
+        const early = runDda(true, false);
+        const typical = runDda(false, true);
+        const ddaOk = early.tier === 1
+            && early.magnetPickups > 0
+            && early.ddaPickups < early.pickups
+            && early.missed >= early.magnetPickups
+            && typical.tier === 1
+            && typical.magnetPickups === 0
+            && typical.ddaPickups === typical.pickups
+            && typical.pickups >= 12;
+        pass &&= ddaOk;
+        details.push(`ímã fora do DDA: ímã desde o início, `
+            + `${early.pickups} moedas em 10 s (${early.magnetPickups} `
+            + `pelo ímã, contadas como perdidas), tier `
+            + `${early.tier} na primeira avaliação (antes saltava `
+            + `a 5); seguindo o caminho sem ímã, `
+            + `${typical.pickups} coletadas e ${typical.missed} `
+            + `perdidas, tier ${typical.tier}, conta normal intacta`
+            + `${ddaOk ? '' : ' FALHOU'}`);
+    }
 
     // Som em sequência: altura sobe a cada moeda rápida e zera
     // depois da pausa; ganho recua (não estoura na chuva).
