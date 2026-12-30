@@ -3678,3 +3678,28 @@ html, body {
 @media (prefers-reduced-motion: reduce) {
   .field-sparkle { animation: none; }
 }
+
+/* Modo teste do desenvolvedor (flag escondida, src/devMode.js):
+   selo discreto só com a flag ligada; jogador comum nunca vê. */
+#dev-test-badge {
+    position: fixed;
+    left: max(8px, env(safe-area-inset-left));
+    bottom: max(8px, env(safe-area-inset-bottom));
+    z-index: 160;
+    padding: 4px 8px;
+    border: 2px solid #123B36;
+    border-radius: 8px;
+    background: rgba(18, 59, 54, 0.88);
+    color: #BFF5EC;
+    font: 700 11px/1.3 system-ui, sans-serif;
+    letter-spacing: 0.04em;
+    pointer-events: none;
+}
+#dev-test-badge.hidden { display: none; }
+#dev-test-badge.dev-badge-flash {
+    animation: dev-badge-flash 0.5s ease-out;
+}
+@keyframes dev-badge-flash {
+    0% { background: #2EC4B6; color: #06231F; transform: scale(1.12); }
+    100% { background: rgba(18, 59, 54, 0.88); color: #BFF5EC; transform: scale(1); }
+}

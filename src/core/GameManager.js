@@ -48,6 +48,13 @@ export class GameManager {
         this._phaseTimer = 0;
         this.vars = new VariableManager();
         this._listeners = {};
+        // Modo teste do desenvolvedor (src/devMode.js): ligado
+        // só pela flag escondida dele. devTest = flag atual;
+        // runDevTest = a corrida em curso é de teste (gruda se
+        // ele ligar no meio — recorde/moedas dela não gravam).
+        this.devTest = false;
+        this.devStartIndex = 0;
+        this.runDevTest = false;
     }
 
     /** Simple event emitter */
@@ -119,10 +126,29 @@ export class GameManager {
     }
 
     startGame() {
-        this._biomeIdx = 0;
+        // Modo teste pode começar direto numa fase avançada
+        // (devStartIndex); fora dele é sempre a Boca, como antes.
+        const startIdx = this.devTest
+            ? Math.max(0, Math.min(BIOME_SEQUENCE.length - 1,
+                this.devStartIndex | 0))
+            : 0;
+        this._biomeIdx = startIdx;
         this._phaseTimer = 0;
-        this.biome = BIOME_SEQUENCE[0];
+        this.biome = BIOME_SEQUENCE[startIdx];
+        this.runDevTest = this.devTest;
         this.vars.reset();
+        if (startIdx > 0) {
+            // Velocidade da fase como se ele tivesse chegado lá
+            // jogando: relógio da rampa adiantado pelas durações
+            // anteriores. Distância/pontos da corrida começam do
+            // zero (é teste de ambiente, não recorde).
+            const elapsed = BIOME_SEQUENCE.slice(0, startIdx)
+                .reduce((sum, b) =>
+                    sum + (getBiomeConfig(b)?.durationSeconds ?? 30), 0);
+            this.vars.timeSurvived = elapsed;
+            this.vars.peristaticSpeed =
+                Math.min(8 + (elapsed / 120) * 14, 22);
+        }
         this._setState(GameState.PLAYING);
         this._emitBiomeChange();
     }
@@ -131,6 +157,7 @@ export class GameManager {
         if (this.state !== GameState.PLAYING) return;
         this._setState(GameState.DEAD);
         this._emit('playerDead', {
+            devTest: this.runDevTest,
             score: this.vars.score,
             coins: this.vars.coinsCollected,
             distance: Math.floor(this.vars.distanceTravelled),
@@ -142,6 +169,7 @@ export class GameManager {
         if (this.state !== GameState.PLAYING) return;
         this._setState(GameState.WON);
         this._emit('playerWon', {
+            devTest: this.runDevTest,
             score: this.vars.score,
             coins: this.vars.coinsCollected,
             distance: Math.floor(this.vars.distanceTravelled),

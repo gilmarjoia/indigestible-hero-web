@@ -21,10 +21,17 @@ import { GAME_CONFIG } from './config/GameConfig.js';
 import { getSettings, updateSettings, onSettingsChange, resolveGraphics }
     from './settings.js';
 import { t } from './i18n.js';
+import { resolveDevMode, persistDevMode } from './devMode.js';
 
 async function init() {
     // 1. Core Systems
     const gm = new GameManager();
+    // Modo teste do desenvolvedor (flag escondida, src/devMode.js):
+    // ?teste=1 liga e persiste, ?teste=0 desliga, &fase=<nome|1-6>
+    // começa direto na fase. Jogador comum nunca vê nada disto.
+    const dev = resolveDevMode();
+    gm.devTest = dev.enabled;
+    gm.devStartIndex = dev.phaseIndex ?? 0;
     const loop = new GameLoop();
     const audio = new AudioManager();
 
@@ -93,8 +100,37 @@ async function init() {
      * atravessável); false = morte de verdade, já acionada aqui.
      */
     let lastShieldFx = 0;
+    let lastDevHitFx = 0;
     const handleFatalHit = (kind) => {
         if (gm.state !== GameState.PLAYING) return false;
+        if (dev.enabled) {
+            // Modo teste: atravessa o golpe que mataria, sem
+            // game over e sem consumir Segunda Vida/armadura
+            // (power-ups seguem funcionando para o resto). O
+            // selo pisca e conta, para ele saber que ali teria
+            // morrido; a corrida não para.
+            dev.hits++;
+            dev.lastKind = kind;
+            gm.runDevTest = true;
+            if (kind === 'acid') {
+                // Ácido não dá para atravessar andando: renasce
+                // na próxima plataforma, como a Segunda Vida
+                // faria, mas sem consumi-la.
+                const spot = scn.estomagoModule
+                    .safeRevivalSpot(player.position.z);
+                scn.estomagoModule.resetAcidDeath();
+                player.revive(spot.laneX, spot.z, spot.height);
+                chunks.setSafeWindow(player.position.z, 14);
+            }
+            const now = performance.now();
+            if (now - lastDevHitFx > 500) {
+                lastDevHitFx = now;
+                audio.playSFX('puShield');
+                effects.goldSpark(player.position);
+                flashDevBadge(kind);
+            }
+            return true;
+        }
         const result = powerups.tryAbsorbHit(kind);
         if (!result) {
             gm.onPlayerDead();
@@ -223,6 +259,57 @@ async function init() {
         hud.showPowerUpToast(t('toast.armorBroke'), '#FFE9C4');
     });
     const menu = new MainMenu(gm, () => player.applySkin(), audio);
+
+    // Selo discreto do modo teste: só existe com a flag ligada.
+    // Canto inferior esquerdo, fora da pista; pisca a cada golpe
+    // atravessado com a causa e a contagem da sessão.
+    const devBadge = document.createElement('div');
+    devBadge.id = 'dev-test-badge';
+    devBadge.className = 'hidden';
+    document.body.appendChild(devBadge);
+    let devBadgeTimer = null;
+    const paintDevBadge = () => {
+        devBadge.classList.toggle('hidden', !dev.enabled);
+        if (dev.enabled) {
+            devBadge.textContent = dev.hits > 0
+                ? `TESTE • ${dev.hits} golpe${dev.hits > 1 ? 's' : ''} atravessado${dev.hits > 1 ? 's' : ''}`
+                : 'TESTE • sem morrer';
+        }
+    };
+    const flashDevBadge = (kind) => {
+        const label = kind === 'acid' ? 'ácido' : 'golpe';
+        devBadge.textContent =
+            `TESTE • ${label} atravessado (${dev.hits})`;
+        devBadge.classList.remove('dev-badge-flash');
+        void devBadge.offsetWidth;
+        devBadge.classList.add('dev-badge-flash');
+        clearTimeout(devBadgeTimer);
+        devBadgeTimer = setTimeout(paintDevBadge, 1400);
+    };
+    paintDevBadge();
+
+    // Liga/desliga sem URL: 7 toques rápidos no título do menu.
+    // Difícil por acidente, nada visível para o jogador comum.
+    let logoTaps = 0;
+    let logoTapAt = 0;
+    document.getElementById('logo')?.addEventListener('click', () => {
+        const now = performance.now();
+        logoTaps = now - logoTapAt < 3000 ? logoTaps + 1 : 1;
+        logoTapAt = now;
+        if (logoTaps >= 7) {
+            logoTaps = 0;
+            dev.enabled = !dev.enabled;
+            gm.devTest = dev.enabled;
+            if (dev.enabled && gm.state === GameState.PLAYING) {
+                gm.runDevTest = true;
+            }
+            persistDevMode(dev.enabled);
+            paintDevBadge();
+            hud.showPowerUpToast(
+                dev.enabled ? 'MODO TESTE LIGADO' : 'MODO TESTE DESLIGADO',
+                dev.enabled ? '#2EC4B6' : '#888888');
+        }
+    });
     const go = new GameOverScreen(gm);
     const pauseOverlay = document.getElementById('pause-overlay');
 
@@ -515,7 +602,7 @@ async function init() {
 
     // Debug access
     window.game = { gm, player, chunks, rend, scn, effects, powerups, puVisuals, audio, menu, incomingFood,
-        hud, options: { getSettings, updateSettings, t } };
+        hud, dev, options: { getSettings, updateSettings, t } };
 }
 
 init().catch(console.error);

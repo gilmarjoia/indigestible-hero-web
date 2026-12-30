@@ -33,10 +33,14 @@ export class GameOverScreen {
             gm.restartGame();
         });
 
-        gm.on('playerDead', ({ score, coins, distance }) => {
+        gm.on('playerDead', ({ score, coins, distance, devTest }) => {
             // Único lugar onde a partida é registrada no save: uma vez
             // por morte, sem duplicar (main.js não registra nada).
-            const save = SaveManager.recordRun({ distance, coins, score });
+            // Corrida de teste do desenvolvedor NÃO grava: recorde,
+            // moedas e total de corridas ficam como estavam.
+            const save = devTest
+                ? { ...SaveManager.load(), isNewBestDistance: false, isNewBestScore: false }
+                : SaveManager.recordRun({ distance, coins, score });
             this._populate(score, coins, distance, save, 'dead');
             this.show();
         });
@@ -50,10 +54,13 @@ export class GameOverScreen {
             }
         });
 
-        gm.on('playerWon', ({ score, coins, distance }) => {
+        gm.on('playerWon', ({ score, coins, distance, devTest }) => {
             // Vitória também registra a partida (mesmo save, um só lugar
             // por fim de jogo — morte OU vitória, nunca os dois).
-            const save = SaveManager.recordRun({ distance, coins, score });
+            // Vitória em modo teste idem: nada grava no save.
+            const save = devTest
+                ? { ...SaveManager.load(), isNewBestDistance: false, isNewBestScore: false }
+                : SaveManager.recordRun({ distance, coins, score });
             this._populate(score, coins, distance, save, 'won');
             this.show();
         });

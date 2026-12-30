@@ -94,6 +94,8 @@ const { generateCoinPath, validateCoinPath, obstacleAction } =
     await import('../src/pcg/CoinPaths.js');
 const { GAME_CONFIG } = await import('../src/config/GameConfig.js');
 const { AudioManager } = await import('../src/audio/AudioManager.js');
+const { parseDevMode, devPhaseIndex } = await import('../src/devMode.js');
+const { SaveManager } = await import('../src/core/SaveManager.js');
 
 // ─── Infraestrutura da suíte ───────────────────────────────────
 const fmt = (n, d = 2) => Number(n).toFixed(d).replace('.', ',');
@@ -2585,6 +2587,112 @@ function checkSignals() {
     return { pass, details };
 }
 
+
+// ─── 16. Modo teste do desenvolvedor (flag escondida) ─────────
+// Pedido do Gilmar (2026-12-30): flag só para ele não morrer e
+// testar todos os ambientes. Provável sem aparelho: leitura da
+// flag, início direto na fase com velocidade da fase, corrida
+// de teste marcada para não gravar save, e — lendo o main — o
+// golpe atravessado ANTES de consumir Segunda Vida/armadura.
+// Com a flag desligada, morte continua morrendo (item Fluxo).
+function checkDevMode() {
+    const details = [];
+    let pass = true;
+
+    const cases = [
+        ['', null, false, null],
+        ['?teste=1', null, true, null],
+        ['?teste=0', '1', false, null],
+        ['', '1', true, null],
+        ['?teste=1&fase=estomago', null, true, 2],
+        ['?fase=grosso', null, true, 4],
+        ['?fase=6', null, true, 5],
+        ['?teste=0&fase=saida', '1', false, null],
+        ['?fase=inexistente', null, false, null],
+        ['?outra=1', null, false, null],
+    ];
+    let parseOk = 0;
+    for (const [search, stored, enabled, phase] of cases) {
+        const r = parseDevMode(search, stored);
+        if (r.enabled === enabled && r.phaseIndex === phase) parseOk++;
+    }
+    const aliasOk = devPhaseIndex('delgado') === 3
+        && devPhaseIndex('intestino_grosso') === 4
+        && devPhaseIndex('0') === null && devPhaseIndex('7') === null;
+    pass &&= parseOk === cases.length && aliasOk;
+    details.push(`flag: ${parseOk}/${cases.length} leituras certas `
+        + `(liga, desliga vencendo persistência, fase liga, `
+        + `parâmetro alheio não liga); apelidos de fase ok`);
+
+    // Início direto na fase, com velocidade de quem chegou lá.
+    gm.devTest = true;
+    gm.devStartIndex = 2; // Estômago: 20+30 s de jornada antes
+    gm.startGame();
+    const phaseOk = gm.biome === 'estomago' && gm.runDevTest === true
+        && Math.abs(gm.vars.timeSurvived - 50) < 1e-9
+        && Math.abs(gm.vars.peristaticSpeed
+            - Math.min(8 + (50 / 120) * 14, 22)) < 1e-9
+        && gm.vars.distanceTravelled === 0;
+    const startSpeed = gm.vars.peristaticSpeed;
+    // Atravessa as fases restantes até vencer, sem morrer no caminho
+    // (o golpe em si é o ramo do main, conferido abaixo).
+    let guard = 0;
+    while (gm.state === GameState.PLAYING && guard++ < 60 * 200) {
+        gm.update(1 / 60);
+    }
+    const wonOk = gm.state === GameState.WON;
+    pass &&= phaseOk && wonOk;
+    details.push(`fase direta: começou no Estômago a `
+        + `${fmt(startSpeed, 1)} m/s (relógio em 50 s), `
+        + `atravessou Delgado/Grosso/Saída e venceu sem game over`);
+
+    // Corrida de teste não grava save: o evento carrega devTest e
+    // o GameOverScreen só chama recordRun fora do modo teste.
+    const before = SaveManager.load();
+    let wonEvent = null;
+    const gm2 = new GameManager();
+    gm2.devTest = true; gm2.devStartIndex = 5;
+    gm2.on('playerWon', (d) => { wonEvent = d; });
+    gm2.startGame();
+    gm2.vars.coinsCollected = 999;
+    gm2.onPlayerWon();
+    const after = SaveManager.load();
+    const saveOk = wonEvent?.devTest === true
+        && after.totalCoins === before.totalCoins
+        && after.bestScore === before.bestScore
+        && after.totalRuns === before.totalRuns;
+    const goSrc = readFileSync(join(ROOT, 'src/ui/GameOverScreen.js'), 'utf8');
+    const goGuardOk = (goSrc.match(/devTest\s*\n?\s*\?/g) || []).length >= 2
+        && goSrc.includes('SaveManager.recordRun');
+    pass &&= saveOk && goGuardOk;
+    details.push(`save: vitória de teste com 999 moedas não gravou `
+        + `recorde/moedas/corridas; GameOverScreen guarda os dois `
+        + `fins de jogo (morte e vitória)`);
+
+    // Golpe atravessado antes dos power-ups: Segunda Vida e
+    // armadura não são consumidas no modo teste, ácido renasce
+    // na plataforma. Leitura do main (o ramo é curto e único).
+    const mainSrc = readFileSync(join(ROOT, 'src/main.js'), 'utf8');
+    const devAt = mainSrc.indexOf('if (dev.enabled)');
+    const absorbAt = mainSrc.indexOf('powerups.tryAbsorbHit(kind)');
+    const hitOk = devAt > 0 && absorbAt > devAt
+        && mainSrc.includes("kind === 'acid'")
+        && mainSrc.includes('safeRevivalSpot')
+        && mainSrc.includes('flashDevBadge');
+    // Desligada: início é a Boca e morte é morte, como antes.
+    gm.devTest = false; gm.devStartIndex = 4;
+    gm.startGame();
+    const offStartOk = gm.biome === 'boca' && gm.runDevTest === false;
+    gm.onPlayerDead();
+    const offDeathOk = gm.state === GameState.DEAD;
+    pass &&= hitOk && offStartOk && offDeathOk;
+    details.push(`golpe: ramo de teste antes de tryAbsorbHit `
+        + `(não consome vida/armadura), ácido renasce na plataforma; `
+        + `flag desligada começa na Boca e morre como hoje`);
+    gm.devStartIndex = 0;
+    return { pass, details };
+}
+
 // ─── Registro e execução ───────────────────────────────────────
 // Para adicionar uma checagem: função check<Nome>() acima +
 // uma linha aqui. Bug novo achado jogando entra nesta lista.
@@ -2604,6 +2712,7 @@ const CHECKS = [
     ['Caminhos de moedas (rota segura, densidade, som)', checkCoins],
     ['Esôfago íngreme (perfil, ações na ladeira, travessias)', checkSteepDescent],
     ['Sinais sem contradição (gás, hazard do Estômago, transição)', checkSignals],
+    ['Modo teste do desenvolvedor (flag, fase direta, save limpo)', checkDevMode],
 ];
 
 console.log('Suíte de regressão — Indigestible Hero');
