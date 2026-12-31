@@ -95,6 +95,9 @@ const { generateCoinPath, validateCoinPath, obstacleAction } =
 const { GAME_CONFIG } = await import('../src/config/GameConfig.js');
 const { AudioManager } = await import('../src/audio/AudioManager.js');
 const { parseDevMode, devPhaseIndex } = await import('../src/devMode.js');
+const { DEATH_VIBRATION_PATTERN, TOGGLE_VIBRATION_PATTERN,
+    vibrationSupported, vibrateDeath, vibrateToggleOn } =
+    await import('../src/haptics.js');
 const { SaveManager } = await import('../src/core/SaveManager.js');
 
 // ─── Infraestrutura da suíte ───────────────────────────────────
@@ -916,13 +919,16 @@ async function checkOptions() {
     const legacyOk = legacy.musicOn === false && legacy.sfxOn === false;
     const fresh = migrateSettings(null, null, 'en-US');
     const freshOk = fresh.musicOn && fresh.sfxOn
+        && fresh.vibrationOn === true
         && fresh.graphics === 'auto' && fresh.language === 'en';
     const saved = migrateSettings(
         { graphics: 'low', musicOn: false, sfxOn: true,
-          musicVolume: 0.4, sfxVolume: 2, language: 'es' }, '1', 'pt-BR');
+          musicVolume: 0.4, sfxVolume: 2, vibrationOn: false,
+          language: 'es' }, '1', 'pt-BR');
     const savedOk = saved.graphics === 'low' && saved.musicOn === false
         && saved.sfxOn === true && saved.musicVolume === 0.4
-        && saved.sfxVolume === 1 && saved.language === 'es';
+        && saved.sfxVolume === 1 && saved.vibrationOn === false
+        && saved.language === 'es';
     const detectOk = detectLanguage('es-MX') === 'es'
         && detectLanguage('en-GB') === 'en'
         && detectLanguage('fr-FR') === 'pt'
@@ -2693,6 +2699,98 @@ function checkDevMode() {
     return { pass, details };
 }
 
+// ─── 17. Vibração ao morrer ────────────────────────────────────
+// Pedido do Gilmar (2026-12-30): vibrar quando morre. Provável
+// sem aparelho, com navigator.vibrate instrumentado: o padrão da
+// morte chama uma vez, opção desligada não chama, sem API ou com
+// erro não lança, e — lendo o main — o disparo mora só na
+// transição para DEAD, que golpe absorvido, Segunda Vida e modo
+// teste nunca alcançam. Sentir a vibração é veredito do aparelho
+// (Safari/iPhone costuma não entregar vibração de site).
+function checkVibration() {
+    const details = [];
+    let pass = true;
+
+    const patternOk = DEATH_VIBRATION_PATTERN.join() === '180,70,90'
+        && DEATH_VIBRATION_PATTERN.reduce((a, b) => a + b, 0) === 340
+        && TOGGLE_VIBRATION_PATTERN.join() === '30';
+    pass &&= patternOk;
+    details.push(`padrão da morte 180+70+90 ms (total 340 ms), `
+        + `confirmação ao ligar 30 ms ${patternOk ? 'ok' : 'FALHOU'}`);
+
+    // Instrumentado: morte chama uma vez com o padrão exato;
+    // desligada não chama; confirmação é o toque curto.
+    const calls = [];
+    const nav = { vibrate: (p) => { calls.push([...p]); return true; } };
+    const deathOk = vibrateDeath({ enabled: true, nav }) === true
+        && calls.length === 1 && calls[0].join() === '180,70,90';
+    const offOk = vibrateDeath({ enabled: false, nav }) === false
+        && calls.length === 1;
+    const toggleOk = vibrateToggleOn({ enabled: true, nav }) === true
+        && calls.length === 2 && calls[1].join() === '30';
+    pass &&= deathOk && offOk && toggleOk;
+    details.push(`instrumentado: morte chamou ${calls.length - 1} vez `
+        + `com o padrão; opção desligada não chamou; ligar a opção `
+        + `dá o toque de 30 ms`);
+
+    // Sem suporte / bloqueado: zero erro, retorno falso.
+    let unsupportedOk = true;
+    try {
+        unsupportedOk = vibrationSupported({}) === false
+            && vibrationSupported(null) === false
+            && vibrateDeath({ enabled: true, nav: {} }) === false
+            && vibrateDeath({ enabled: true, nav: null }) === false
+            && vibrateDeath({
+                enabled: true,
+                nav: { vibrate() { throw new Error('bloqueado'); } },
+            }) === false;
+    } catch { unsupportedOk = false; }
+    pass &&= unsupportedOk;
+    details.push(`sem API, nulo ou vibrate lançando: retorno falso, `
+        + `zero exceção ${unsupportedOk ? 'ok' : 'FALHOU'}`);
+
+    // Fiação: um único disparo, na transição para DEAD (todas as
+    // mortes reais — obstáculo, alimento, ácido — passam por ela;
+    // absorvido/Segunda Vida/modo teste retornam antes, no
+    // handleFatalHit, e nunca chegam ao estado DEAD).
+    const mainSrc = readFileSync(join(ROOT, 'src/main.js'), 'utf8');
+    const deadAt = mainSrc.indexOf('state === GameState.DEAD');
+    const vibrateAt = mainSrc.indexOf('vibrateDeath(');
+    const wonAt = mainSrc.indexOf('state === GameState.WON');
+    const wiringOk = (mainSrc.match(/vibrateDeath\(/g) || []).length === 1
+        && deadAt > 0 && vibrateAt > deadAt && vibrateAt < wonAt
+        && mainSrc.includes('getSettings().vibrationOn');
+    // Absorvido não morre: os três resultados do manager são
+    // não-nulos (quem chama só aciona a morte no null).
+    const pu = new PowerUpManager();
+    pu.activate('invincibility');
+    const invOk = pu.tryAbsorbHit('obstacle') === 'invincible';
+    pu.reset(); pu.activate('popcornArmor');
+    const armorOk = pu.tryAbsorbHit('obstacle') === 'armor';
+    pu.reset(); pu.activate('extraLife');
+    const lifeOk = pu.tryAbsorbHit('acid') === 'extraLife';
+    pu.reset();
+    const realDeathOk = pu.tryAbsorbHit('obstacle') === null
+        && pu.tryAbsorbHit('acid') === null;
+    pass &&= wiringOk && invOk && armorOk && lifeOk && realDeathOk;
+    details.push(`fiação: 1 disparo, só no ramo DEAD, lendo a opção; `
+        + `invencibilidade/pipoca/Segunda Vida absorvem sem morrer `
+        + `(sem vibração de morte), sem elas o golpe é morte real`);
+
+    // Opção no painel, nos três idiomas (cobertura geral no item
+    // Opções; aqui o rótulo e o botão existem de verdade).
+    const html = readFileSync(join(ROOT, 'index.html'), 'utf8');
+    const menuSrc = readFileSync(join(ROOT, 'src/ui/MainMenu.js'), 'utf8');
+    const panelOk = html.includes('id="opt-vibration-toggle"')
+        && html.includes('data-i18n="options.vibration"')
+        && menuSrc.includes('opt-vibration-toggle')
+        && menuSrc.includes('vibrationOn');
+    pass &&= panelOk;
+    details.push(`painel: botão de vibração junto dos sons, ligado `
+        + `ao settings ${panelOk ? 'ok' : 'FALHOU'}`);
+    return { pass, details };
+}
+
 // ─── Registro e execução ───────────────────────────────────────
 // Para adicionar uma checagem: função check<Nome>() acima +
 // uma linha aqui. Bug novo achado jogando entra nesta lista.
@@ -2713,6 +2811,7 @@ const CHECKS = [
     ['Esôfago íngreme (perfil, ações na ladeira, travessias)', checkSteepDescent],
     ['Sinais sem contradição (gás, hazard do Estômago, transição)', checkSignals],
     ['Modo teste do desenvolvedor (flag, fase direta, save limpo)', checkDevMode],
+    ['Vibração ao morrer (padrão, opção, sem suporte)', checkVibration],
 ];
 
 console.log('Suíte de regressão — Indigestible Hero');

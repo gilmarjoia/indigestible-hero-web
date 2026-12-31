@@ -26,6 +26,7 @@ import {
     drawHeroEar3D, drawFieldHand3D, drawFieldMouth3D,
 } from '../player/FieldProps3D.js';
 import { getSettings, updateSettings, anySoundOn } from '../settings.js';
+import { vibrateToggleOn } from '../haptics.js';
 import { t, applyStaticTexts, onLanguageChange } from '../i18n.js';
 
 export class MainMenu {
@@ -374,6 +375,19 @@ export class MainMenu {
             '#opt-music-volume-value', 'musicOn', 'musicVolume');
         wireSound('#opt-sfx-toggle', '#opt-sfx-volume',
             '#opt-sfx-volume-value', 'sfxOn', 'sfxVolume');
+        // Vibração ao morrer (2026-12-30), junto dos sons: liga/
+        // desliga aplicado e salvo na hora. Ligar dá um toquezinho
+        // de confirmação (30 ms) para ele sentir se o aparelho
+        // vibra; desligar não vibra. Sem API (Safari/iPhone),
+        // nada acontece e nenhum aviso aparece.
+        panel.querySelector('#opt-vibration-toggle')
+            ?.addEventListener('click', () => {
+                const on = !getSettings().vibrationOn;
+                updateSettings({ vibrationOn: on });
+                if (on) vibrateToggleOn();
+                this._clickSound();
+                this._refreshOptions();
+            });
         this._refreshOptions();
     }
 
@@ -414,6 +428,13 @@ export class MainMenu {
             '#opt-music-volume-value', s.musicOn, s.musicVolume);
         reflect('#opt-sfx-toggle', '#opt-sfx-volume',
             '#opt-sfx-volume-value', s.sfxOn, s.sfxVolume);
+        const vibration = panel.querySelector('#opt-vibration-toggle');
+        if (vibration) {
+            vibration.textContent =
+                t(s.vibrationOn ? 'options.on' : 'options.off');
+            vibration.classList.toggle('off', !s.vibrationOn);
+            vibration.setAttribute('aria-pressed', String(s.vibrationOn));
+        }
     }
 
     /** Sonda da animação do menu (captura/teste). */

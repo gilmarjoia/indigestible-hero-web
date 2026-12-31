@@ -1,7 +1,7 @@
 /**
  * settings.js — Opções do jogador (2026-12-23, pedido do Gilmar):
- * gráficos, sons e idioma, salvos em localStorage e aplicados
- * na hora, sem recarregar.
+ * gráficos, sons, vibração e idioma, salvos em localStorage e
+ * aplicados na hora, sem recarregar.
  *
  * Migração: quem já tinha o mudo salvo pelo botão antigo
  * (ih_soundEnabled = '0') continua mudo — música e efeitos
@@ -41,6 +41,10 @@ export const DEFAULT_SETTINGS = {
     musicVolume: 1,
     sfxOn: true,
     sfxVolume: 1,
+    // Vibração ao morrer (2026-12-30): ligada por padrão, porque
+    // foi feature pedida; desligar é um toque nas OPÇÕES. Onde o
+    // navegador não vibra (Safari/iPhone), não acontece nada.
+    vibrationOn: true,
     language: null, // null = ainda não escolheu (detecta)
 };
 
@@ -69,6 +73,9 @@ export function migrateSettings(raw, legacySound, navLanguage) {
         if (GRAPHICS_LEVELS.includes(raw.graphics)) s.graphics = raw.graphics;
         if (typeof raw.musicOn === 'boolean') s.musicOn = raw.musicOn;
         if (typeof raw.sfxOn === 'boolean') s.sfxOn = raw.sfxOn;
+        if (typeof raw.vibrationOn === 'boolean') {
+            s.vibrationOn = raw.vibrationOn;
+        }
         s.musicVolume = clamp01(raw.musicVolume, 1);
         s.sfxVolume = clamp01(raw.sfxVolume, 1);
         if (LANGUAGES.includes(raw.language)) s.language = raw.language;
@@ -132,6 +139,7 @@ export function updateSettings(patch) {
     s.sfxVolume = clamp01(s.sfxVolume, 1);
     s.musicOn = !!s.musicOn;
     s.sfxOn = !!s.sfxOn;
+    s.vibrationOn = !!s.vibrationOn;
     _settings = s;
     try {
         const store = _storage();

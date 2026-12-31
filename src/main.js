@@ -22,6 +22,7 @@ import { getSettings, updateSettings, onSettingsChange, resolveGraphics }
     from './settings.js';
 import { t } from './i18n.js';
 import { resolveDevMode, persistDevMode } from './devMode.js';
+import { vibrateDeath } from './haptics.js';
 
 async function init() {
     // 1. Core Systems
@@ -381,6 +382,12 @@ async function init() {
         } else if (state === GameState.DEAD) {
             incomingFood.cancel();
             pauseOverlay.classList.add('hidden');
+            // Vibração da morte (2026-12-30): só aqui, na morte de
+            // verdade — obstáculo, alimento e ácido chegam todos
+            // a este estado, e golpe absorvido, Segunda Vida e
+            // modo teste nunca chegam. Junto do som e da animação.
+            // Opção desligada ou navegador sem API: nada acontece.
+            vibrateDeath({ enabled: getSettings().vibrationOn });
             audio.playSFX('death');
             audio.stopAll();
             player.playDeathAnimation('squish');
